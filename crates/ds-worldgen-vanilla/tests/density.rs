@@ -16,7 +16,13 @@ fn parse(text: &str) -> Value {
 }
 
 fn context(functions: &DensityFunctions, x: f64, y: f64, z: f64) -> Context<'_> {
-    Context { x, y, z, functions }
+    Context {
+        x,
+        y,
+        z,
+        functions,
+        noises: None,
+    }
 }
 
 fn evaluate_str(node: &str, x: f64, y: f64, z: f64) -> Result<f64, EvalError> {
@@ -249,17 +255,21 @@ fn a_reference_is_followed() {
 #[test]
 fn what_is_not_implemented_is_named_rather_than_approximated() {
     let noise = r#"{ "type": "minecraft:noise", "noise": "minecraft:offset",
-        "shift_x": "minecraft:shift_x", "shift_z": "minecraft:shift_z",
-        "xz_scale": 1.0, "y_scale": 1.0 }"#;
+        "shift_x": 0.0, "shift_z": 0.0, "xz_scale": 1.0, "y_scale": 1.0 }"#;
     assert_eq!(
         evaluate_str(noise, 0.0, 0.0, 0.0),
-        Err(EvalError::Unsupported("minecraft:noise".to_owned()))
+        Err(EvalError::Unsupported("minecraft:noise".to_owned())),
+        "without fields a noise leaf is an error, not a zero"
     );
-    let spline = r#"{ "type": "minecraft:spline", "spline": {} }"#;
-    assert!(matches!(
-        evaluate_str(spline, 0.0, 0.0, 0.0),
-        Err(EvalError::Unsupported(_))
-    ));
+    let legacy = r#"{ "type": "minecraft:old_blended_noise", "xz_scale": 0.25, "y_scale": 0.125,
+        "xz_factor": 80.0, "y_factor": 160.0, "smear_scale_multiplier": 8.0 }"#;
+    assert!(
+        matches!(
+            evaluate_str(legacy, 0.0, 0.0, 0.0),
+            Err(EvalError::Unsupported(_))
+        ),
+        "the legacy blended noise has its own scaling and is not written yet"
+    );
 }
 
 #[test]
@@ -272,4 +282,116 @@ fn a_missing_reference_is_an_error_not_a_zero() {
         ),
         Err(EvalError::Missing("minecraft:overworld/nothing".to_owned()))
     );
+}
+
+#[test]
+fn with_its_fields_a_noise_leaf_evaluates_and_is_stable() {
+    let definitions = vec![ds_worldgen_vanilla::NoiseDefinition {
+        id: "minecraft:offset".to_owned(),
+        first_octave: -3,
+        amplitudes: vec![1.0, 1.0, 1.0],
+    }];
+    let noises = ds_worldgen_vanilla::NoiseSet::from_definitions(7, &definitions);
+    let functions = DensityFunctions::default();
+    let node = parse(
+        r#"{ "type": "minecraft:noise", "noise": "minecraft:offset",
+             "shift_x": 0.0, "shift_z": 0.0, "xz_scale": 1.0, "y_scale": 1.0 }"#,
+    );
+    let context = || Context {
+        x: 1.5,
+        y: 2.5,
+        z: 3.5,
+        functions: &functions,
+        noises: Some(&noises),
+    };
+    let first = evaluate(&node, &context()).expect("a value");
+    let second = evaluate(&node, &context()).expect("a value");
+    assert_eq!(first, second);
+    assert!(
+        first.abs() <= 1.0,
+        "a normalised field stays in range, saw {first}"
+    );
+    let elsewhere = Context {
+        x: 9.5,
+        y: 2.5,
+        z: 3.5,
+        functions: &functions,
+        noises: Some(&noises),
+    };
+    assert_ne!(
+        first,
+        evaluate(&node, &elsewhere).expect("a value"),
+        "the field varies with position"
+    );
+}
+
+#[test]
+fn a_spline_interpolates_between_its_points_and_holds_outside_them() {
+    let node = r#"{ "type": "minecraft:spline", "spline": {
+        "coordinate": "y",
+        "points": [
+            { "location": 0.0, "derivative": 0.0, "value": 0.0 },
+            { "location": 10.0, "derivative": 0.0, "value": 10.0 }
+        ] } }"#;
+    assert_eq!(
+        evaluate_str(node, 0.0, -5.0, 0.0),
+        Ok(0.0),
+        "below the first point it holds"
+    );
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(0.0));
+    assert_eq!(evaluate_str(node, 0.0, 10.0, 0.0), Ok(10.0));
+    assert_eq!(
+        evaluate_str(node, 0.0, 20.0, 0.0),
+        Ok(10.0),
+        "above the last point it holds"
+    );
+    let middle = evaluate_str(node, 0.0, 5.0, 0.0).expect("a value");
+    assert!(
+        (middle - 5.0).abs() < 1e-9,
+        "the midpoint of a symmetric step is halfway, saw {middle}"
+    );
+}
+
+#[test]
+fn a_spline_point_may_be_another_spline() {
+    let node = r#"{ "type": "minecraft:spline", "spline": {
+        "coordinate": "y",
+        "points": [
+            { "location": 0.0, "derivative": 0.0, "value": {
+                "type": "minecraft:spline", "spline": {
+                    "coordinate": "y",
+                    "points": [ { "location": 0.0, "derivative": 0.0, "value": 3.0 } ] } } },
+            { "location": 10.0, "derivative": 0.0, "value": 13.0 }
+        ] } }"#;
+    let value = evaluate_str(node, 0.0, 5.0, 0.0).expect("a value");
+    assert!(
+        value > 3.0 && value < 13.0,
+        "the nested spline supplies the first value, saw {value}"
+    );
+}
+
+#[test]
+fn upscale_reads_the_coarse_cell_that_contains_the_position() {
+    let node = r#"{ "type": "minecraft:upscale", "x": 2, "y": 0, "z": 0,
+        "input": { "type": "minecraft:add", "left": "x", "right": 0.0 } }"#;
+    // A shift of two means four blocks per cell, and the input is evaluated at the cell's own coordinate:
+    // blocks 0..3 read cell 0, blocks 4..7 read cell 1.
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(0.0));
+    assert_eq!(evaluate_str(node, 3.5, 0.0, 0.0), Ok(0.0));
+    assert_eq!(evaluate_str(node, 4.0, 0.0, 0.0), Ok(1.0));
+    assert_eq!(evaluate_str(node, 7.9, 0.0, 0.0), Ok(1.0));
+}
+
+#[test]
+fn blending_defaults_describe_a_world_generated_whole() {
+    assert_eq!(
+        evaluate_str(r#"{ "type": "minecraft:blend_alpha" }"#, 0.0, 0.0, 0.0),
+        Ok(1.0)
+    );
+    assert_eq!(
+        evaluate_str(r#"{ "type": "minecraft:blend_offset" }"#, 0.0, 0.0, 0.0),
+        Ok(0.0)
+    );
+    let density = r#"{ "type": "minecraft:blend_density", "input": 0.75 }"#;
+    assert_eq!(evaluate_str(density, 0.0, 0.0, 0.0), Ok(0.75));
 }

@@ -124,6 +124,7 @@ name = "ds-worldgen-vanilla"
 version = "0.0.0"
 dependencies = [
  "ds-json",
+ "ds-noise",
 ]
 
 [[package]]

@@ -544,3 +544,14 @@ formulation, and the seed handling is ours. The game derives each noise instance
 a way this crate does not reproduce, so a field here is statistically the same kind of field and not the same
 field, and no terrain built on it will match the game's. That derivation is the next piece of work, and it is
 named here rather than glossed: a generator that looked like vanilla and was not would be the worst of both.
+
+With the noise fields built from the pack's own definitions, the interpreter now runs the real router: six of
+the eight overworld outputs evaluate end to end (continents, erosion, ridges, temperature, vegetation and
+depth), and the two that do not say why - `chunk_surface_level` needs a column walk, `final_density` needs the
+legacy blended noise, which has its own scaling. Interpreted straight off the JSON, one evaluation of `depth`
+costs 5.6 us. That is the number that argues for compiling the graph rather than walking it, and it is why
+the interpreter is a reference and not the production path.
+
+The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
+seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
+sampled, the splines interpolate - and what is missing is one derivation, which is the next piece of work.

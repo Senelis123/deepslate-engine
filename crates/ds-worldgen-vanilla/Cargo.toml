@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 ds-json = { path = "../ds-json" }
+ds-noise = { path = "../ds-noise" }
 
 [lints]
 workspace = true

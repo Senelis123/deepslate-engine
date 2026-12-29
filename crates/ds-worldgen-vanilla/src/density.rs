@@ -17,7 +17,7 @@
 
 use ds_json::Value;
 
-use crate::DensityFunctions;
+use crate::{DensityFunctions, NoiseSet};
 
 /// Where a density function is being evaluated.
 #[derive(Debug)]
@@ -26,6 +26,9 @@ pub struct Context<'a> {
     pub y: f64,
     pub z: f64,
     pub functions: &'a DensityFunctions,
+    /// The noise fields, when the graph is evaluated with them. Without them a noise leaf is an error rather
+    /// than a zero.
+    pub noises: Option<&'a NoiseSet>,
 }
 
 /// Why an evaluation could not produce a number.
@@ -57,6 +60,9 @@ impl std::error::Error for EvalError {}
 /// The node types this interpreter evaluates.
 pub const IMPLEMENTED: &[&str] = &[
     "minecraft:abs",
+    "minecraft:blend_alpha",
+    "minecraft:blend_density",
+    "minecraft:blend_offset",
     "minecraft:add",
     "minecraft:cache",
     "minecraft:clamp",
@@ -70,12 +76,17 @@ pub const IMPLEMENTED: &[&str] = &[
     "minecraft:min",
     "minecraft:mul",
     "minecraft:negate",
+    "minecraft:noise",
     "minecraft:quarter_negative",
     "minecraft:range_choice",
+    "minecraft:shift_a",
+    "minecraft:shift_b",
     "minecraft:slice",
     "minecraft:squeeze",
     "minecraft:square",
+    "minecraft:spline",
     "minecraft:sub",
+    "minecraft:upscale",
 ];
 
 /// The node types the data uses that this interpreter does not evaluate yet, and why.
@@ -88,9 +99,6 @@ pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[
         "minecraft:beardifier",
         "needs the structure pieces near the chunk",
     ),
-    ("minecraft:blend_alpha", "needs the chunk's blend state"),
-    ("minecraft:blend_density", "needs the chunk's blend state"),
-    ("minecraft:blend_offset", "needs the chunk's blend state"),
     (
         "minecraft:distance_to_point",
         "needs the configured point metric, not yet written",
@@ -103,20 +111,9 @@ pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[
         "minecraft:find_top_surface",
         "needs a column walk over a density function",
     ),
-    ("minecraft:noise", "needs the noise source"),
     (
         "minecraft:old_blended_noise",
         "needs the legacy noise source",
-    ),
-    ("minecraft:shift_a", "needs the noise source"),
-    ("minecraft:shift_b", "needs the noise source"),
-    (
-        "minecraft:spline",
-        "splines are a tree of points and derivatives, not yet written",
-    ),
-    (
-        "minecraft:upscale",
-        "needs a coordinate-rescaled evaluation",
     ),
 ];
 
@@ -159,6 +156,9 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
             // `y` and `interpolate_linear` both stand for the plain vertical coordinate: the second is the
             // marker the format uses for a value that is interpolated vertically.
             "y" | "interpolate_linear" => Ok(context.y),
+            // The axis built-ins name a coordinate directly.
+            "x" => Ok(context.x),
+            "z" => Ok(context.z),
             _ => match context.functions.get(name) {
                 Some(document) => evaluate(document, context),
                 None => Err(EvalError::Missing(name.to_owned())),
@@ -177,6 +177,37 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
     let right = || argument(node, "right");
     let input = || argument(node, "input");
     match kind {
+        "minecraft:noise" | "minecraft:shift_a" | "minecraft:shift_b" => {
+            evaluate_noise(kind, node, context)
+        }
+        "minecraft:upscale" => {
+            // Upscale evaluates its input at the coarse cell that contains this position: the node's x, y and
+            // z say how many times to halve, and the shift is a floor so a cell holds one value everywhere.
+            let input = argument(node, "input")?;
+            let shift = |name: &'static str, coordinate: f64| -> Result<f64, EvalError> {
+                let bits = node
+                    .get(name)
+                    .and_then(Value::as_i64)
+                    .unwrap_or(0)
+                    .clamp(0, 30) as u32;
+                Ok((coordinate / f64::from(1_i32 << bits)).floor())
+            };
+            let coarse = Context {
+                x: shift("x", context.x)?,
+                y: shift("y", context.y)?,
+                z: shift("z", context.z)?,
+                functions: context.functions,
+                noises: context.noises,
+            };
+            evaluate(input, &coarse)
+        }
+        // Blending softens the seam against terrain an older version generated. A world generated whole has
+        // nothing to blend with, which is what these defaults describe: alpha 1 (no blending), density
+        // unchanged, offset zero. An upgraded save needs the real blend state and would get these wrong.
+        "minecraft:blend_alpha" => Ok(1.0),
+        "minecraft:blend_density" => evaluate(argument(node, "input")?, context),
+        "minecraft:blend_offset" => Ok(0.0),
+        "minecraft:spline" => evaluate_spline(argument(node, "spline")?, context),
         "minecraft:add" => Ok(evaluate(left()?, context)? + evaluate(right()?, context)?),
         "minecraft:sub" => Ok(evaluate(left()?, context)? - evaluate(right()?, context)?),
         "minecraft:mul" => Ok(evaluate(left()?, context)? * evaluate(right()?, context)?),
@@ -285,4 +316,100 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:cache" => evaluate(input()?, context),
         other => Err(EvalError::Unsupported(other.to_owned())),
     }
+}
+
+/// A noise leaf, and the two shift functions, which are noise sampled on a coarse grid.
+///
+/// A noise node scales the position by `xz_scale` horizontally and `y_scale` vertically, and offsets the
+/// horizontal coordinates by its shift functions, which is what keeps neighbouring fields from lining up.
+fn evaluate_noise(kind: &str, node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
+    let Some(noises) = context.noises else {
+        return Err(EvalError::Unsupported(kind.to_owned()));
+    };
+    let id = argument(node, "noise")?
+        .as_str()
+        .ok_or(EvalError::BadArgument("noise"))?;
+    let field = noises
+        .get(id)
+        .ok_or_else(|| EvalError::Missing(id.to_owned()))?;
+    match kind {
+        "minecraft:shift_a" => Ok(field.at(context.x * 0.25, 0.0, context.z * 0.25) * 4.0),
+        "minecraft:shift_b" => Ok(field.at(context.z * 0.25, context.x * 0.25, 0.0) * 4.0),
+        _ => {
+            let xz_scale = number(argument(node, "xz_scale")?, "xz_scale")?;
+            let y_scale = number(argument(node, "y_scale")?, "y_scale")?;
+            let shift_x = match node.get("shift_x") {
+                Some(shift) => evaluate(shift, context)?,
+                None => 0.0,
+            };
+            let shift_z = match node.get("shift_z") {
+                Some(shift) => evaluate(shift, context)?,
+                None => 0.0,
+            };
+            Ok(field.at(
+                context.x * xz_scale + shift_x,
+                context.y * y_scale,
+                context.z * xz_scale + shift_z,
+            ))
+        }
+    }
+}
+
+/// A spline: a coordinate function and a list of points, each with a location, a value and a derivative.
+///
+/// The value at a coordinate is a cubic Hermite interpolation between the two points that bracket it, using
+/// the points' own derivatives. A point's value can itself be a density function or another spline, in which
+/// case it is evaluated at the same coordinate, which is how the format builds a surface from a terrain shape
+/// parameter. Outside the outermost points the nearest point's value holds.
+fn evaluate_spline(spline: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
+    let coordinate = evaluate(argument(spline, "coordinate")?, context)?;
+    let points = spline
+        .get("points")
+        .and_then(Value::as_array)
+        .ok_or(EvalError::MissingArgument("points"))?;
+    if points.is_empty() {
+        return Err(EvalError::MissingArgument("points"));
+    }
+    let value_of = |point: &Value| -> Result<f64, EvalError> {
+        let value = argument(point, "value")?;
+        match value {
+            Value::Object(map) if map.contains_key("points") => evaluate_spline(value, context),
+            other => evaluate(other, context),
+        }
+    };
+    let location_of = |point: &Value| -> Result<f64, EvalError> {
+        number(argument(point, "location")?, "location")
+    };
+
+    let first = &points[0];
+    if coordinate <= location_of(first)? {
+        return value_of(first);
+    }
+    for pair in points.windows(2) {
+        let (left, right) = (&pair[0], &pair[1]);
+        let left_location = location_of(left)?;
+        let right_location = location_of(right)?;
+        if coordinate < right_location {
+            let span = right_location - left_location;
+            let t = (coordinate - left_location) / span;
+            let left_value = value_of(left)?;
+            let right_value = value_of(right)?;
+            let left_slope = left
+                .get("derivative")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                * span
+                - (right_value - left_value);
+            let right_slope = -right
+                .get("derivative")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                * span
+                + (right_value - left_value);
+            let smooth = t * t * (3.0 - 2.0 * t);
+            return Ok(lerp(smooth, left_value, right_value)
+                + t * (1.0 - t) * ((1.0 - t) * left_slope + t * right_slope));
+        }
+    }
+    value_of(&points[points.len() - 1])
 }

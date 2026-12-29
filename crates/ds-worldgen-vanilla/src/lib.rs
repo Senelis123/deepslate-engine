@@ -363,3 +363,51 @@ pub fn summarise_resolved(
     }
     summary
 }
+
+/// The noise fields a pack's definitions describe, built once and sampled many times.
+///
+/// The seeds are ours: the game derives each field's seed from the world seed in a way this crate does not
+/// reproduce yet, so these are the right shapes with the wrong phase. They make the graph executable end to
+/// end, which is what the interpreter needs to be tested, and they are not a claim about the game's terrain.
+#[derive(Debug, Clone, Default)]
+pub struct NoiseSet {
+    noises: BTreeMap<String, ds_noise::NormalNoise>,
+}
+
+impl NoiseSet {
+    /// Build every noise a pack defines, from one seed.
+    #[must_use]
+    pub fn from_definitions(seed: u64, definitions: &[NoiseDefinition]) -> Self {
+        let mut noises = BTreeMap::new();
+        for (index, definition) in definitions.iter().enumerate() {
+            let field_seed = seed ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            noises.insert(
+                definition.id.clone(),
+                ds_noise::NormalNoise::new(
+                    field_seed,
+                    definition.first_octave,
+                    &definition.amplitudes,
+                ),
+            );
+        }
+        NoiseSet { noises }
+    }
+
+    /// One field by id.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&ds_noise::NormalNoise> {
+        self.noises.get(id)
+    }
+
+    /// How many fields the set holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.noises.len()
+    }
+
+    /// Whether the set is empty.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.noises.is_empty()
+    }
+}
