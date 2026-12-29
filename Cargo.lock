@@ -123,8 +123,11 @@ dependencies = [
 name = "ds-worldgen-vanilla"
 version = "0.0.0"
 dependencies = [
+ "ds-chunk",
  "ds-json",
+ "ds-nbt",
  "ds-noise",
+ "ds-trace",
 ]
 
 [[package]]

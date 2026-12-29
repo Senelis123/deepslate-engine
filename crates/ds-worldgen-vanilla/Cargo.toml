@@ -13,3 +13,8 @@ ds-noise = { path = "../ds-noise" }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+ds-chunk = { path = "../ds-chunk" }
+ds-nbt = { path = "../ds-nbt" }
+ds-trace = { path = "../ds-trace" }

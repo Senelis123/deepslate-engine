@@ -564,6 +564,13 @@ treats a cache as transparent, which is correct and leaves the win on the table.
 Both paths are tested against each other: the compiled tree and the interpreter agree to 1e-12 at every
 position the tests sample, because a faster evaluator that computes something else is worse than the slow one.
 
+The first comparison against real vanilla terrain is in the tree as an example: it compiles
+`chunk_surface_level`, walks a region the game generated and compares the two surfaces column by column. Over
+16 384 columns the surfaces sit 15.1 blocks apart on average, 37.4 at worst, and 1.4% of columns are within four
+blocks. That is what a field of the right kind with the wrong phase looks like: the values live in the same band
+around sea level and they do not line up. It is the evidence behind the sentence "the seed derivation is the
+blocker", rather than an impression of one.
+
 The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
 seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
 sampled, the splines interpolate - and what is missing is one derivation, which is the next piece of work.
