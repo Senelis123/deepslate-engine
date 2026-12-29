@@ -1,0 +1,102 @@
+//! MD5 against the RFC's own vectors, and the generator's own properties.
+//!
+//! A hand-written MD5 is only trustworthy if it reproduces the published digests, and a generator is only useful
+//! if it is deterministic and does not repeat. Neither test says the game's noise matches; that is the surface
+//! comparison's job.
+
+use ds_noise::md5::digest;
+use ds_noise::xoroshiro::Xoroshiro;
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(out, "{byte:02x}");
+    }
+    out
+}
+
+#[test]
+fn md5_matches_the_published_vectors() {
+    assert_eq!(hex(&digest(b"")), "d41d8cd98f00b204e9800998ecf8427e");
+    assert_eq!(hex(&digest(b"a")), "0cc175b9c0f1b6a831c399e269772661");
+    assert_eq!(hex(&digest(b"abc")), "900150983cd24fb0d6963f7d28e17f72");
+    assert_eq!(
+        hex(&digest(b"message digest")),
+        "f96b697d7cb7938d525a2f31aaf161d0"
+    );
+    assert_eq!(
+        hex(&digest(b"abcdefghijklmnopqrstuvwxyz")),
+        "c3fcd3d76192e4007dfb496cca67e13b"
+    );
+    // A string longer than one block, which is where padding bugs show up.
+    assert_eq!(
+        hex(&digest(
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+        )),
+        "d174ab98d277d9f5a5611c2c9f419d9f"
+    );
+    assert_eq!(
+        hex(&digest(
+            b"12345678901234567890123456789012345678901234567890123456789012345678901234567890"
+        )),
+        "57edf4a22be3c955ac49da2e2107b67a"
+    );
+}
+
+#[test]
+fn the_generator_is_deterministic_and_does_not_repeat_itself() {
+    let mut first = Xoroshiro::new(0x0123_4567_89ab_cdef, 0x0fed_cba9_8765_4321);
+    let mut second = Xoroshiro::new(0x0123_4567_89ab_cdef, 0x0fed_cba9_8765_4321);
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..10_000 {
+        let value = first.next_long();
+        assert_eq!(
+            value,
+            second.next_long(),
+            "the same seed must give the same stream"
+        );
+        assert!(
+            seen.insert(value),
+            "a 64-bit stream should not repeat within ten thousand draws"
+        );
+    }
+}
+
+#[test]
+fn doubles_stay_inside_the_unit_interval_and_bounds_are_respected() {
+    let mut generator = Xoroshiro::new(1, 2);
+    let mut lowest = 1.0_f64;
+    let mut highest = 0.0_f64;
+    for _ in 0..20_000 {
+        let value = generator.next_double();
+        assert!(
+            (0.0..1.0).contains(&value),
+            "a double outside [0, 1): {value}"
+        );
+        lowest = lowest.min(value);
+        highest = highest.max(value);
+    }
+    assert!(
+        lowest < 0.01 && highest > 0.99,
+        "the stream should cover the interval: {lowest}..{highest}"
+    );
+
+    let mut counts = [0_usize; 7];
+    for _ in 0..70_000 {
+        counts[generator.next_int(7) as usize] += 1;
+    }
+    assert!(
+        counts.iter().all(|count| *count > 9_000),
+        "every value in a small bound should appear: {counts:?}"
+    );
+}
+
+#[test]
+fn an_all_zero_seed_is_replaced_rather_than_sticking() {
+    let mut generator = Xoroshiro::new(0, 0);
+    let first = generator.next_long();
+    let second = generator.next_long();
+    assert_ne!(first, 0);
+    assert_ne!(first, second);
+}
