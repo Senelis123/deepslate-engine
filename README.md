@@ -1,5 +1,7 @@
 # Deepslate-engine
 
+[![CI](https://github.com/Senelis123/deepslate-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Senelis123/deepslate-engine/actions/workflows/ci.yml)
+
 A Minecraft Java Edition server engine written from scratch in Rust. Planning stage: no server code
 exists yet. This repository holds the plan, the tracker, the compatibility matrix and the measurement
 protocol.
