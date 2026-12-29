@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 89
+  "project_features": 94
  },
  "features": [
   {
@@ -641,6 +641,41 @@
    "id": "features/10.8e",
    "name": "Paper path: published coverage matrix of Bukkit/Paper API areas and real plugins",
    "phase": "plugins",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.10a",
+   "name": "Mods: research spike - boot a real Forge/Fabric/NeoForge server headless and drive it from a JVM sidecar",
+   "phase": "compat",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.10b",
+   "name": "Mods: import mod-provided data content (items, blocks, recipes, dimensions, loot tables) without the mod runtime",
+   "phase": "compat",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.10c",
+   "name": "Mods: porting path and worked examples for the own mod API",
+   "phase": "compat",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.10d",
+   "name": "Mods: hybrid authority with a stated and measured divergence budget",
+   "phase": "compat",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.10e",
+   "name": "Mods: written verdict from the spike, either way, before any promise",
+   "phase": "compat",
    "status": "not_started",
    "checks": []
   }

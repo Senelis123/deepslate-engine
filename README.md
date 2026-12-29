@@ -15,7 +15,7 @@ precondition rather than the afterthought.
 
 - `PLAN.md` - the numbered feature plan, phases 0 to 12, each with an exit criterion, plus the
   compatibility requirements (Bedrock, Education, proxies, Bukkit bridge, 1.8 PvP, old client versions).
-- `TRACKER.md` and `tracker.json` - 3,741 entries: every block, item, entity type and other gameplay
+- `TRACKER.md` and `tracker.json` - 3,746 entries: every block, item, entity type and other gameplay
   registry from the vanilla 26.4.1 data generator, all 94 commands, 58 hand-written mechanics and 89
   project features, with the evidence rule that decides when an entry is done.
 - `COMPATIBILITY.md` - the support matrix: one row per capability we claim, with status and the evidence
@@ -63,8 +63,10 @@ BungeeCord forwarding, vanilla data packs, a PumpkinMC plugin-ABI host, our own 
 partial Paper/Bukkit bridge through an embedded JVM, an anti-xray switch, a 1.8-style PvP mode, and older
 client versions through a protocol translation layer.
 
-Fabric, Forge, Quilt and NeoForge mods cannot be loaded natively, because they are JVM bytecode mods that
-patch Minecraft's Java classes and a Rust server has no such classes. Mods are ported to our API instead.
+Fabric, Forge, Quilt and NeoForge mods cannot be loaded into this process, because they are JVM bytecode
+mods that patch Minecraft's Java classes and a Rust server has no such classes. They are pursued as hosting
+instead: run the real modded server in a JVM sidecar and bridge it, the same way the Paper bridge works.
+That is a research path with a verdict to come (PLAN 10.10), not a promise.
 
 Client versions: 1.7 through the latest, April Fools versions best effort, with a version-support policy
 in the README so "supported" always means a tested version pair.

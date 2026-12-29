@@ -174,9 +174,27 @@ not assumed.
 10.9 **Velocity and BungeeCord.** Both are proxies with documented forwarding: Velocity modern forwarding
     (signed player info) and BungeeCord legacy forwarding (handshake field plus UUID). Feasible and small
     compared with the rest; needed by hosting providers, so it lands early.
-10.10 **Fabric, Forge, Quilt, NeoForge.** Not natively possible for the reason in Non-goals. Planned
-    instead: our own mod API (10.12) plus a documented porting guide and, where a mod's logic is pure
-    gameplay, an example port.
+10.10 **Modded servers, hosted rather than reimplemented.** Decision of 2026-12-29 22:26: support
+    mods, find a way. What cannot happen is loading Forge, Fabric, Quilt or NeoForge mods into our
+    process: they are JVM bytecode mods that patch Minecraft's Java classes, and a Rust server has
+    no such classes. What can happen is running the modded server itself, the same way PatchBukkit
+    runs the real Paper server. The path, in order of preference:
+    - 10.10a **A real modded server in a JVM sidecar.** The JVM runs the actual Forge, Fabric or
+      NeoForge server with the user's mods; we host it the way we host Paper - players, events and
+      world state bridged - and the mods do what they were written to do. Feasibility unknown. The
+      questions that decide it: can the modded server be booted headless and driven externally, how
+      much world state do its mods actually read and write, and can the mirror stay coherent at
+      tick rate. A research spike with a written verdict either way, before any promise.
+    - 10.10b **Mod content without the mod runtime.** Where a mod's content is data (items, blocks,
+      recipes, dimensions, loot tables defined in JSON or datapacks), import it directly. A real
+      slice of the ecosystem costs almost nothing here.
+    - 10.10c **A porting path to our own API**, with worked examples, so a mod author has somewhere
+      to go.
+    - 10.10d **Hybrid authority.** Our engine simulates, the JVM modded server is authoritative for
+      mod content, only if 10.10a shows the mirror can hold; the divergence budget is stated and
+      measured, not assumed.
+    The statement to keep honest: native mod loading is impossible, hosting a modded server is
+    plausible, and the spike decides which parts of 10.10b to 10.10d are worth building.
 10.11 **Our own plugin and mod API.** Native Rust plugins, sandboxed WebAssembly plugins, and a stable
     versioned ABI with a compatibility promise per major version.
 10.12 **Client versions 1.7 through the latest, April Fools versions included.** The largest single item
@@ -246,8 +264,9 @@ with PatchBukkit loaded, which measures the bridge and the host ABI at once); an
 written into the README (which versions are "supported" and which are "best effort"), because with 1.7 in
 scope the version matrix is the project's biggest risk.
 
-Mods (Fabric, Forge, Quilt, NeoForge) are deliberately left open: 10.10 states the ceiling honestly and
-the plan adds nothing beyond the own-API porting path until that is decided.
+Mods: the owner decided on 2026-12-29 22:26 that we try to support them anyway. 10.10 now carries the
+four candidate routes, with hosting a real modded server in a JVM sidecar as the first one, and a
+research spike whose verdict gets written down either way.
 
 ## Non-goals, stated up front
 

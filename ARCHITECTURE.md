@@ -294,8 +294,9 @@ the measurements are designed to test.
 - **No web panel and no automatic backups.** Both are out of scope by design; a metrics endpoint and
   a save command leave room for them outside the engine.
 - **No native Fabric/Forge/Quilt/NeoForge loading.** They are JVM bytecode mods patching classes a
-  Rust server does not have. Claiming otherwise would be the kind of plausible-but-wrong statement
-  this project exists to avoid.
+  Rust server does not have, and no amount of work in this process changes that. Mods are pursued as
+  hosting instead (PLAN 10.10): run the real modded server in a JVM sidecar and bridge it, the same
+  mechanism as the Paper host in section 9. Native loading is what is ruled out, not mods.
 
 ## 15. Phase 0, and what it has already produced
 

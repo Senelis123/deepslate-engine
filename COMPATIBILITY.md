@@ -4,7 +4,7 @@ Every row is a claim made to a server operator, and every row needs evidence bef
 "planned". This file is the answer to "do you support X": a table, not a sentence. Nothing here is
 implemented yet; the evidence column is empty because the project has no code.
 
-Status values: `planned`, `in progress`, `partial`, `supported`, `not possible`, `not planned`.
+Status values: `planned`, `in progress`, `partial`, `supported`, `research`, `not possible`, `not planned`.
 
 | capability | status | what it means | evidence |
 |---|---|---|---|
@@ -22,10 +22,10 @@ Status values: `planned`, `in progress`, `partial`, `supported`, `not possible`,
 | Deepslate plugins: WebAssembly sandbox | planned | same API, sandboxed | |
 | Plugin hot reload | planned | enable, disable and reload without a restart, with rollback on failure | |
 | Paper/Bukkit plugins | planned | partial, through an embedded JVM; reference implementation PatchBukkit (GPL-3.0, a Pumpkin plugin that boots real headless Paper) - so the route is host Pumpkin's plugin ABI and let it run; coverage matrix per plugin API area | |
-| Fabric mods | not possible | JVM bytecode mods patching Minecraft classes; port to our API instead | |
-| Forge mods | not possible | same reason | |
-| Quilt mods | not possible | same reason | |
-| NeoForge mods | not possible | same reason | |
+| Fabric mods | research | not loadable in our process (bytecode mods patching classes we do not have); candidate route is hosting a real modded Fabric server in a JVM sidecar, verdict pending (PLAN 10.10a) | |
+| Forge mods | research | same ceiling as Fabric; same candidate route - host the real modded Forge server in a JVM sidecar | |
+| Quilt mods | research | same ceiling as Fabric; same candidate route - host the real modded Quilt server in a JVM sidecar | |
+| NeoForge mods | research | same ceiling as Fabric; same candidate route - host the real modded NeoForge server in a JVM sidecar | |
 | Anti-xray, engine mode 1 | planned | obfuscated payloads with a bypass permission | |
 | Anti-xray, engine mode 2 | planned | second mode, per-world switch | |
 | 1.8-style PvP | planned | switchable mechanics mode: cooldown, knockback, blocking, regeneration, golden apples | |
