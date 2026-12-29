@@ -32,6 +32,7 @@ fn state(name: &str) -> BlockState {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_chunk_matches_itself() {
     for name in [
         "chunk_0000.nbt.gz",
@@ -48,6 +49,7 @@ fn a_chunk_matches_itself() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn one_changed_section_is_found_where_it_was_changed() {
     let original = sections("chunk_0000.nbt.gz");
     let mut changed = original.clone();
@@ -77,6 +79,7 @@ fn one_changed_section_is_found_where_it_was_changed() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_changed_block_changes_the_fingerprint() {
     let original = sections("chunk_0000.nbt.gz");
     let mut changed = original.clone();
@@ -96,6 +99,7 @@ fn a_changed_block_changes_the_fingerprint() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_missing_empty_section_is_not_a_difference() {
     let original = sections("chunk_0000.nbt.gz");
     let mut shorter = original.clone();
@@ -112,6 +116,7 @@ fn a_missing_empty_section_is_not_a_difference() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_missing_solid_section_is_a_difference() {
     let original = sections("chunk_0000.nbt.gz");
     let mut shorter = original.clone();

@@ -40,7 +40,7 @@ foundation every later phase builds on:
 | `ds-proto` | protocol primitives: varints, length-prefixed strings, packed positions, packet framing |
 | `ds-core` | the fixed-timestep tick clock with dropped-tick accounting, region addressing, tick-time percentiles |
 | `ds-harness` | the differential harness: compares two servers' observations and applies `known-differences.json` |
-| `ds-trace` | reads vanilla worlds: Anvil region files, chunk NBT, and the committed fixtures the tests compare against |
+| `ds-trace` | reads vanilla worlds: Anvil region files, chunk NBT, and the fixtures the tests compare against |
 | `ds-chunk` | decodes a vanilla chunk into sections of block states, judged by the chunk's own heightmap |
 | `ds-parity` | compares two chunks block by block, and decodes a whole region to measure what reading vanilla costs |
 | `ds-world` | region-owned world state and the parallel tick prototype, with the determinism test that proves it |

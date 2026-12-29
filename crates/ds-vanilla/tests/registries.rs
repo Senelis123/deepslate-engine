@@ -14,6 +14,7 @@ fn data() -> VanillaData {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_registries_the_tracker_counts_have_the_counts_it_claims() {
     let data = data();
     // These ten are the ones TRACKER.md counts, so this test is what keeps that table honest.
@@ -43,6 +44,7 @@ fn the_registries_the_tracker_counts_have_the_counts_it_claims() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn protocol_ids_are_dense_from_zero_in_every_registry() {
     let data = data();
     for (name, entries) in &data.registries {
@@ -57,6 +59,7 @@ fn protocol_ids_are_dense_from_zero_in_every_registry() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn entry_names_are_unique_within_each_registry() {
     let data = data();
     for (name, entries) in &data.registries {
@@ -69,6 +72,7 @@ fn entry_names_are_unique_within_each_registry() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn air_and_stone_have_the_ids_the_protocol_expects() {
     let data = data();
     assert_eq!(
@@ -87,6 +91,7 @@ fn air_and_stone_have_the_ids_the_protocol_expects() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_block_index_covers_every_block_and_state() {
     let data = data();
     assert_eq!(
@@ -112,6 +117,7 @@ fn the_block_index_covers_every_block_and_state() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn simple_and_multi_state_blocks_look_right() {
     let data = data();
     let stone = data.block("minecraft:stone").expect("stone exists");
@@ -126,6 +132,7 @@ fn simple_and_multi_state_blocks_look_right() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn every_connection_state_has_packets_in_both_directions() {
     let data = data();
     for state in ["status", "login", "configuration", "play"] {
@@ -169,6 +176,7 @@ fn every_connection_state_has_packets_in_both_directions() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn loading_a_directory_without_the_reports_is_an_error_not_a_panic() {
     let empty = std::env::temp_dir().join("ds-vanilla-empty");
     std::fs::create_dir_all(&empty).expect("temp dir");

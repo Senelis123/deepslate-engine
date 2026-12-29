@@ -22,8 +22,19 @@ for crate in "${crates[@]}"; do
 done
 
 echo "--- running the workspace test suite"
+# The vanilla fixtures are the game's own output and are not in this repository: they are generated locally
+# from the official server jar (scripts/fetch-vanilla-fixtures.sh). When they are absent the tests that need
+# them are reported as ignored rather than quietly dropped, and the count check below still has to add up.
+if [ -f fixtures/vanilla-26.4.1/registries.json ] && [ -f fixtures/vanilla-26.4.1/chunk_0000.nbt.gz ]; then
+    echo "vanilla fixtures present: the data-gated tests run too"
+    include=(-- --include-ignored)
+else
+    echo "vanilla fixtures absent: the data-gated tests are reported, not run"
+    echo "  generate them with: MC_SERVER_JAR=/path/to/server.jar bash scripts/fetch-vanilla-fixtures.sh"
+    include=()
+fi
 set +e
-output=$(cargo test --workspace --all-targets 2>&1)
+output=$(cargo test --workspace --all-targets "${include[@]}" 2>&1)
 status=$?
 set -e
 if [ "$status" -ne 0 ]; then
@@ -33,11 +44,17 @@ if [ "$status" -ne 0 ]; then
 fi
 
 passed=$(printf '%s\n' "$output" | grep -oE '[0-9]+ passed' | awk '{sum += $1} END {print sum + 0}')
+ignored=$(printf '%s\n' "$output" | grep -oE '[0-9]+ ignored' | awk '{sum += $1} END {print sum + 0}')
 echo "$output" | grep -E 'test result:' || true
-echo "listed=$total_listed passed=$passed"
+echo "listed=$total_listed passed=$passed ignored=$ignored"
 
-if [ "$passed" -lt "$total_listed" ]; then
-    echo "::error::only $passed of $total_listed tests ran; something was filtered out"
-    exit 1
+if [ "$passed" -eq "$total_listed" ]; then
+    echo "guard ok: every listed test ran"
+    exit 0
 fi
-echo "guard ok: every listed test ran"
+if [ "${#include[@]}" -eq 0 ] && [ $((passed + ignored)) -eq "$total_listed" ] && [ "$ignored" -gt 0 ]; then
+    echo "guard ok: $passed ran, $ignored are data-gated because the vanilla fixtures are absent"
+    exit 0
+fi
+echo "::error::only $passed of $total_listed tests ran and $ignored were ignored; something was filtered out"
+exit 1

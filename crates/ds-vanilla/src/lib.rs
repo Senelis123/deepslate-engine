@@ -5,7 +5,7 @@
 //! tests can check against, so a claim like "we have all the blocks" is decided by a comparison rather
 //! than by someone's memory of the wiki.
 //!
-//! The files are committed under `fixtures/vanilla-26.4.1/`, produced by the data generator in the
+//! The files are generated into `fixtures/vanilla-26.4.1/` by `scripts/fetch-vanilla-fixtures.sh` from the
 //! official server jar (the recipe is in that directory's README). They are data about the game, not
 //! code from it: names and numbers, no Mojang source.
 

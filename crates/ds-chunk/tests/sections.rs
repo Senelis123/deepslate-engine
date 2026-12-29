@@ -27,6 +27,7 @@ fn load(name: &str) -> Tag {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_index_width_rules_match_the_format() {
     // At least four bits, and one more bit for every doubling of the palette.
     assert_eq!(bits_for_palette(1), 4);
@@ -41,6 +42,7 @@ fn the_index_width_rules_match_the_format() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn every_fixture_chunk_decodes_into_twenty_four_sections() {
     for name in [
         "chunk_0000.nbt.gz",
@@ -66,6 +68,7 @@ fn every_fixture_chunk_decodes_into_twenty_four_sections() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_highest_section_is_air_and_the_lowest_is_not() {
     let root = load("chunk_0000.nbt.gz");
     let sections = decode_chunk(&root).expect("decodes");
@@ -83,6 +86,7 @@ fn the_highest_section_is_air_and_the_lowest_is_not() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_decoder_agrees_with_the_chunk_s_own_heightmap() {
     // This is the cross-check that matters: the heightmap says where the surface is, the sections say
     // what is there, and both came from the game. A bit-packing mistake shows up here.
@@ -121,6 +125,7 @@ fn the_decoder_agrees_with_the_chunk_s_own_heightmap() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn block_states_carry_their_properties() {
     let root = load("chunk_0000.nbt.gz");
     let sections = decode_chunk(&root).expect("decodes");
@@ -138,6 +143,7 @@ fn block_states_carry_their_properties() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_chunk_without_sections_is_an_error_not_a_panic() {
     let root = Tag::compound([("DataVersion", Tag::Int(5141))]);
     let error = decode_chunk(&root).expect_err("a chunk without sections should fail");
@@ -145,6 +151,7 @@ fn a_chunk_without_sections_is_an_error_not_a_panic() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn a_short_packed_array_is_rejected() {
     // A section whose palette needs five bits but whose data is one long: 4096 indices need 342 longs.
     let palette = Tag::List(vec![

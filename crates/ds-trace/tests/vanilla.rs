@@ -41,6 +41,7 @@ fn fixtures() -> Vec<String> {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_fixture_set_is_present() {
     let names = fixtures();
     assert_eq!(
@@ -51,6 +52,7 @@ fn the_fixture_set_is_present() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn every_vanilla_chunk_decodes_and_round_trips_semantically() {
     for name in fixtures() {
         let nbt = load(&name);
@@ -75,6 +77,7 @@ fn every_vanilla_chunk_decodes_and_round_trips_semantically() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn re_encoding_does_not_reproduce_the_vanilla_bytes_and_that_is_documented() {
     for name in fixtures() {
         let nbt = load(&name);
@@ -90,6 +93,7 @@ fn re_encoding_does_not_reproduce_the_vanilla_bytes_and_that_is_documented() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn the_fixture_anchors_the_game_version_and_chunk_shape() {
     let nbt = load("chunk_0000.nbt.gz");
     let (_, root) = read_named_root(&nbt).expect("decoding");
@@ -107,6 +111,7 @@ fn the_fixture_anchors_the_game_version_and_chunk_shape() {
 }
 
 #[test]
+#[ignore = "needs the generated vanilla fixtures: bash scripts/fetch-vanilla-fixtures.sh"]
 fn observations_describe_the_chunk_in_a_stable_order() {
     let nbt = load("chunk_0000.nbt.gz");
     let (_, root) = read_named_root(&nbt).expect("decoding");

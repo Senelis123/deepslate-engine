@@ -1,24 +1,34 @@
-# Vanilla 26.4.1 chunk fixtures
+# Vanilla 26.4.1 fixtures
 
-Real chunks written by the official server, used to test the codec and to anchor the differential
-harness to data our own code did not produce.
+The game's own output, used to test the codec and to anchor the differential harness to data our own code
+did not produce.
 
-## How they were made
+## What is committed here, and what is not
+
+Committed: files this project wrote. `observations.tsv` is our own measurements of the chunks, `worldgen-
+summary.txt` and `density-function-schema.txt` are our own summaries of the worldgen data (ids, counts,
+node types and their keys, no values, no game file).
+
+Not committed, because it is the game's output rather than ours: `registries.json`, `packets.json`,
+`blocks.json`, `blocks-index.json` and `chunk_*.nbt.gz`. Git ignores them, and `scripts/fetch-vanilla-
+fixtures.sh` generates them from an official server jar you supply. The tests that need them are marked
+ignored, and the test guard reports how many ran and how many were gated rather than letting a quiet skip
+look like a pass.
+
+## How to generate them
 
 ```sh
-# a fresh server, fixed seed, small view distance, then stop it
-mkdir run && cd run
-echo "eula=true" > eula.txt
-printf 'level-seed=deepslate-trace-1\nlevel-type=minecraft:normal\nview-distance=4\nsimulation-distance=4\n' \
-  > server.properties
-{ sleep 100; echo stop; } | java -Xmx700M -jar server-26.4.1.jar nogui
+# the data generator's reports: a data dump, no server run, no EULA involved
+MC_SERVER_JAR=/path/to/server-26.4.1.jar bash scripts/fetch-vanilla-fixtures.sh --reports
 
-# extract the first four chunks of one region into this directory
-ds-trace extract run/world/dimensions/minecraft/overworld/region/r.0.0.mca . 4
+# real chunks: this starts the server, so it needs the EULA accepted. The script will not accept it for you;
+# pass --accept-eula only if you accept Mojang's EULA for this version.
+MC_SERVER_JAR=/path/to/server-26.4.1.jar bash scripts/fetch-vanilla-fixtures.sh --world --accept-eula
 ```
 
-`observations.tsv` is the same data in the harness's `path = value` form, so a future comparison against
-our own server starts from a file rather than from a description.
+The world stage runs a fresh server with a fixed seed for about a minute, then copies the first four chunks
+of one region into this directory with `cargo run -p ds-trace --example extract-fixtures`. The chunk bytes
+are the server's own, re-compressed with gzip for size only.
 
 ## The data reports
 

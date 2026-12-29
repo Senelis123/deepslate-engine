@@ -1,2 +1,10 @@
 /target
 bench.json
+
+# The vanilla fixtures are the game's own output and are not redistributed here.
+# Generate them with scripts/fetch-vanilla-fixtures.sh.
+fixtures/vanilla-26.4.1/registries.json
+fixtures/vanilla-26.4.1/packets.json
+fixtures/vanilla-26.4.1/blocks.json
+fixtures/vanilla-26.4.1/blocks-index.json
+fixtures/vanilla-26.4.1/chunk_*.nbt.gz

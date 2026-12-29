@@ -39,7 +39,7 @@ its instrument backs it.
 | Compatibility | one test per capability in `COMPATIBILITY.md`; a row moves to "supported" only when its test fails on a deliberately broken build | `COMPATIBILITY.md` |
 
 The numbers underneath those claims are machine-checked too. `ds-vanilla` loads the game's own reports -
-registries, block states, packet ids - from the committed fixtures, and its tests assert the counts the
+registries, block states, packet ids - from fixtures generated from the game's own jar, and its tests assert the counts the
 tracker quotes, that protocol ids are dense from zero in all 96 registries, that the 1311 blocks account
 for exactly 37,840 states, and that no connection state reuses a packet id. A version bump means new
 fixtures and a set of counts that either match or fail; nothing about "we support version X" rests on
@@ -346,7 +346,7 @@ with rollback when enable fails.
   world, and let vanilla open ours" is a hard requirement and the cheapest possible migration. Byte
   compatibility needs an order-preserving compound: the reference codec sorts keys while vanilla writes
   them in hash order, so a real vanilla chunk decodes, re-encodes to the same length and the same value,
-  and still differs in bytes (measured on the committed fixtures). The save path therefore keeps the
+  and still differs in bytes (measured on the generated fixtures). The save path therefore keeps the
   original key order, and the sorted codec remains the reference the fast path is tested against.
 - Saves are written on IO threads, with a write-behind queue and a per-region dirty flag. A save
   never blocks a tick.
@@ -438,7 +438,7 @@ The current codec stays as the reference implementation that the fast path is te
 ### 15.1 The chunk decoder, and the three format facts that are not in the spec
 
 `ds-chunk` turns a chunk's NBT into sections of block states: a palette per section, 4096 palette indices
-packed into longs, and a heightmap reader that doubles as the decoder's judge. It reads the four committed
+packed into longs, and a heightmap reader that doubles as the decoder's judge. It reads the four
 26.4.1 fixtures, which the official server wrote.
 
 Reading real output rather than our own taught three things that a decoder written from memory gets wrong:
