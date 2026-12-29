@@ -1,0 +1,143 @@
+//! The game's noise field, as behaviour: lattice, offsets, single-precision interpolation.
+//!
+//! This is the field the terrain generator samples, reconstructed from what the game does rather than copied
+//! from its code: a lattice of 256 shuffled indices, three per-field offsets drawn from the same stream, and a
+//! gradient noise evaluated in single precision with a smoothstep fade. Every detail here was chosen because
+//! the game does it that way, and each one is the difference between a world and a similar-looking world:
+//!
+//! - the offsets are drawn before the shuffle, so a field is shifted by a value nobody can predict from its
+//!   seed alone;
+//! - the shuffle's bound shrinks with each step, which is not the same as shuffling with a fixed bound;
+//! - the interpolation is `f32`, so doing it in `f64` and rounding at the end is not the same function.
+
+use crate::xoroshiro::Xoroshiro;
+
+/// The sixteen gradients: the twelve cube-edge vectors plus four repeats, in the game's order.
+const GRADIENTS: [[f32; 3]; 16] = [
+    [1.0, 1.0, 0.0],
+    [-1.0, 1.0, 0.0],
+    [1.0, -1.0, 0.0],
+    [-1.0, -1.0, 0.0],
+    [1.0, 0.0, 1.0],
+    [-1.0, 0.0, 1.0],
+    [1.0, 0.0, -1.0],
+    [-1.0, 0.0, -1.0],
+    [0.0, 1.0, 1.0],
+    [0.0, -1.0, 1.0],
+    [0.0, 1.0, -1.0],
+    [0.0, -1.0, -1.0],
+    [1.0, 1.0, 0.0],
+    [0.0, -1.0, 1.0],
+    [-1.0, 1.0, 0.0],
+    [0.0, -1.0, -1.0],
+];
+
+/// The period the coordinates wrap at, and half of it.
+const WRAP: f64 = 33_554_432.0;
+const HALF_WRAP: f64 = 16_777_216.0;
+
+fn wrap(value: f64) -> f64 {
+    if (-HALF_WRAP..HALF_WRAP).contains(&value) {
+        value
+    } else {
+        value - ((value / WRAP) + 0.5).floor() * WRAP
+    }
+}
+
+fn smoothstep(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn lerp(t: f32, first: f32, second: f32) -> f32 {
+    first + t * (second - first)
+}
+
+fn grad_dot(hash: usize, x: f32, y: f32, z: f32) -> f32 {
+    let gradient = GRADIENTS[hash & 15];
+    gradient[0] * x + gradient[1] * y + gradient[2] * z
+}
+
+/// One noise field: a lattice, three offsets, and the gradient noise on it.
+#[derive(Debug, Clone)]
+pub struct VanillaField {
+    perms: [u8; 256],
+    offset_x: f64,
+    offset_y: f64,
+    offset_z: f64,
+}
+
+impl VanillaField {
+    /// Build a field by drawing from a stream, in the game's order.
+    #[must_use]
+    pub fn new(random: &mut Xoroshiro) -> Self {
+        let offset_x = random.next_double() * 256.0;
+        let offset_y = random.next_double() * 256.0;
+        let offset_z = random.next_double() * 256.0;
+        let mut perms = [0_u8; 256];
+        for (index, slot) in perms.iter_mut().enumerate() {
+            *slot = index as u8;
+        }
+        for index in 0..256 {
+            let pick = random.next_int(256 - index as u32) as usize;
+            perms.swap(index, index + pick);
+        }
+        VanillaField {
+            perms,
+            offset_x,
+            offset_y,
+            offset_z,
+        }
+    }
+
+    fn permute(&self, index: i32) -> usize {
+        usize::from(self.perms[(index & 255) as usize])
+    }
+
+    /// The value at a point, in the game's own precision.
+    #[must_use]
+    pub fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        let x = wrap(x) + self.offset_x;
+        let y = wrap(y) + self.offset_y;
+        let z = wrap(z) + self.offset_z;
+        let floor_x = x.floor();
+        let floor_y = y.floor();
+        let floor_z = z.floor();
+        let ix = floor_x as i32;
+        let iy = floor_y as i32;
+        let iz = floor_z as i32;
+        let fx = (x - floor_x) as f32;
+        let fy = (y - floor_y) as f32;
+        let fz = (z - floor_z) as f32;
+
+        let p0 = self.permute(ix);
+        let p1 = self.permute(ix + 1);
+        let p00 = self.permute((p0 as i32) + iy);
+        let p01 = self.permute((p0 as i32) + iy + 1);
+        let p10 = self.permute((p1 as i32) + iy);
+        let p11 = self.permute((p1 as i32) + iy + 1);
+
+        let corner = |a: usize, b: i32, dx: f32, dy: f32, dz: f32| {
+            grad_dot(self.permute((a as i32) + iz + b), dx, dy, dz)
+        };
+
+        let v000 = corner(p00, 0_i32, fx, fy, fz);
+        let v100 = corner(p10, 0_i32, fx - 1.0, fy, fz);
+        let v010 = corner(p01, 0_i32, fx, fy - 1.0, fz);
+        let v110 = corner(p11, 0_i32, fx - 1.0, fy - 1.0, fz);
+        let v001 = corner(p00, 1_i32, fx, fy, fz - 1.0);
+        let v101 = corner(p10, 1_i32, fx - 1.0, fy, fz - 1.0);
+        let v011 = corner(p01, 1_i32, fx, fy - 1.0, fz - 1.0);
+        let v111 = corner(p11, 1_i32, fx - 1.0, fy - 1.0, fz - 1.0);
+
+        let sx = smoothstep(fx);
+        let sy = smoothstep(fy);
+        let sz = smoothstep(fz);
+        let x00 = lerp(sx, v000, v100);
+        let x10 = lerp(sx, v010, v110);
+        let x01 = lerp(sx, v001, v101);
+        let x11 = lerp(sx, v011, v111);
+        let y0 = lerp(sy, x00, x10);
+        let y1 = lerp(sy, x01, x11);
+        lerp(sz, y0, y1)
+    }
+}

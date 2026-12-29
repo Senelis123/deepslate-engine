@@ -100,3 +100,53 @@ fn an_all_zero_seed_is_replaced_rather_than_sticking() {
     assert_ne!(first, 0);
     assert_ne!(first, second);
 }
+#[test]
+fn the_vanilla_field_is_deterministic_bounded_and_continuous() {
+    use ds_noise::vanilla::VanillaField;
+
+    let build = || {
+        let mut stream = Xoroshiro::new(0x1111_2222_3333_4444, 0x5555_6666_7777_8888);
+        VanillaField::new(&mut stream)
+    };
+    let field = build();
+    let same = build();
+    let mut lowest = f32::INFINITY;
+    let mut highest = f32::NEG_INFINITY;
+    for index in 0..2_000 {
+        let x = f64::from(index) * 0.37;
+        let value = field.get(x, x * 0.5, x * 0.25);
+        assert_eq!(
+            value,
+            same.get(x, x * 0.5, x * 0.25),
+            "the same seed must give the same field"
+        );
+        lowest = lowest.min(value);
+        highest = highest.max(value);
+    }
+    assert!(
+        lowest > -1.0 && highest < 1.0,
+        "values ran from {lowest} to {highest}"
+    );
+    assert!(
+        highest - lowest > 0.2,
+        "the field should vary: {lowest}..{highest}"
+    );
+
+    let mut other_stream = Xoroshiro::new(0x1111_2222_3333_4445, 0x5555_6666_7777_8888);
+    let other = VanillaField::new(&mut other_stream);
+    assert_ne!(field.get(1.5, 2.5, 3.5), other.get(1.5, 2.5, 3.5));
+
+    let mut worst = 0.0_f32;
+    let mut x = 0.0;
+    let mut previous = field.get(x, 0.5, 0.5);
+    while x < 10.0 {
+        x += 0.001;
+        let value = field.get(x, 0.5, 0.5);
+        worst = worst.max((value - previous).abs());
+        previous = value;
+    }
+    assert!(
+        worst < 0.02,
+        "largest step over a thousandth of a block: {worst}"
+    );
+}
