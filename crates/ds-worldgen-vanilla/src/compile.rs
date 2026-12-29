@@ -1,0 +1,539 @@
+//! Compile a density function graph into a tree, once, so a chunk does not re-read JSON per block.
+//!
+//! The interpreter walks the parsed document on every evaluation, which costs about 5.7 us per call: fine for
+//! checking that a graph is understood, hopeless for terrain, where one chunk is 98 304 calls. Compiling turns
+//! the document into an enum tree once per graph, with references resolved and noise ids turned into indices,
+//! and then evaluates that tree.
+//!
+//! The semantics are the interpreter's, node for node: the same arithmetic, arranged so it does not pay for
+//! the arrangement on every call. A node the compiler does not know is refused at compile time rather than
+//! discovered halfway down a column.
+
+use ds_json::Value;
+
+use crate::density::EvalError;
+use crate::{DensityFunctions, NoiseSet};
+
+/// Which coordinate a node reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Axis {
+    X,
+    Y,
+    Z,
+}
+
+/// One knot of a compiled spline: where it sits, its derivative there, and its value.
+#[derive(Debug, Clone)]
+pub struct SplinePoint {
+    pub location: f64,
+    pub derivative: f64,
+    pub value: Box<Node>,
+}
+
+/// One node of a compiled graph.
+#[derive(Debug, Clone)]
+pub enum Node {
+    Constant(f64),
+    Coordinate(Axis),
+    Add(Box<Node>, Box<Node>),
+    Sub(Box<Node>, Box<Node>),
+    Mul(Box<Node>, Box<Node>),
+    Div(Box<Node>, Box<Node>),
+    Min(Box<Node>, Box<Node>),
+    Max(Box<Node>, Box<Node>),
+    Abs(Box<Node>),
+    Negate(Box<Node>),
+    Square(Box<Node>),
+    Cube(Box<Node>),
+    HalfNegative(Box<Node>),
+    QuarterNegative(Box<Node>),
+    Squeeze(Box<Node>),
+    Clamp {
+        input: Box<Node>,
+        min: f64,
+        max: f64,
+    },
+    Gradient {
+        axis: Axis,
+        from_coordinate: f64,
+        to_coordinate: f64,
+        from_value: f64,
+        to_value: f64,
+    },
+    Lerp {
+        alpha: Box<Node>,
+        first: Box<Node>,
+        second: Box<Node>,
+    },
+    RangeChoice {
+        input: Box<Node>,
+        min: f64,
+        max: f64,
+        when_in_range: Box<Node>,
+        when_out_of_range: Box<Node>,
+    },
+    IntervalSelect {
+        input: Box<Node>,
+        thresholds: Vec<f64>,
+        functions: Vec<Node>,
+    },
+    Slice {
+        axis: Axis,
+        coordinate: f64,
+        input: Box<Node>,
+    },
+    Upscale {
+        input: Box<Node>,
+        x: u32,
+        y: u32,
+        z: u32,
+    },
+    BlendAlpha,
+    BlendOffset,
+    BlendDensity(Box<Node>),
+    Noise {
+        field: usize,
+        xz_scale: f64,
+        y_scale: f64,
+        shift_x: Box<Node>,
+        shift_z: Box<Node>,
+    },
+    Shift {
+        field: usize,
+        swap: bool,
+    },
+    Spline {
+        coordinate: Box<Node>,
+        points: Vec<SplinePoint>,
+    },
+    FindTopSurface {
+        density: Box<Node>,
+        cell_height: Box<Node>,
+        lower_bound: Box<Node>,
+        upper_bound: Box<Node>,
+    },
+}
+
+fn axis(value: &Value) -> Result<Axis, EvalError> {
+    match value.as_str() {
+        Some("x") => Ok(Axis::X),
+        Some("y") => Ok(Axis::Y),
+        Some("z") => Ok(Axis::Z),
+        _ => Err(EvalError::BadArgument("axis")),
+    }
+}
+
+fn number(value: &Value, name: &'static str) -> Result<f64, EvalError> {
+    value.as_f64().ok_or(EvalError::BadArgument(name))
+}
+
+fn argument<'a>(node: &'a Value, name: &'static str) -> Result<&'a Value, EvalError> {
+    node.get(name).ok_or(EvalError::MissingArgument(name))
+}
+
+fn boxed(
+    node: &Value,
+    functions: &DensityFunctions,
+    noises: &NoiseSet,
+) -> Result<Box<Node>, EvalError> {
+    Ok(Box::new(compile(node, functions, noises)?))
+}
+/// Compile a node. A reference is followed here, so evaluation never resolves a name.
+///
+/// One dispatch table over the node types, which is why it is long: splitting it by type would put one table
+/// in several places and make it harder to see that every type is covered.
+#[allow(clippy::too_many_lines)]
+pub fn compile(
+    node: &Value,
+    functions: &DensityFunctions,
+    noises: &NoiseSet,
+) -> Result<Node, EvalError> {
+    if let Some(name) = node.as_str() {
+        return match name {
+            "y" | "interpolate_linear" => Ok(Node::Coordinate(Axis::Y)),
+            "x" => Ok(Node::Coordinate(Axis::X)),
+            "z" => Ok(Node::Coordinate(Axis::Z)),
+            _ => match functions.get(name) {
+                Some(document) => compile(document, functions, noises),
+                None => Err(EvalError::Missing(name.to_owned())),
+            },
+        };
+    }
+    if let Some(value) = node.as_f64() {
+        return Ok(Node::Constant(value));
+    }
+    let kind = node
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or(EvalError::MissingArgument("type"))?;
+    let left = || argument(node, "left").and_then(|value| boxed(value, functions, noises));
+    let right = || argument(node, "right").and_then(|value| boxed(value, functions, noises));
+    let input = || argument(node, "input").and_then(|value| boxed(value, functions, noises));
+    Ok(match kind {
+        "minecraft:add" => Node::Add(left()?, right()?),
+        "minecraft:sub" => Node::Sub(left()?, right()?),
+        "minecraft:mul" => Node::Mul(left()?, right()?),
+        "minecraft:div" => Node::Div(left()?, right()?),
+        "minecraft:min" => Node::Min(left()?, right()?),
+        "minecraft:max" => Node::Max(left()?, right()?),
+        "minecraft:abs" => Node::Abs(input()?),
+        "minecraft:negate" => Node::Negate(input()?),
+        "minecraft:square" => Node::Square(input()?),
+        "minecraft:cube" => Node::Cube(input()?),
+        "minecraft:half_negative" => Node::HalfNegative(input()?),
+        "minecraft:quarter_negative" => Node::QuarterNegative(input()?),
+        "minecraft:squeeze" => Node::Squeeze(input()?),
+        // Memoisation is a performance concern, not arithmetic: the tree evaluates the same value.
+        "minecraft:cache" => *input()?,
+        "minecraft:clamp" => Node::Clamp {
+            input: input()?,
+            min: number(argument(node, "min")?, "min")?,
+            max: number(argument(node, "max")?, "max")?,
+        },
+        "minecraft:gradient" => Node::Gradient {
+            axis: axis(argument(node, "axis")?)?,
+            from_coordinate: number(argument(node, "from_coordinate")?, "from_coordinate")?,
+            to_coordinate: number(argument(node, "to_coordinate")?, "to_coordinate")?,
+            from_value: number(argument(node, "from_value")?, "from_value")?,
+            to_value: number(argument(node, "to_value")?, "to_value")?,
+        },
+        "minecraft:lerp" => Node::Lerp {
+            alpha: boxed(argument(node, "alpha")?, functions, noises)?,
+            first: boxed(argument(node, "first")?, functions, noises)?,
+            second: boxed(argument(node, "second")?, functions, noises)?,
+        },
+        "minecraft:range_choice" => Node::RangeChoice {
+            input: input()?,
+            min: number(argument(node, "min_inclusive")?, "min_inclusive")?,
+            max: number(argument(node, "max_exclusive")?, "max_exclusive")?,
+            when_in_range: boxed(argument(node, "when_in_range")?, functions, noises)?,
+            when_out_of_range: boxed(argument(node, "when_out_of_range")?, functions, noises)?,
+        },
+        "minecraft:interval_select" => {
+            let thresholds = argument(node, "thresholds")?
+                .as_array()
+                .ok_or(EvalError::BadArgument("thresholds"))?
+                .iter()
+                .map(|value| number(value, "thresholds"))
+                .collect::<Result<Vec<f64>, EvalError>>()?;
+            let values = argument(node, "functions")?
+                .as_array()
+                .ok_or(EvalError::BadArgument("functions"))?;
+            if values.len() != thresholds.len() + 1 {
+                return Err(EvalError::BadArgument("functions"));
+            }
+            let compiled = values
+                .iter()
+                .map(|value| compile(value, functions, noises))
+                .collect::<Result<Vec<Node>, EvalError>>()?;
+            Node::IntervalSelect {
+                input: input()?,
+                thresholds,
+                functions: compiled,
+            }
+        }
+        "minecraft:slice" => Node::Slice {
+            axis: axis(argument(node, "axis")?)?,
+            coordinate: number(argument(node, "coordinate")?, "coordinate")?,
+            input: input()?,
+        },
+        "minecraft:upscale" => Node::Upscale {
+            input: input()?,
+            x: node
+                .get("x")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .clamp(0, 30) as u32,
+            y: node
+                .get("y")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .clamp(0, 30) as u32,
+            z: node
+                .get("z")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .clamp(0, 30) as u32,
+        },
+        "minecraft:blend_alpha" => Node::BlendAlpha,
+        "minecraft:blend_offset" => Node::BlendOffset,
+        "minecraft:blend_density" => Node::BlendDensity(input()?),
+        "minecraft:noise" | "minecraft:shift_a" | "minecraft:shift_b" => {
+            let id = argument(node, "noise")?
+                .as_str()
+                .ok_or(EvalError::BadArgument("noise"))?;
+            let field = noises
+                .index_of(id)
+                .ok_or_else(|| EvalError::Missing(id.to_owned()))?;
+            if kind == "minecraft:noise" {
+                Node::Noise {
+                    field,
+                    xz_scale: number(argument(node, "xz_scale")?, "xz_scale")?,
+                    y_scale: number(argument(node, "y_scale")?, "y_scale")?,
+                    shift_x: match node.get("shift_x") {
+                        Some(shift) => boxed(shift, functions, noises)?,
+                        None => Box::new(Node::Constant(0.0)),
+                    },
+                    shift_z: match node.get("shift_z") {
+                        Some(shift) => boxed(shift, functions, noises)?,
+                        None => Box::new(Node::Constant(0.0)),
+                    },
+                }
+            } else {
+                Node::Shift {
+                    field,
+                    swap: kind == "minecraft:shift_b",
+                }
+            }
+        }
+        "minecraft:spline" => compile_spline(argument(node, "spline")?, functions, noises)?,
+        "minecraft:find_top_surface" => Node::FindTopSurface {
+            density: boxed(argument(node, "density")?, functions, noises)?,
+            cell_height: boxed(argument(node, "cell_height")?, functions, noises)?,
+            lower_bound: boxed(argument(node, "lower_bound")?, functions, noises)?,
+            upper_bound: boxed(argument(node, "upper_bound")?, functions, noises)?,
+        },
+        other => return Err(EvalError::Unsupported(other.to_owned())),
+    })
+}
+
+/// Compile a spline body: the coordinate it reads and its knots.
+///
+/// A knot's value may be another spline written without a `type`, which is how the format nests them.
+fn compile_spline(
+    spline: &Value,
+    functions: &DensityFunctions,
+    noises: &NoiseSet,
+) -> Result<Node, EvalError> {
+    let points = spline
+        .get("points")
+        .and_then(Value::as_array)
+        .ok_or(EvalError::MissingArgument("points"))?;
+    let mut compiled = Vec::with_capacity(points.len());
+    for point in points {
+        let value = argument(point, "value")?;
+        let value = match value {
+            Value::Object(map) if map.contains_key("points") => {
+                compile_spline(value, functions, noises)?
+            }
+            other => compile(other, functions, noises)?,
+        };
+        compiled.push(SplinePoint {
+            location: number(argument(point, "location")?, "location")?,
+            derivative: point
+                .get("derivative")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0),
+            value: Box::new(value),
+        });
+    }
+    Ok(Node::Spline {
+        coordinate: boxed(argument(spline, "coordinate")?, functions, noises)?,
+        points: compiled,
+    })
+}
+
+/// Evaluate a compiled tree at a position.
+#[allow(clippy::too_many_lines)]
+pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
+    match node {
+        Node::Constant(value) => *value,
+        Node::Coordinate(axis) => match axis {
+            Axis::X => x,
+            Axis::Y => y,
+            Axis::Z => z,
+        },
+        Node::Add(left, right) => eval(left, x, y, z, noises) + eval(right, x, y, z, noises),
+        Node::Sub(left, right) => eval(left, x, y, z, noises) - eval(right, x, y, z, noises),
+        Node::Mul(left, right) => eval(left, x, y, z, noises) * eval(right, x, y, z, noises),
+        Node::Div(left, right) => eval(left, x, y, z, noises) / eval(right, x, y, z, noises),
+        Node::Min(left, right) => eval(left, x, y, z, noises).min(eval(right, x, y, z, noises)),
+        Node::Max(left, right) => eval(left, x, y, z, noises).max(eval(right, x, y, z, noises)),
+        Node::Abs(inner) => eval(inner, x, y, z, noises).abs(),
+        Node::Negate(inner) => -eval(inner, x, y, z, noises),
+        Node::Square(inner) => {
+            let value = eval(inner, x, y, z, noises);
+            value * value
+        }
+        Node::Cube(inner) => {
+            let value = eval(inner, x, y, z, noises);
+            value * value * value
+        }
+        Node::HalfNegative(inner) => {
+            let value = eval(inner, x, y, z, noises);
+            if value > 0.0 { value } else { value * 0.5 }
+        }
+        Node::QuarterNegative(inner) => {
+            let value = eval(inner, x, y, z, noises);
+            if value > 0.0 { value } else { value * 0.25 }
+        }
+        Node::Squeeze(inner) => {
+            let value = eval(inner, x, y, z, noises).clamp(-1.0, 1.0);
+            value / 2.0 - value * value * value / 24.0
+        }
+        Node::Clamp { input, min, max } => eval(input, x, y, z, noises).clamp(*min, *max),
+        Node::Gradient {
+            axis,
+            from_coordinate,
+            to_coordinate,
+            from_value,
+            to_value,
+        } => {
+            let coordinate = match axis {
+                Axis::X => x,
+                Axis::Y => y,
+                Axis::Z => z,
+            };
+            if coordinate <= *from_coordinate {
+                *from_value
+            } else if coordinate >= *to_coordinate {
+                *to_value
+            } else {
+                let t = (coordinate - from_coordinate) / (to_coordinate - from_coordinate);
+                from_value + t * (to_value - from_value)
+            }
+        }
+        Node::Lerp {
+            alpha,
+            first,
+            second,
+        } => {
+            let alpha = eval(alpha, x, y, z, noises);
+            let first = eval(first, x, y, z, noises);
+            let second = eval(second, x, y, z, noises);
+            first + alpha * (second - first)
+        }
+        Node::RangeChoice {
+            input,
+            min,
+            max,
+            when_in_range,
+            when_out_of_range,
+        } => {
+            let value = eval(input, x, y, z, noises);
+            if value >= *min && value < *max {
+                eval(when_in_range, x, y, z, noises)
+            } else {
+                eval(when_out_of_range, x, y, z, noises)
+            }
+        }
+        Node::IntervalSelect {
+            input,
+            thresholds,
+            functions,
+        } => {
+            let value = eval(input, x, y, z, noises);
+            for (index, threshold) in thresholds.iter().enumerate() {
+                if value < *threshold {
+                    return eval(&functions[index], x, y, z, noises);
+                }
+            }
+            eval(&functions[functions.len() - 1], x, y, z, noises)
+        }
+        Node::Slice {
+            axis,
+            coordinate,
+            input,
+        } => {
+            let here = match axis {
+                Axis::X => x,
+                Axis::Y => y,
+                Axis::Z => z,
+            };
+            if (here - coordinate).abs() < 1e-9 {
+                eval(input, x, y, z, noises)
+            } else {
+                0.0
+            }
+        }
+        Node::Upscale {
+            input,
+            x: sx,
+            y: sy,
+            z: sz,
+        } => {
+            let scale_x = f64::from(1_i32 << sx);
+            let scale_y = f64::from(1_i32 << sy);
+            let scale_z = f64::from(1_i32 << sz);
+            eval(
+                input,
+                (x / scale_x).floor(),
+                (y / scale_y).floor(),
+                (z / scale_z).floor(),
+                noises,
+            )
+        }
+        Node::BlendAlpha => 1.0,
+        Node::BlendOffset => 0.0,
+        Node::BlendDensity(inner) => eval(inner, x, y, z, noises),
+        Node::Noise {
+            field,
+            xz_scale,
+            y_scale,
+            shift_x,
+            shift_z,
+        } => {
+            let shift_x = eval(shift_x, x, y, z, noises);
+            let shift_z = eval(shift_z, x, y, z, noises);
+            match noises.field(*field) {
+                Some(noise) => {
+                    noise.at(x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+                }
+                None => 0.0,
+            }
+        }
+        Node::Shift { field, swap } => match noises.field(*field) {
+            Some(noise) => {
+                if *swap {
+                    noise.at(z * 0.25, x * 0.25, 0.0) * 4.0
+                } else {
+                    noise.at(x * 0.25, 0.0, z * 0.25) * 4.0
+                }
+            }
+            None => 0.0,
+        },
+        Node::Spline { coordinate, points } => {
+            let value = eval(coordinate, x, y, z, noises);
+            if points.is_empty() {
+                return 0.0;
+            }
+            if value <= points[0].location {
+                return eval(&points[0].value, x, y, z, noises);
+            }
+            for pair in points.windows(2) {
+                let (left, right) = (&pair[0], &pair[1]);
+                if value < right.location {
+                    let span = right.location - left.location;
+                    let t = (value - left.location) / span;
+                    let left_value = eval(&left.value, x, y, z, noises);
+                    let right_value = eval(&right.value, x, y, z, noises);
+                    let left_slope = left.derivative * span - (right_value - left_value);
+                    let right_slope = -right.derivative * span + (right_value - left_value);
+                    let smooth = t * t * (3.0 - 2.0 * t);
+                    return left_value
+                        + smooth * (right_value - left_value)
+                        + t * (1.0 - t) * ((1.0 - t) * left_slope + t * right_slope);
+                }
+            }
+            eval(&points[points.len() - 1].value, x, y, z, noises)
+        }
+        Node::FindTopSurface {
+            density,
+            cell_height,
+            lower_bound,
+            upper_bound,
+        } => {
+            let cell_height = eval(cell_height, x, y, z, noises).max(1.0);
+            let lower = eval(lower_bound, x, y, z, noises);
+            let upper = eval(upper_bound, x, y, z, noises);
+            let mut probe = upper;
+            while probe >= lower {
+                if eval(density, x, probe, z, noises) > 0.0 {
+                    return probe;
+                }
+                probe -= cell_height;
+            }
+            lower
+        }
+    }
+}

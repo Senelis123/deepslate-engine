@@ -10,6 +10,7 @@
 //! chain is a known length, and the noise definitions the graph refers to are a known list. A generator
 //! that gets those wrong is wrong before it evaluates a single block.
 
+pub mod compile;
 pub mod density;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -397,6 +398,18 @@ impl NoiseSet {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&ds_noise::NormalNoise> {
         self.noises.get(id)
+    }
+
+    /// The index of a field in the set, which is what a compiled graph stores instead of a name.
+    #[must_use]
+    pub fn index_of(&self, id: &str) -> Option<usize> {
+        self.noises.keys().position(|name| name == id)
+    }
+
+    /// A field by index.
+    #[must_use]
+    pub fn field(&self, index: usize) -> Option<&ds_noise::NormalNoise> {
+        self.noises.values().nth(index)
     }
 
     /// How many fields the set holds.

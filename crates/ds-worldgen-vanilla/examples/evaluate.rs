@@ -5,6 +5,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
+use ds_worldgen_vanilla::compile::{compile, eval};
 use ds_worldgen_vanilla::density::{Context, evaluate};
 use ds_worldgen_vanilla::{
     DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
@@ -43,6 +44,7 @@ fn chunk_cost(
     );
 }
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     let Some(root) = std::env::args().nth(1) else {
         eprintln!("usage: evaluate <pack>/data/minecraft/worldgen");
@@ -106,6 +108,38 @@ fn main() {
     }
 
     chunk_cost(&settings, &functions, &noises, "depth");
+
+    // The compiled tree against the interpreter, on the same graph and the same positions.
+    let compiled = compile(&settings.router["depth"], &functions, &noises).expect("compiles");
+    let started = Instant::now();
+    let mut checksum = 0.0;
+    for &(x, y, z) in &grid {
+        checksum += eval(&compiled, x, y, z, &noises);
+    }
+    let compiled_elapsed = started.elapsed();
+    println!(
+        "depth compiled: {} evaluations in {:.3} ms ({:.3} us each), checksum {checksum:.6}",
+        grid.len(),
+        compiled_elapsed.as_secs_f64() * 1000.0,
+        compiled_elapsed.as_secs_f64() * 1_000_000.0 / grid.len() as f64
+    );
+
+    let chunk_started = Instant::now();
+    let mut evaluated = 0_usize;
+    for x in 0..16 {
+        for z in 0..16 {
+            let mut y = f64::from(settings.min_y);
+            while y < f64::from(settings.min_y + settings.height) {
+                std::hint::black_box(eval(&compiled, f64::from(x), y, f64::from(z), &noises));
+                evaluated += 1;
+                y += 1.0;
+            }
+        }
+    }
+    println!(
+        "one chunk of depth, compiled: {evaluated} evaluations in {:.1} ms",
+        chunk_started.elapsed().as_secs_f64() * 1000.0
+    );
 
     let depth = &settings.router["depth"];
     let started = Instant::now();

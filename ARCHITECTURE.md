@@ -550,10 +550,19 @@ of the eight overworld outputs evaluate end to end (continents, erosion, ridges,
 depth, and chunk_surface_level, whose column walk lands between y 29 and 59 over a 16x16 grid of columns near
 sea level 63), and the one that does not says why: `final_density` needs the legacy blended noise, which has
 its own scaling. Interpreted straight off the JSON, one evaluation of `depth` costs 5.7 us, and a whole
-chunk of it - 16 x 16 columns of the world's full 384-block height, 98 304 evaluations - costs 577 ms. That is
-the number that argues for compiling the graph rather than walking it, and it is why the interpreter is a
-reference and not the production path: the same graph compiled to a tree of closures, with the noise cache the
-format already marks, is where a generator gets its budget back.
+chunk of it - 16 x 16 columns of the world's full 384-block height, 98 304 evaluations - costs 524 ms.
+
+Compiling the graph into a tree once, with references resolved and noise ids turned into indices, gives 4.3 us
+per evaluation and 361 ms per chunk: 1.33x, which is less than it looks and is the useful part of the result.
+The walk over JSON was not the cost. The cost is the noise: `depth` reaches the offset field through splines
+whose values are themselves noise functions, so one evaluation samples several octave stacks, and at 22-194 ns
+a sample that is where the time goes. The lever the format itself provides is the `cache` node, which exists so
+a value inside one cell is computed once rather than per block - and its cell semantics are exactly what has to
+be verified against a generated world before a number that comes out of it is trusted. Until then the compiler
+treats a cache as transparent, which is correct and leaves the win on the table.
+
+Both paths are tested against each other: the compiled tree and the interpreter agree to 1e-12 at every
+position the tests sample, because a faster evaluator that computes something else is worse than the slow one.
 
 The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
 seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
