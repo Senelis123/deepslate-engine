@@ -212,12 +212,22 @@ fn worldgen_cases(workers: usize) -> Vec<Case> {
             std::hint::black_box(&chunks);
         },
     ));
-    let mut store = ChunkStore::new(32, 32);
+    let mut store = ChunkStore::new(32, 32, 8);
     cases.push(measure("worldgen_1024_chunks_arena", "chunk", 1024, || {
         store.generate_all(generator);
         std::hint::black_box(&store);
     }));
     let pool = ds_world::WorkerPool::new(workers);
+    let mut arena_parallel = ChunkStore::new(32, 32, 8);
+    cases.push(measure(
+        "worldgen_1024_chunks_arena_parallel",
+        "chunk",
+        1024,
+        || {
+            arena_parallel.generate_parallel(generator, &pool);
+            std::hint::black_box(&arena_parallel);
+        },
+    ));
     cases.push(measure(
         "worldgen_1024_chunks_all_workers",
         "chunk",

@@ -219,9 +219,22 @@ allocating rather than to add threads. A server keeps its chunks, so the arena's
 rather than overhead; what it buys is one reservation instead of thousands, contiguous storage for the
 light and tick passes, and exact accounting (`bytes()` is the world's storage, not an estimate).
 
-Generating in parallel *into* an arena is the next step, and it needs a store that can be split into
-disjoint regions without unsafe code; that is a design question, not a tuning knob, so it is written down
-here rather than rushed.
+Generating in parallel *into* an arena was the next step, and it needed a store that splits into pieces a
+worker can own. `ChunkStore` is now a grid of `RegionStore`s, each owning its own four buffers, and a
+parallel fill moves each region into a job and back - ownership as the concurrency control, the same
+pattern as the tick prototype, no lock and no unsafe code. The full ladder, 1024 chunks, two cores:
+
+| path | us a chunk |
+|---|---|
+| per-chunk allocation, one thread | 116.9 |
+| per-chunk allocation, all workers | 66.2 |
+| arena, one thread | 10.8 |
+| arena, all workers | **5.8** |
+
+Twenty times faster than the starting point, and the last step is 1.86x on two cores - close to the 2x the
+hardware allows, which is what a parallel path should look like once the allocator stops being the
+bottleneck. The ordering matters more than the numbers: measuring first said "allocation, not threads",
+and doing that first is what made the parallel step worth taking.
 
 Generation is a DAG of pure stages over a chunk with a declared input radius:
 

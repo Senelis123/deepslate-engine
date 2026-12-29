@@ -265,7 +265,7 @@ impl Generator {
     /// The output is identical to [`Generator::generate`] - a test compares the hashes - because the
     /// arithmetic does not care where the memory came from. What changes is the allocator's job: one
     /// reservation for the whole region instead of four thousand small ones.
-    pub fn generate_into(self, pos: ChunkPos, store: &mut ChunkStore) {
+    pub fn generate_into(self, pos: ChunkPos, store: &mut RegionStore) {
         let side = SIDE;
         let height = HEIGHT;
         let base = store.base(pos);
@@ -358,34 +358,123 @@ impl Generator {
     }
 }
 
-/// Every chunk in a region, in four large allocations instead of four per chunk.
+/// Integer ceiling division, without depending on an unstable library feature.
+fn div_ceil(value: i32, divisor: i32) -> i32 {
+    (value + divisor - 1) / divisor
+}
+
+/// One region's worth of chunks, in four large allocations instead of four per chunk.
 ///
-/// This is the arena the generation measurements asked for. A server keeps its chunks, so the memory is
-/// the world rather than overhead; what an arena buys is that the allocator sees one reservation instead
-/// of thousands, that the memory is contiguous (which is what the light and tick passes want), and that
-/// accounting is exact: `bytes()` is the world's storage, not an estimate.
+/// A region is the unit of parallelism as well as the unit of storage: it owns its buffers outright, so a
+/// worker can take one, generate into it, and hand it back without any borrow crossing a thread boundary.
 #[derive(Debug)]
-pub struct ChunkStore {
+pub struct RegionStore {
     chunks_x: i32,
     chunks_z: i32,
+    origin_x: i32,
+    origin_z: i32,
     blocks: Vec<u16>,
     light: Vec<u8>,
     heightmap: Vec<u8>,
     biomes: Vec<u8>,
 }
 
-impl ChunkStore {
-    /// Reserve storage for a square of chunks. Nothing is generated yet; every chunk reads as air.
-    #[must_use]
-    pub fn new(chunks_x: i32, chunks_z: i32) -> Self {
+impl RegionStore {
+    fn new(origin_x: i32, origin_z: i32, chunks_x: i32, chunks_z: i32) -> Self {
         let columns = (chunks_x * SIDE * chunks_z * SIDE) as usize;
         Self {
             chunks_x,
             chunks_z,
+            origin_x,
+            origin_z,
             blocks: vec![0; columns * HEIGHT as usize],
             light: vec![0; columns * HEIGHT as usize],
             heightmap: vec![0; columns],
             biomes: vec![0; columns],
+        }
+    }
+
+    /// How many chunks the region holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        (self.chunks_x * self.chunks_z) as usize
+    }
+
+    /// Whether the region holds no chunks.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The storage this region uses, in bytes.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.blocks.len() * 2 + self.light.len() + self.heightmap.len() + self.biomes.len()
+    }
+
+    /// Whether a chunk belongs to this region.
+    #[must_use]
+    pub fn owns(&self, pos: ChunkPos) -> bool {
+        pos.x >= self.origin_x
+            && pos.z >= self.origin_z
+            && pos.x < self.origin_x + self.chunks_x
+            && pos.z < self.origin_z + self.chunks_z
+    }
+
+    fn chunk_index(&self, pos: ChunkPos) -> usize {
+        debug_assert!(self.owns(pos), "chunk {pos:?} is not in this region");
+        ((pos.z - self.origin_z) * self.chunks_x + (pos.x - self.origin_x)) as usize
+    }
+
+    fn base(&self, pos: ChunkPos) -> usize {
+        self.chunk_index(pos) * (SIDE * SIDE * HEIGHT) as usize
+    }
+
+    fn column_index(&self, pos: ChunkPos, x: i32, z: i32) -> usize {
+        (self.chunk_index(pos) * (SIDE * SIDE) as usize) + (z * SIDE + x) as usize
+    }
+
+    /// Generate every chunk in the region, on this thread.
+    pub fn generate_all(&mut self, generator: Generator) {
+        for z in self.origin_z..self.origin_z + self.chunks_z {
+            for x in self.origin_x..self.origin_x + self.chunks_x {
+                generator.generate_into(ChunkPos::new(x, z), self);
+            }
+        }
+    }
+}
+
+/// A grid of region stores: the arena, split into the pieces a worker can own.
+#[derive(Debug)]
+pub struct ChunkStore {
+    chunks_x: i32,
+    chunks_z: i32,
+    region_chunks: i32,
+    regions: Vec<RegionStore>,
+}
+
+impl ChunkStore {
+    /// Reserve storage for a square of chunks, in regions of `region_chunks` chunks a side.
+    #[must_use]
+    pub fn new(chunks_x: i32, chunks_z: i32, region_chunks: i32) -> Self {
+        let region_chunks = region_chunks.max(1);
+        let regions_x = div_ceil(chunks_x, region_chunks);
+        let regions_z = div_ceil(chunks_z, region_chunks);
+        let mut regions = Vec::with_capacity((regions_x * regions_z) as usize);
+        for rz in 0..regions_z {
+            for rx in 0..regions_x {
+                let origin_x = rx * region_chunks;
+                let origin_z = rz * region_chunks;
+                let width = region_chunks.min(chunks_x - origin_x);
+                let depth = region_chunks.min(chunks_z - origin_z);
+                regions.push(RegionStore::new(origin_x, origin_z, width, depth));
+            }
+        }
+        Self {
+            chunks_x,
+            chunks_z,
+            region_chunks,
+            regions,
         }
     }
 
@@ -401,48 +490,61 @@ impl ChunkStore {
         self.len() == 0
     }
 
+    /// How many regions the store is split into.
+    #[must_use]
+    pub fn regions(&self) -> usize {
+        self.regions.len()
+    }
+
     /// The storage the world actually uses, in bytes.
     #[must_use]
     pub fn bytes(&self) -> usize {
-        self.blocks.len() * 2 + self.light.len() + self.heightmap.len() + self.biomes.len()
+        self.regions.iter().map(RegionStore::bytes).sum()
     }
 
-    fn chunk_index(&self, pos: ChunkPos) -> usize {
-        debug_assert!(pos.x >= 0 && pos.z >= 0 && pos.x < self.chunks_x && pos.z < self.chunks_z);
-        (pos.z * self.chunks_x + pos.x) as usize
+    /// How many chunks a region holds along a side.
+    #[must_use]
+    pub fn region_chunks(&self) -> i32 {
+        self.region_chunks
     }
 
-    fn base(&self, pos: ChunkPos) -> usize {
-        self.chunk_index(pos) * (SIDE * SIDE * HEIGHT) as usize
+    fn region_of(&self, pos: ChunkPos) -> usize {
+        let rx = pos.x.div_euclid(self.region_chunks);
+        let rz = pos.z.div_euclid(self.region_chunks);
+        let regions_x = div_ceil(self.chunks_x, self.region_chunks);
+        (rz * regions_x + rx) as usize
     }
 
-    fn column_index(&self, pos: ChunkPos, x: i32, z: i32) -> usize {
-        (self.chunk_index(pos) * (SIDE * SIDE) as usize) + (z * SIDE + x) as usize
+    fn region_holding(&self, pos: ChunkPos) -> Option<&RegionStore> {
+        self.regions.iter().find(|region| region.owns(pos))
     }
 
     /// The block at a world position inside the stored region.
     #[must_use]
     pub fn block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
-        let base = self.base(pos);
+        let region = self.region_holding(pos).expect("chunk is inside the store");
+        let base = region.base(pos);
         let local = ((z.rem_euclid(SIDE) * SIDE + x.rem_euclid(SIDE)) * HEIGHT + y) as usize;
-        self.blocks[base + local]
+        region.blocks[base + local]
     }
 
     /// The skylight at a world position inside the stored region.
     #[must_use]
     pub fn light_at(&self, x: i32, y: i32, z: i32) -> u8 {
         let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
-        let base = self.base(pos);
+        let region = self.region_holding(pos).expect("chunk is inside the store");
+        let base = region.base(pos);
         let local = ((z.rem_euclid(SIDE) * SIDE + x.rem_euclid(SIDE)) * HEIGHT + y) as usize;
-        self.light[base + local]
+        region.light[base + local]
     }
 
     /// The height of a column, from the heightmap.
     #[must_use]
     pub fn height_at(&self, x: i32, z: i32) -> u8 {
         let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
-        self.heightmap[self.column_index(pos, x.rem_euclid(SIDE), z.rem_euclid(SIDE))]
+        let region = self.region_holding(pos).expect("chunk is inside the store");
+        region.heightmap[region.column_index(pos, x.rem_euclid(SIDE), z.rem_euclid(SIDE))]
     }
 
     /// A hash of everything stored, comparable with the hashes of individually generated chunks.
@@ -453,27 +555,55 @@ impl ChunkStore {
             hash ^= value;
             hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
         };
-        for block in &self.blocks {
-            mix(u64::from(*block));
-        }
-        for light in &self.light {
-            mix(u64::from(*light));
-        }
-        for height in &self.heightmap {
-            mix(u64::from(*height));
-        }
-        for biome in &self.biomes {
-            mix(u64::from(*biome));
+        for region in &self.regions {
+            for block in &region.blocks {
+                mix(u64::from(*block));
+            }
+            for light in &region.light {
+                mix(u64::from(*light));
+            }
+            for height in &region.heightmap {
+                mix(u64::from(*height));
+            }
+            for biome in &region.biomes {
+                mix(u64::from(*biome));
+            }
         }
         hash
     }
 
-    /// Generate every chunk in the store.
+    /// Generate every chunk in the store, on this thread.
     pub fn generate_all(&mut self, generator: Generator) {
-        for z in 0..self.chunks_z {
-            for x in 0..self.chunks_x {
-                generator.generate_into(ChunkPos::new(x, z), self);
-            }
+        for region in &mut self.regions {
+            region.generate_all(generator);
         }
+    }
+
+    /// Generate every chunk in the store across a pool, one region per job.
+    ///
+    /// The regions are moved into the jobs and moved back, which is why this needs no lock and no
+    /// unsafe code: ownership is the concurrency control, exactly as in the tick prototype.
+    pub fn generate_parallel(&mut self, generator: Generator, pool: &ds_world::WorkerPool) {
+        if self.regions.len() < 2 {
+            self.generate_all(generator);
+            return;
+        }
+        let regions: Vec<RegionStore> = std::mem::take(&mut self.regions);
+        let jobs = regions
+            .into_iter()
+            .map(|mut region| {
+                move || {
+                    region.generate_all(generator);
+                    region
+                }
+            })
+            .collect::<Vec<_>>();
+        self.regions = pool.dispatch(jobs);
+    }
+
+    /// The region index a chunk falls in, exposed for tests that check the split.
+    #[must_use]
+    pub fn region_index_of(&self, pos: ChunkPos) -> usize {
+        self.region_of(pos)
     }
 }

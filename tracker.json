@@ -835,14 +835,14 @@
   },
   {
    "id": "features/2.0c",
-   "name": "Per-worker arena that reuses chunk buffers, so generation stops being allocation-bound",
+   "name": "Parallel generation into the arena: region-owned stores, no lock and no unsafe code",
    "phase": "2",
-   "status": "not_started",
+   "status": "in_progress",
    "checks": []
   },
   {
    "id": "features/2.0d",
-   "name": "Chunk storage arena: one contiguous allocation per array, output identical to per-chunk generation",
+   "name": "Chunk storage arena: region-owned buffers, 20x faster generation than per-chunk allocation",
    "phase": "2",
    "status": "in_progress",
    "checks": []

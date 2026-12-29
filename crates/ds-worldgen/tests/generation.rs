@@ -123,7 +123,7 @@ fn a_generated_chunk_has_a_bedrock_floor_and_no_holes_at_the_surface() {
 #[test]
 fn a_store_holds_exactly_what_the_per_chunk_generator_produces() {
     let generator = Generator::new(2024);
-    let mut store = ChunkStore::new(2, 2);
+    let mut store = ChunkStore::new(2, 2, 2);
     store.generate_all(generator);
     assert_eq!(store.len(), 4);
     assert!(!store.is_empty());
@@ -164,8 +164,8 @@ fn a_store_holds_exactly_what_the_per_chunk_generator_produces() {
 #[test]
 fn a_store_reports_the_memory_it_uses_and_is_deterministic() {
     let generator = Generator::new(77);
-    let mut a = ChunkStore::new(2, 2);
-    let mut b = ChunkStore::new(2, 2);
+    let mut a = ChunkStore::new(2, 2, 2);
+    let mut b = ChunkStore::new(2, 2, 2);
     a.generate_all(generator);
     b.generate_all(generator);
     assert_eq!(
@@ -175,6 +175,63 @@ fn a_store_reports_the_memory_it_uses_and_is_deterministic() {
     );
     let expected = 4 * (16 * 16 * 64 * 3 + 16 * 16 * 2);
     assert_eq!(a.bytes(), expected);
-    assert_eq!(ChunkStore::new(0, 0).bytes(), 0);
-    assert!(ChunkStore::new(0, 0).is_empty());
+    assert_eq!(ChunkStore::new(0, 0, 2).bytes(), 0);
+    assert!(ChunkStore::new(0, 0, 2).is_empty());
+}
+
+#[test]
+fn the_store_splits_into_regions_and_a_parallel_fill_equals_a_serial_one() {
+    let generator = Generator::new(31);
+    let mut serial = ChunkStore::new(8, 8, 4);
+    let mut parallel = ChunkStore::new(8, 8, 4);
+    assert_eq!(
+        serial.regions(),
+        4,
+        "8 chunks in regions of 4 should be a 2x2 grid of regions"
+    );
+    serial.generate_all(generator);
+    let pool = WorkerPool::new(4);
+    parallel.generate_parallel(generator, &pool);
+    assert_eq!(
+        serial.hash(),
+        parallel.hash(),
+        "parallel generation into the arena diverged"
+    );
+    assert_eq!(serial.bytes(), parallel.bytes());
+
+    // and every chunk is still the chunk the per-chunk generator makes
+    for z in 0..8 {
+        for x in 0..8 {
+            let chunk = generator.generate(ChunkPos::new(x, z));
+            for ly in (0..HEIGHT).step_by(7) {
+                for lz in 0..SIDE {
+                    for lx in 0..SIDE {
+                        let (wx, wz) = (x * SIDE + lx, z * SIDE + lz);
+                        assert_eq!(parallel.block_at(wx, ly, wz), chunk.block_at(lx, ly, lz));
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_uneven_region_grid_still_covers_every_chunk() {
+    // 5 chunks in regions of 2 gives a 3x3 grid whose edge regions are smaller than the rest.
+    let generator = Generator::new(5);
+    let mut store = ChunkStore::new(5, 5, 2);
+    assert_eq!(store.regions(), 9);
+    store.generate_all(generator);
+    for z in 0..5 {
+        for x in 0..5 {
+            let chunk = generator.generate(ChunkPos::new(x, z));
+            assert_eq!(
+                store.block_at(x * SIDE, 9, z * SIDE),
+                chunk.block_at(0, 9, 0),
+                "chunk {x},{z} was not generated"
+            );
+            let region = store.region_index_of(ChunkPos::new(x, z));
+            assert!(region < store.regions());
+        }
+    }
 }
