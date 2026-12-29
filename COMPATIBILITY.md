@@ -19,7 +19,10 @@ Status values: `planned`, `in progress`, `partial`, `supported`, `research`, `no
 | Vanilla data packs | planned | functions, recipes, loot tables, advancements, tags, world generation | |
 | PumpkinMC WebAssembly plugins | planned | their host ABI, existing plugins unmodified | |
 | Deepslate plugins: native Rust | planned | our own API, versioned | |
-| Deepslate plugins: WebAssembly sandbox | planned | same API, sandboxed | |
+| Deepslate plugins: WebAssembly sandbox | planned | same API, sandboxed, Ed25519-signed, hot unloadable | |
+| Plugin API in ten languages | planned | generated bindings from one WIT interface; Rust, Java and Python first | |
+| Single executable, no JVM | planned | one native binary; a JVM only when the Paper or mod host is loaded | |
+| Multiple world formats | planned | Anvil for compatibility, plus a native format that is faster to load and save | |
 | Plugin hot reload | planned | enable, disable and reload without a restart, with rollback on failure | |
 | Paper/Bukkit plugins | planned | partial, through an embedded JVM; reference implementation PatchBukkit (GPL-3.0, a Pumpkin plugin that boots real headless Paper) - so the route is host Pumpkin's plugin ABI and let it run; coverage matrix per plugin API area | |
 | Fabric mods | research | not loadable in our process (bytecode mods patching classes we do not have); candidate route is hosting a real modded Fabric server in a JVM sidecar, verdict pending (PLAN 10.10a) | |

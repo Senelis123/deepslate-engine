@@ -118,6 +118,30 @@ not assumed.
     blocks, entities, redstone, commands and its WebAssembly plugin system. Their own public tracker
     (570 entries for the current snapshot) is the checklist to work down, alongside everything in the
     registry lists here.
+10.1a **The published numbers we have to beat.** PumpkinMC publishes figures, so they become targets
+    rather than impressions. Checked on 2026-12-29 at pumpkinmc.org and their docs (about/benchmarks,
+    Minecraft 26.3, Ryzen 9 9950X, seed 42, view distance 8, pre-warmed world, bots at 20 Hz):
+
+    | figure | PumpkinMC today | our target |
+    |---|---|---|
+    | cold start to accepting connections | 9.6-12.9 ms (their site demo shows 5 ms) | under 10 ms, measured the same way |
+    | idle memory with a world loaded | 60 MiB (their site rounds to about 100 MB) | under 60 MiB |
+    | clean shutdown | 41-71 ms | under 50 ms |
+    | players at 20.0 TPS on 1 core / 2 vCPU | 250 | 250 or more |
+    | players at 20.0 TPS on 4 cores / 8 vCPU | 700+ | 700 or more |
+    | 8 regions, 600 players, one global tick | 2.05 GiB | no more memory, same tick rate |
+    | CPU and MSPT at 50-300 players | 2-4x less CPU and 2-5x lower MSPT than Paper and Folia | beat PumpkinMC, not only Paper |
+
+    Their method is adopted as our protocol so the comparison is like for like: pre-warmed world,
+    server pinned to CCD0 and the bot processes to CCD1, 20.0 TPS as the pass condition, MSPT reported
+    as a distribution. A number we publish without that method is not a comparison.
+10.1b **Their capability list, item by item.** Each of these is a tracker entry, not a slogan: a single
+    executable with no JVM to install; game logic parallel across cores rather than one main thread with
+    chunk loading beside it; Java and Bedrock players in one world with no proxy; a plugin API usable
+    from ten languages (Rust, Java, Kotlin, Python, Go, C#, C, D, Zig, TypeScript); a config file per
+    subsystem instead of one giant file; more than one world format (Anvil plus a more efficient native
+    one); a clean shutdown measured in milliseconds; signed plugins with a licence check; and hot
+    unloading where the plugin runtime allows it.
 10.2 **Full vanilla parity.** Phase 2 and Phase 3, gated by the differential harness.
 10.3 **1.8-style PvP, switchable.** A combat mode per world, toggleable by command and by config, that
     restores pre-1.9 combat: no attack cooldown, old knockback, old sword blocking, old regen and gapple
@@ -160,10 +184,10 @@ not assumed.
       memory roughly doubles per world and the mirror has to stay coherent; per-event protobuf
       serialisation on the tick path; Java 25 or newer required; outbound network on first start to fetch
       Paperclip; a second runtime to keep patched.
-    - Licensing does not change the private project. PatchBukkit and Pumpkin are both GPL-3.0. We never
+    - Licensing does not constrain the design. PatchBukkit and Pumpkin are both GPL-3.0. We never
       vendor either into our tree; the operator drops PatchBukkit's released binary into `plugins/`
-      exactly as its README says, so the engine stays a separate work and our private repository carries
-      none of their code. Bundling it into a distribution would make the combination GPL-3.0, so that
+      exactly as its README says, so the engine stays a separate work and this repository carries none
+      of their code. Bundling it into a distribution would make the combination GPL-3.0, so that
       stays a product decision and never a default.
     - ABI drift is the maintenance cost: PatchBukkit builds against Pumpkin master (its dev-dependencies
       pin the Pumpkin git master branch and its build fetches Pumpkin's WIT for bindings), so its target
@@ -196,7 +220,13 @@ not assumed.
     The statement to keep honest: native mod loading is impossible, hosting a modded server is
     plausible, and the spike decides which parts of 10.10b to 10.10d are worth building.
 10.11 **Our own plugin and mod API.** Native Rust plugins, sandboxed WebAssembly plugins, and a stable
-    versioned ABI with a compatibility promise per major version.
+    versioned ABI with a compatibility promise per major version. The ABI is described in WIT and the
+    host bindings are generated from the Rust declarations, the way PumpkinMC's API compiler works, so a
+    new event is written once and appears in every language SDK. Ten languages are the parity target
+    (Rust, Java, Kotlin, Python, Go, C#, C, D, Zig, TypeScript); the first three to ship are Rust, Java
+    and Python. Plugins are signed (Ed25519, the W3C wasmsign2 scheme) and a signature failure is a load
+    failure. WebAssembly plugins can be unloaded and their memory reclaimed; native plugins can be
+    disabled but not safely unmapped, which is stated rather than hidden.
 10.12 **Client versions 1.7 through the latest, April Fools versions included.** The largest single item
     in the project: every version pair is a translation
     matrix of its own, and April Fools versions are worse than normal versions because they change packet
@@ -206,6 +236,11 @@ not assumed.
     - 10.12c every version from 1.7 up, in descending order of use, each with its own tracker entries and
       its own differential test against the vanilla server of that exact version;
     - 10.12d April Fools versions, one entry each, accepted as best-effort and never blocking a release.
+    - 10.12e **A generated version pipeline.** PumpkinMC's porting guide is the proof that per-version
+      support is mostly a data problem: they extract blocks, items, entities, packets, registries and
+      tracked data from the real game with a Fabric mod, generate Rust tables from the result, and carry
+      ViaVersion/ViaBackwards remap nodes for older clients. Ours does the same in principle, driven by
+      the vanilla jar we already parse plus the official client for the client-side tables.
     Each supported version gets a row in COMPATIBILITY.md with the evidence that it works, and the version
     policy lives in the README so nobody expects 1.7 to be perfect on day one.
 10.13 **Data packs.** Vanilla format for functions, recipes, loot tables, advancements, tags and world
@@ -272,7 +307,7 @@ research spike whose verdict gets written down either way.
 
 - No own programming language and no whole-server assembly rewrite; hot spots only, and only after the
   profiler names them.
-- No paid CI runners; free runners only, for both the private repo and any public mirror.
+- No paid CI runners; free runners only, on the public repository and any mirror of it.
 
 Java mod loaders (Fabric, Forge, Quilt, NeoForge) are not a non-goal because they are unwanted. They are
 impossible natively: they are JVM bytecode mods that patch Minecraft's Java classes at load time, and a

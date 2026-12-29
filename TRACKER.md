@@ -19,8 +19,8 @@ done unless it carries evidence.
 | recipe_type | 8 | 0 |
 | commands | 94 | 0 |
 | mechanics | 58 | 0 |
-| project features | 94 | 0 |
-| **total** | **3746** | **0** |
+| project features | 110 | 0 |
+| **total** | **3762** | **0** |
 
 Where each group comes from:
 

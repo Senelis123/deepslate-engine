@@ -213,9 +213,13 @@ interface, so an event is defined once and surfaced three ways.
   `unsafe` at the boundary. A plugin receives a `&mut WorldView` that can only touch what its
   capabilities allow, and cannot hold it across a tick.
 - **WebAssembly plugins**: the WIT-described ABI, sandboxed, with fuel metering, a memory cap and a
-  host-call budget per tick. This is also the compatibility path for Pumpkin's plugin ABI, which is
-  a Rust crate with a large typed event set; the Wasm path is what makes "existing Pumpkin plugins
-  run unmodified" a realistic goal.
+  host-call budget per tick, signed with Ed25519 (the W3C wasmsign2 scheme) so a bad signature fails the
+  load, and unloadable with its memory reclaimed. This is also the compatibility path for Pumpkin's
+  plugin ABI. The host interface is generated from the Rust declarations rather than hand-written, which
+  is what makes the ten-language parity target (Rust, Java, Kotlin, Python, Go, C#, C, D, Zig,
+  TypeScript) a build step instead of ten hand-maintained bindings: a new event is written once and
+  appears in every SDK. PumpkinMC proved this works with their API compiler; we adopt the idea, not the
+  code.
 - **JVM plugins**: hosted, not reimplemented. PatchBukkit is the reference: it is a Pumpkin plugin
   that embeds a JVM, downloads and patches the real Paper jar, and bridges events over protobuf
   FFI. Supporting it means implementing the Pumpkin host ABI well enough that it loads — which

@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 94
+  "project_features": 110
  },
  "features": [
   {
@@ -676,6 +676,118 @@
    "id": "features/10.10e",
    "name": "Mods: written verdict from the spike, either way, before any promise",
    "phase": "compat",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1a",
+   "name": "Cold start to accepting connections under 10 ms, measured with the published method",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1b",
+   "name": "Idle memory with a world loaded under 60 MiB",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1c",
+   "name": "Clean shutdown under 50 ms",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1d",
+   "name": "250 players at 20.0 TPS on 2 vCPU",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1e",
+   "name": "700 or more players at 20.0 TPS on 8 vCPU",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1f",
+   "name": "8 regions, 600 players, one global tick, no more than 2.05 GiB",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1g",
+   "name": "Beat PumpkinMC on CPU and MSPT at 50-300 players, not only Paper and Folia",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1h",
+   "name": "Single executable, no JVM to install",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1i",
+   "name": "Game logic parallel across cores, not only chunk loading",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1j",
+   "name": "Java and Bedrock players in one world with no proxy",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1k",
+   "name": "One config file per subsystem",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1l",
+   "name": "More than one world format: Anvil plus a more efficient native format",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.1m",
+   "name": "Clean shutdown that flushes and closes within the measured window",
+   "phase": "pumpkin",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.11a",
+   "name": "Plugin API usable from ten languages through generated WIT bindings",
+   "phase": "plugins",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.11b",
+   "name": "Ed25519-signed WebAssembly plugins; a bad signature fails the load",
+   "phase": "plugins",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/10.11c",
+   "name": "Hot unload of WebAssembly plugins with memory reclaimed",
+   "phase": "plugins",
    "status": "not_started",
    "checks": []
   }
@@ -19247,6 +19359,6 @@
   "commands": "vanilla 26.4.1 data generator reports/commands.json",
   "generated_on": "2026-12-29",
   "requirements": "compatibility requirements",
-  "pumpkin_baseline": "PumpkinMC public tracker (GPL-3.0) is the reference for 10.1, not copied here"
+  "pumpkin_baseline": "PumpkinMC public site and docs (pumpkinmc.org, docs about/benchmarks, developer/plugins), checked 2026-12-29; figures referenced, not copied"
  }
 }
