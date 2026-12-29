@@ -10,6 +10,39 @@ use ds_worldgen_vanilla::{
     DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
 };
 
+/// The cost of one chunk of one router output: 16 x 16 columns of the world's full height.
+fn chunk_cost(
+    settings: &ds_worldgen_vanilla::NoiseSettings,
+    functions: &DensityFunctions,
+    noises: &NoiseSet,
+    name: &str,
+) {
+    let started = Instant::now();
+    let mut evaluated = 0_usize;
+    for x in 0..16 {
+        for z in 0..16 {
+            let mut y = f64::from(settings.min_y);
+            while y < f64::from(settings.min_y + settings.height) {
+                let context = Context {
+                    x: f64::from(x),
+                    y,
+                    z: f64::from(z),
+                    functions,
+                    noises: Some(noises),
+                };
+                if evaluate(&settings.router[name], &context).is_ok() {
+                    evaluated += 1;
+                }
+                y += 1.0;
+            }
+        }
+    }
+    println!(
+        "one chunk of {name}: {evaluated} evaluations in {:.1} ms",
+        started.elapsed().as_secs_f64() * 1000.0
+    );
+}
+
 fn main() {
     let Some(root) = std::env::args().nth(1) else {
         eprintln!("usage: evaluate <pack>/data/minecraft/worldgen");
@@ -71,6 +104,8 @@ fn main() {
             None => println!("{name}: {values} values in {lowest:.3}..{highest:.3}"),
         }
     }
+
+    chunk_cost(&settings, &functions, &noises, "depth");
 
     let depth = &settings.router["depth"];
     let started = Instant::now();

@@ -549,9 +549,11 @@ With the noise fields built from the pack's own definitions, the interpreter now
 of the eight overworld outputs evaluate end to end (continents, erosion, ridges, temperature, vegetation,
 depth, and chunk_surface_level, whose column walk lands between y 29 and 59 over a 16x16 grid of columns near
 sea level 63), and the one that does not says why: `final_density` needs the legacy blended noise, which has
-its own scaling. Interpreted straight off the JSON, one evaluation of `depth`
-costs 5.6 us. That is the number that argues for compiling the graph rather than walking it, and it is why
-the interpreter is a reference and not the production path.
+its own scaling. Interpreted straight off the JSON, one evaluation of `depth` costs 5.7 us, and a whole
+chunk of it - 16 x 16 columns of the world's full 384-block height, 98 304 evaluations - costs 577 ms. That is
+the number that argues for compiling the graph rather than walking it, and it is why the interpreter is a
+reference and not the production path: the same graph compiled to a tree of closures, with the noise cache the
+format already marks, is where a generator gets its budget back.
 
 The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
 seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
