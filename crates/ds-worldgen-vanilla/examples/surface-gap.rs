@@ -4,10 +4,8 @@
 //!            <pack>/data/minecraft/worldgen <region file>
 //!
 //! This is the first comparison against real vanilla terrain, and it answers one question: how far apart are
-//! the two surfaces? The noise seeds are ours, so a difference is expected; what matters is its size. A mean
-//! difference of tens of blocks with almost nothing close to exact is what "same kind of field, wrong phase"
-//! looks like, and it is the evidence for saying the seed derivation is the thing standing between us and
-//! terrain.
+//! the two surfaces? The noise fields are now the game's own, bit for bit, so a difference here is no longer
+//! the seed derivation: it is what sits above the noise, which is the density functions and the router.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -29,12 +27,16 @@ fn coordinate(root: &Tag, key: &str) -> i32 {
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let (Some(pack), Some(region)) = (arguments.next(), arguments.next()) else {
-        eprintln!("usage: surface-gap <pack>/data/minecraft/worldgen <region file>");
+        eprintln!("usage: surface-gap <pack>/data/minecraft/worldgen <region file> [world seed]");
         return;
     };
+    let world_seed: i64 = arguments
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     let pack = PathBuf::from(pack);
     let definitions = load_noise_definitions(&pack.join("noise")).expect("noise definitions");
-    let noises = NoiseSet::from_definitions(0x5eed, &definitions);
+    let noises = NoiseSet::from_definitions(world_seed, &definitions);
     let functions =
         DensityFunctions::load(&pack.join("density_function")).expect("density functions");
     let settings =

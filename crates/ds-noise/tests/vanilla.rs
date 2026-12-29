@@ -150,3 +150,81 @@ fn the_vanilla_field_is_deterministic_bounded_and_continuous() {
         "largest step over a thousandth of a block: {worst}"
     );
 }
+
+fn octave_fields(
+    world: &ds_noise::seed::WorldNoise,
+    name: &str,
+    index: i32,
+) -> (
+    ds_noise::vanilla::VanillaField,
+    ds_noise::vanilla::VanillaField,
+) {
+    let source = world.source(name);
+    let (first, second) = source.forks();
+    let mut first_stream = source.octave_stream(first, index);
+    let mut second_stream = source.octave_stream(second, index);
+    (
+        ds_noise::vanilla::VanillaField::new(&mut first_stream),
+        ds_noise::vanilla::VanillaField::new(&mut second_stream),
+    )
+}
+
+#[test]
+fn the_seed_chain_is_a_function_of_the_world_seed_and_the_name() {
+    use ds_noise::seed::WorldNoise;
+
+    let world = WorldNoise::new(1234);
+    let (first_a, second_a) = octave_fields(&world, "minecraft:offset", 0);
+    let (first_b, second_b) = octave_fields(&world, "minecraft:offset", 0);
+    assert_eq!(
+        first_a.get(1.5, 2.5, 3.5),
+        first_b.get(1.5, 2.5, 3.5),
+        "the same request is the same field"
+    );
+    assert_eq!(second_a.get(1.5, 2.5, 3.5), second_b.get(1.5, 2.5, 3.5));
+
+    // The two fields of one octave are different fields, or the pairing would do nothing.
+    assert_ne!(first_a.get(1.5, 2.5, 3.5), second_a.get(1.5, 2.5, 3.5));
+
+    // A different noise name, a different octave, and a different world seed are three different fields.
+    let (other_name, _) = octave_fields(&world, "minecraft:continentalness", 0);
+    assert_ne!(first_a.get(1.5, 2.5, 3.5), other_name.get(1.5, 2.5, 3.5));
+    let (other_octave, _) = octave_fields(&world, "minecraft:offset", 1);
+    assert_ne!(first_a.get(1.5, 2.5, 3.5), other_octave.get(1.5, 2.5, 3.5));
+    let (other_world, _) = octave_fields(&WorldNoise::new(1235), "minecraft:offset", 0);
+    assert_ne!(first_a.get(1.5, 2.5, 3.5), other_world.get(1.5, 2.5, 3.5));
+}
+
+#[test]
+fn a_whole_noise_stack_matches_the_game_at_fixed_points() {
+    // These three values were printed by the game's own `NormalNoise` for the world seed 430752881 and the
+    // pack's `minecraft:offset` definition, built through the same chain we build it through: the seed
+    // upgrade, the world fork, the field's own stream, its two forks, and the octave streams. They are the
+    // whole stack, not one layer, so they pin the composition as well as the field: the octave amplitudes,
+    // the pairing constant on the second field's frequency, and the single-precision sum.
+    use ds_noise::seed::{NoiseDefinition, VanillaNoise, WorldNoise};
+
+    let definition = NoiseDefinition {
+        base_octave: -3,
+        base_amplitude: 0.938_173_258_775_100_5,
+        octave_count: 4,
+        amplitude_modifiers: vec![1.0, 1.0, 1.0, 0.0],
+    };
+    let noise = VanillaNoise::new(
+        &WorldNoise::new(430_752_881),
+        "minecraft:offset",
+        &definition,
+    );
+    assert_eq!(
+        noise.layers(),
+        6,
+        "the zero-amplitude octave is not built at all"
+    );
+    for ((x, y, z), expected) in [
+        ((1.5, 2.5, 3.5), -0.122_014_1_f32),
+        ((0.0, 0.0, 0.0), -0.067_661_18_f32),
+        ((123.25, 64.5, -77.75), 0.222_310_16_f32),
+    ] {
+        assert_eq!(noise.at(x, y, z), expected, "at {x},{y},{z}");
+    }
+}

@@ -288,8 +288,10 @@ fn a_missing_reference_is_an_error_not_a_zero() {
 fn with_its_fields_a_noise_leaf_evaluates_and_is_stable() {
     let definitions = vec![ds_worldgen_vanilla::NoiseDefinition {
         id: "minecraft:offset".to_owned(),
-        first_octave: -3,
-        amplitudes: vec![1.0, 1.0, 1.0],
+        base_octave: -3,
+        base_amplitude: 1.0,
+        octave_count: 3,
+        amplitude_modifiers: vec![1.0, 1.0, 1.0],
     }];
     let noises = ds_worldgen_vanilla::NoiseSet::from_definitions(7, &definitions);
     let functions = DensityFunctions::default();

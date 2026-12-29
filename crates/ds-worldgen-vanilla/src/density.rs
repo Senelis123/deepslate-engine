@@ -351,8 +351,12 @@ fn evaluate_noise(kind: &str, node: &Value, context: &Context<'_>) -> Result<f64
         .get(id)
         .ok_or_else(|| EvalError::Missing(id.to_owned()))?;
     match kind {
-        "minecraft:shift_a" => Ok(field.at(context.x * 0.25, 0.0, context.z * 0.25) * 4.0),
-        "minecraft:shift_b" => Ok(field.at(context.z * 0.25, context.x * 0.25, 0.0) * 4.0),
+        "minecraft:shift_a" => {
+            Ok(f64::from(field.at(context.x * 0.25, 0.0, context.z * 0.25)) * 4.0)
+        }
+        "minecraft:shift_b" => {
+            Ok(f64::from(field.at(context.z * 0.25, context.x * 0.25, 0.0)) * 4.0)
+        }
         _ => {
             let xz_scale = number(argument(node, "xz_scale")?, "xz_scale")?;
             let y_scale = number(argument(node, "y_scale")?, "y_scale")?;
@@ -364,11 +368,11 @@ fn evaluate_noise(kind: &str, node: &Value, context: &Context<'_>) -> Result<f64
                 Some(shift) => evaluate(shift, context)?,
                 None => 0.0,
             };
-            Ok(field.at(
+            Ok(f64::from(field.at(
                 context.x * xz_scale + shift_x,
                 context.y * y_scale,
                 context.z * xz_scale + shift_z,
-            ))
+            )))
         }
     }
 }

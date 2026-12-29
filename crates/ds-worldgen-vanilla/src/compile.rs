@@ -477,7 +477,7 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             let shift_z = eval(shift_z, x, y, z, noises);
             match noises.field(*field) {
                 Some(noise) => {
-                    noise.at(x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+                    f64::from(noise.at(x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z))
                 }
                 None => 0.0,
             }
@@ -485,9 +485,9 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
         Node::Shift { field, swap } => match noises.field(*field) {
             Some(noise) => {
                 if *swap {
-                    noise.at(z * 0.25, x * 0.25, 0.0) * 4.0
+                    f64::from(noise.at(z * 0.25, x * 0.25, 0.0)) * 4.0
                 } else {
-                    noise.at(x * 0.25, 0.0, z * 0.25) * 4.0
+                    f64::from(noise.at(x * 0.25, 0.0, z * 0.25)) * 4.0
                 }
             }
             None => 0.0,

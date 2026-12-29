@@ -45,7 +45,8 @@ fn wrap(value: f64) -> f64 {
 }
 
 fn smoothstep(t: f32) -> f32 {
-    t * t * (3.0 - 2.0 * t)
+    // The game's `smoothstep` is the quintic, not the cubic the name suggests in other codebases.
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
 
 fn lerp(t: f32, first: f32, second: f32) -> f32 {
@@ -87,6 +88,17 @@ impl VanillaField {
             offset_y,
             offset_z,
         }
+    }
+
+    /// The offsets and the first entries of the lattice, for comparing against the game's own code.
+    #[must_use]
+    pub fn debug_state(&self) -> (f64, f64, f64, Vec<u8>) {
+        (
+            self.offset_x,
+            self.offset_y,
+            self.offset_z,
+            self.perms[..12].to_vec(),
+        )
     }
 
     fn permute(&self, index: i32) -> usize {

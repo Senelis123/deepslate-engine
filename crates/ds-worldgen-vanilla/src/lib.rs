@@ -163,8 +163,23 @@ pub fn summarise(settings: &NoiseSettings) -> RouterSummary {
 #[derive(Debug, Clone, PartialEq)]
 pub struct NoiseDefinition {
     pub id: String,
-    pub first_octave: i32,
-    pub amplitudes: Vec<f64>,
+    pub base_octave: i32,
+    pub base_amplitude: f64,
+    pub octave_count: usize,
+    pub amplitude_modifiers: Vec<f64>,
+}
+
+impl NoiseDefinition {
+    /// The definition in the form the noise crate builds a field from.
+    #[must_use]
+    pub fn to_noise(&self) -> ds_noise::seed::NoiseDefinition {
+        ds_noise::seed::NoiseDefinition {
+            base_octave: self.base_octave,
+            base_amplitude: self.base_amplitude,
+            octave_count: self.octave_count,
+            amplitude_modifiers: self.amplitude_modifiers.clone(),
+        }
+    }
 }
 
 /// Read every noise definition in a pack's `noise` directory.
@@ -173,24 +188,34 @@ pub fn load_noise_definitions(dir: &Path) -> Result<Vec<NoiseDefinition>, Error>
     for path in json_files(dir)? {
         let document = ds_json::parse(&std::fs::read_to_string(&path)?)?;
         let id = file_id(&path, dir);
-        let first_octave = document
-            .get("firstOctave")
-            .or_else(|| document.get("base_octave"))
+        let base_octave = document
+            .get("base_octave")
+            .or_else(|| document.get("firstOctave"))
             .and_then(Value::as_i64)
             .unwrap_or(0) as i32;
-        let mut amplitudes = Vec::new();
-        for key in ["amplitudes", "amplitude_modifiers"] {
+        let base_amplitude = document
+            .get("base_amplitude")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0);
+        let mut amplitude_modifiers = Vec::new();
+        for key in ["amplitude_modifiers", "amplitudes"] {
             if let Some(values) = document.get(key).and_then(Value::as_array) {
                 for value in values {
-                    amplitudes.push(value.as_f64().unwrap_or(0.0));
+                    amplitude_modifiers.push(value.as_f64().unwrap_or(0.0));
                 }
                 break;
             }
         }
+        let octave_count = document
+            .get("octave_count")
+            .and_then(Value::as_i64)
+            .map_or(amplitude_modifiers.len(), |count| count.max(0) as usize);
         out.push(NoiseDefinition {
             id,
-            first_octave,
-            amplitudes,
+            base_octave,
+            base_amplitude,
+            octave_count,
+            amplitude_modifiers,
         });
     }
     out.sort_by(|left, right| left.id.cmp(&right.id));
@@ -367,28 +392,23 @@ pub fn summarise_resolved(
 
 /// The noise fields a pack's definitions describe, built once and sampled many times.
 ///
-/// The seeds are ours: the game derives each field's seed from the world seed in a way this crate does not
-/// reproduce yet, so these are the right shapes with the wrong phase. They make the graph executable end to
-/// end, which is what the interpreter needs to be tested, and they are not a claim about the game's terrain.
+/// The seeds are the game's: each field is derived from the world seed, its own name and its octave index, so
+/// two worlds that differ in seed differ in every field and two runs of the same world do not.
 #[derive(Debug, Clone, Default)]
 pub struct NoiseSet {
-    noises: BTreeMap<String, ds_noise::NormalNoise>,
+    noises: BTreeMap<String, ds_noise::seed::VanillaNoise>,
 }
 
 impl NoiseSet {
-    /// Build every noise a pack defines, from one seed.
+    /// Build every noise a pack defines, from a world seed.
     #[must_use]
-    pub fn from_definitions(seed: u64, definitions: &[NoiseDefinition]) -> Self {
+    pub fn from_definitions(world_seed: i64, definitions: &[NoiseDefinition]) -> Self {
+        let world = ds_noise::seed::WorldNoise::new(world_seed);
         let mut noises = BTreeMap::new();
-        for (index, definition) in definitions.iter().enumerate() {
-            let field_seed = seed ^ (index as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        for definition in definitions {
             noises.insert(
                 definition.id.clone(),
-                ds_noise::NormalNoise::new(
-                    field_seed,
-                    definition.first_octave,
-                    &definition.amplitudes,
-                ),
+                ds_noise::seed::VanillaNoise::new(&world, &definition.id, &definition.to_noise()),
             );
         }
         NoiseSet { noises }
@@ -396,7 +416,7 @@ impl NoiseSet {
 
     /// One field by id.
     #[must_use]
-    pub fn get(&self, id: &str) -> Option<&ds_noise::NormalNoise> {
+    pub fn get(&self, id: &str) -> Option<&ds_noise::seed::VanillaNoise> {
         self.noises.get(id)
     }
 
@@ -408,7 +428,7 @@ impl NoiseSet {
 
     /// A field by index.
     #[must_use]
-    pub fn field(&self, index: usize) -> Option<&ds_noise::NormalNoise> {
+    pub fn field(&self, index: usize) -> Option<&ds_noise::seed::VanillaNoise> {
         self.noises.values().nth(index)
     }
 

@@ -52,7 +52,11 @@ fn main() {
     };
     let root = PathBuf::from(root);
     let definitions = load_noise_definitions(&root.join("noise")).expect("noise definitions");
-    let noises = NoiseSet::from_definitions(0x5eed, &definitions);
+    let world_seed: i64 = std::env::args()
+        .nth(2)
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0x5eed);
+    let noises = NoiseSet::from_definitions(world_seed, &definitions);
     let functions =
         DensityFunctions::load(&root.join("density_function")).expect("density functions");
     let settings =

@@ -18,14 +18,12 @@ fn main() {
     println!("noise definitions: {}", definitions.len());
     let mut octaves = 0_usize;
     for definition in &definitions {
-        octaves += definition.amplitudes.len();
+        octaves += definition.octave_count;
         // The amplitude values are the game's data rather than a fact about its structure, so this report
         // gives the octave count and the starting octave and leaves the constants in the pack.
         println!(
-            "  {}: first_octave {} octaves {}",
-            definition.id,
-            definition.first_octave,
-            definition.amplitudes.len()
+            "  {}: base_octave {} octaves {}",
+            definition.id, definition.base_octave, definition.octave_count
         );
     }
     println!("total octaves: {octaves}");

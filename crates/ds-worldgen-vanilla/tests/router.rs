@@ -125,14 +125,17 @@ fn noise_definitions_are_read_in_both_the_new_and_the_old_shape() {
         .iter()
         .find(|entry| entry.id == "minecraft:modern")
         .expect("modern");
-    assert_eq!(modern.first_octave, -9);
-    assert_eq!(modern.amplitudes, vec![1.0, 2.0, 3.0]);
+    assert_eq!(modern.base_octave, -9);
+    assert_eq!(modern.octave_count, 3);
+    assert_eq!(modern.base_amplitude, 0.9);
+    assert_eq!(modern.amplitude_modifiers, vec![1.0, 2.0, 3.0]);
     let legacy = definitions
         .iter()
         .find(|entry| entry.id == "minecraft:legacy")
         .expect("legacy");
-    assert_eq!(legacy.first_octave, -7);
-    assert_eq!(legacy.amplitudes, vec![0.5, 0.25]);
+    assert_eq!(legacy.base_octave, -7);
+    assert_eq!(legacy.octave_count, 2);
+    assert_eq!(legacy.amplitude_modifiers, vec![0.5, 0.25]);
     std::fs::remove_dir_all(&dir).ok();
 }
 

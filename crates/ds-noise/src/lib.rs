@@ -15,6 +15,7 @@
 //! this tens of millions of times per second of play and the number belongs in the report.
 
 pub mod md5;
+pub mod seed;
 pub mod vanilla;
 pub mod xoroshiro;
 

@@ -19,13 +19,17 @@ fn fields() -> NoiseSet {
         &[
             NoiseDefinition {
                 id: "minecraft:offset".to_owned(),
-                first_octave: -3,
-                amplitudes: vec![1.0, 0.5],
+                base_octave: -3,
+                base_amplitude: 1.0,
+                octave_count: 2,
+                amplitude_modifiers: vec![1.0, 0.5],
             },
             NoiseDefinition {
                 id: "minecraft:shift".to_owned(),
-                first_octave: -2,
-                amplitudes: vec![1.0],
+                base_octave: -2,
+                base_amplitude: 1.0,
+                octave_count: 1,
+                amplitude_modifiers: vec![1.0],
             },
         ],
     )

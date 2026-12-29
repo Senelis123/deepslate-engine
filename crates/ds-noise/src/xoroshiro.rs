@@ -26,6 +26,12 @@ impl Xoroshiro {
         Xoroshiro { low, high }
     }
 
+    /// The generator's current 128-bit state, which is what a seed comparison needs to see.
+    #[must_use]
+    pub fn state(&self) -> (u64, u64) {
+        (self.low, self.high)
+    }
+
     /// The next 64 bits.
     pub fn next_long(&mut self) -> u64 {
         let low = self.low;
@@ -43,16 +49,25 @@ impl Xoroshiro {
         (self.next_long() >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0)
     }
 
-    /// A value in `[0, bound)`, by rejection rather than by a plain modulo, so every value is equally likely.
+    /// A value in `[0, bound)`.
+    ///
+    /// The game does not take a remainder: it multiplies the 32-bit draw by the bound and keeps the high half,
+    /// rejecting the small slice at the bottom where that would bias the result. The two methods agree in
+    /// distribution and disagree in value, which for a lattice shuffle means a different world.
     pub fn next_int(&mut self, bound: u32) -> u32 {
         assert!(bound > 0, "a bound of zero has no values in it");
-        let bound = u64::from(bound);
-        let limit = (u64::from(u32::MAX) + 1) / bound * bound;
+        let bound64 = u64::from(bound);
         loop {
             let value = u64::from(self.next_long() as u32);
-            if value < limit {
-                return (value % bound) as u32;
+            let product = value * bound64;
+            let low = product & 0xffff_ffff;
+            if low < bound64 {
+                let threshold = (u64::from(u32::MAX) + 1 - bound64) % bound64;
+                if low < threshold {
+                    continue;
+                }
             }
+            return (product >> 32) as u32;
         }
     }
 }
