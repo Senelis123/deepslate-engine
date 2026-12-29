@@ -178,13 +178,28 @@ tests pin the behaviour, including "100 ticks of wall time produce 5 ticks and 9
 
 A first prototype of this section exists in `ds-worldgen`: pure stages over a hashed integer lattice
 (no floating point, so a chunk is bit-identical on every machine), a declared neighbourhood of radius 0
-for every stage, and a test that the terrain still meets across a chunk seam and that a chunk generated
-alone equals the same chunk generated inside a batch at any worker count. Its measurement is a
-correction to the assumption above: 256 chunks take 36 us each on one worker and 24 us on two, 1.58x
-rather than the 1.8x the tick prototype reached. Generation at this size is bound by allocation and
-memory bandwidth - each chunk allocates about 100 KB of fresh buffers - so the next win is a per-worker
-arena that reuses chunk buffers, not more threads. Which is exactly the kind of thing that only shows
-up when the number is measured instead of assumed.
+for every stage, and tests that the terrain still meets across a chunk seam and that a chunk generated
+alone equals the same chunk generated inside a batch at any worker count.
+
+**This terrain is a stand-in, not vanilla terrain.** It exists to measure the pipeline - stage purity,
+neighbourhood declarations, parallel throughput - and says nothing about parity. The real Phase 2 work is
+the vanilla generator: density functions, surface rules, carvers, feature placement and the biome source,
+each against the differential harness. Confusing the stand-in with parity would be exactly the mistake
+this project is built to avoid, so the tracker keeps them as separate entries.
+
+Its measurements, in the order they happened:
+
+- first version, block-major storage and a branch per block: 36 us a chunk serial, 24 us on two cores;
+- column-major storage with bulk fills per column run (bedrock, stone, filler, water, air, then the
+  skylight fill): **22 us a chunk serial, a 39% cut, 17 us on two cores**;
+- the same benchmark at 1024 chunks: **114 us a chunk serial, 72 us on two, 1.57x**. The per-chunk cost
+  rises with the count because a run of 1024 chunks allocates about 100 MB of fresh buffers, so the
+  allocator and page faults, not the arithmetic, set the pace.
+
+The conclusion is specific rather than "more threads": chunk storage needs an arena - per-worker bump
+allocation, chunk buffers carved from large pages and returned in bulk - because at 100 MB a run the
+memory subsystem is the bottleneck. That is the next measurement, and it is why the prototype keeps its
+two sizes in the benchmark.
 
 Generation is a DAG of pure stages over a chunk with a declared input radius:
 

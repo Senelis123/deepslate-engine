@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 117
+  "project_features": 119
  },
  "features": [
   {
@@ -836,6 +836,20 @@
   {
    "id": "features/2.0c",
    "name": "Per-worker arena that reuses chunk buffers, so generation stops being allocation-bound",
+   "phase": "2",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/2.0d",
+   "name": "Chunk storage arena: per-worker bump allocation, buffers carved from large pages, returned in bulk",
+   "phase": "2",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/2.0e",
+   "name": "Vanilla generator parity: density functions, surface rules, carvers, features, biome source, each against the harness",
    "phase": "2",
    "status": "not_started",
    "checks": []

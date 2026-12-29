@@ -59,7 +59,8 @@ impl ChunkPos {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
     pub pos: ChunkPos,
-    /// Blocks in `y * SIDE * SIDE + z * SIDE + x` order.
+    /// Blocks in `(z * SIDE + x) * HEIGHT + y` order: a column is contiguous, which is what lets the
+    /// terrain be written with bulk fills instead of one branch per block.
     pub blocks: Vec<u16>,
     /// Highest non-air block per column, `z * SIDE + x`.
     pub heightmap: Vec<u8>,
@@ -98,7 +99,13 @@ impl Chunk {
     /// The block at a local position.
     #[must_use]
     pub fn block_at(&self, x: i32, y: i32, z: i32) -> u16 {
-        self.blocks[(y * SIDE * SIDE + z * SIDE + x) as usize]
+        self.blocks[((z * SIDE + x) * HEIGHT + y) as usize]
+    }
+
+    /// The skylight at a local position.
+    #[must_use]
+    pub fn light_at(&self, x: i32, y: i32, z: i32) -> u8 {
+        self.light[((z * SIDE + x) * HEIGHT + y) as usize]
     }
 }
 
@@ -189,7 +196,8 @@ impl Generator {
         let mut heightmap = vec![0u8; cells];
         let mut biomes = vec![0u8; cells];
 
-        // Stage 1: terrain. Each column is independent and reads no other column.
+        // Stage 1: terrain. Each column is independent and reads no other column, and because the
+        // storage is column-major every run of one block type is a single contiguous fill.
         for z in 0..SIDE {
             for x in 0..SIDE {
                 let world_x = pos.x * SIDE + x;
@@ -199,39 +207,45 @@ impl Generator {
                 let column = (z * SIDE + x) as usize;
                 heightmap[column] = height as u8;
                 biomes[column] = biome;
-                for y in 0..HEIGHT {
-                    let id = if y == 0 {
-                        block::BEDROCK
-                    } else if y < height - 3 {
-                        block::STONE
-                    } else if y < height {
-                        if biome == 1 { block::SAND } else { block::DIRT }
-                    } else if y == height {
-                        if height <= SEA_LEVEL || biome == 1 {
-                            block::SAND
-                        } else {
-                            block::GRASS
-                        }
-                    } else if y <= SEA_LEVEL {
-                        block::WATER
-                    } else {
-                        block::AIR
-                    };
-                    blocks[(y * SIDE * SIDE + z * SIDE + x) as usize] = id;
+                let base = column * HEIGHT as usize;
+                let slice = &mut blocks[base..base + HEIGHT as usize];
+
+                let stone_top = (height - 3).max(1) as usize;
+                slice[0] = block::BEDROCK;
+                slice[1..stone_top].fill(block::STONE);
+                let filler = if biome == 1 { block::SAND } else { block::DIRT };
+                slice[stone_top..height as usize].fill(filler);
+                let surface = if height <= SEA_LEVEL || biome == 1 {
+                    block::SAND
+                } else {
+                    block::GRASS
+                };
+                slice[height as usize] = surface;
+                let water_top = (SEA_LEVEL + 1).min(HEIGHT) as usize;
+                if (height as usize) + 1 < water_top {
+                    slice[height as usize + 1..water_top].fill(block::WATER);
+                    slice[water_top..].fill(block::AIR);
+                } else {
+                    slice[height as usize + 1..].fill(block::AIR);
                 }
             }
         }
 
         // Stage 2: skylight. Straight down each column, decaying by one per block below the surface.
+        // The above-surface run is one fill of 15; below it the value falls by one per block.
         let mut light = vec![0u8; cells * HEIGHT as usize];
         for z in 0..SIDE {
             for x in 0..SIDE {
                 let column = (z * SIDE + x) as usize;
                 let top = i32::from(heightmap[column]);
+                let base = column * HEIGHT as usize;
+                let slice = &mut light[base..base + HEIGHT as usize];
+                let sky_from = (top + 1).clamp(0, HEIGHT) as usize;
+                slice[sky_from..].fill(15);
                 let mut level = 15_i32;
-                for y in (0..HEIGHT).rev() {
-                    level = if y > top { 15 } else { (level - 1).max(0) };
-                    light[(y * SIDE * SIDE + z * SIDE + x) as usize] = level as u8;
+                for y in (0..sky_from).rev() {
+                    level = (level - 1).max(0);
+                    slice[y] = level as u8;
                 }
             }
         }

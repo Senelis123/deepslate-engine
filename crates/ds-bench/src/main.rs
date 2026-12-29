@@ -156,14 +156,14 @@ fn build_cases() -> Report {
 fn worldgen_cases(workers: usize) -> Vec<Case> {
     let generator = Generator::new(0x5eed);
     let mut positions = Vec::new();
-    for z in 0..16 {
-        for x in 0..16 {
+    for z in 0..32 {
+        for x in 0..32 {
             positions.push(ChunkPos::new(x, z));
         }
     }
     let mut cases = Vec::new();
     cases.push(measure(
-        "worldgen_256_chunks_1_worker",
+        "worldgen_1024_chunks_1_worker",
         "chunk",
         256,
         || {
@@ -173,7 +173,7 @@ fn worldgen_cases(workers: usize) -> Vec<Case> {
     ));
     let pool = ds_world::WorkerPool::new(workers);
     cases.push(measure(
-        "worldgen_256_chunks_all_workers",
+        "worldgen_1024_chunks_all_workers",
         "chunk",
         256,
         || {

@@ -91,15 +91,19 @@ fn light_is_full_above_the_surface_and_dark_deep_down() {
         for x in 0..SIDE {
             let top = i32::from(chunk.heightmap[(z * SIDE + x) as usize]);
             assert_eq!(
-                chunk.light[((HEIGHT - 1) * SIDE * SIDE + z * SIDE + x) as usize],
-                15
+                chunk.light_at(x, HEIGHT - 1, z),
+                15,
+                "open sky should be full light"
             );
-            assert_eq!(
-                chunk.light[(z * SIDE + x) as usize],
-                0,
-                "bedrock should be unlit"
-            );
+            assert_eq!(chunk.light_at(x, 0, z), 0, "bedrock should be unlit");
             assert!(top < HEIGHT);
+            if top + 1 < HEIGHT {
+                assert_eq!(
+                    chunk.light_at(x, top + 1, z),
+                    15,
+                    "just above the surface is open sky"
+                );
+            }
         }
     }
 }

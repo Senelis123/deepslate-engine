@@ -17,7 +17,7 @@ precondition rather than the afterthought.
 
 - `PLAN.md` - the numbered feature plan, phases 0 to 12, each with an exit criterion, plus the
   compatibility requirements (Bedrock, Education, proxies, Bukkit bridge, 1.8 PvP, old client versions).
-- `TRACKER.md` and `tracker.json` - 3,769 entries: every block, item, entity type and other gameplay
+- `TRACKER.md` and `tracker.json` - 3,771 entries: every block, item, entity type and other gameplay
   registry from the vanilla 26.4.1 data generator, all 94 commands, 58 hand-written mechanics and 89
   project features, with the evidence rule that decides when an entry is done.
 - `COMPATIBILITY.md` - the support matrix: one row per capability we claim, with status and the evidence
