@@ -12,6 +12,7 @@ ds-nbt = { path = "../ds-nbt" }
 ds-proto = { path = "../ds-proto" }
 ds-world = { path = "../ds-world" }
 ds-worldgen = { path = "../ds-worldgen" }
+ds-light = { path = "../ds-light" }
 
 [lints]
 workspace = true

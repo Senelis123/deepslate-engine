@@ -236,6 +236,27 @@ Lighting is the classic hidden cost. The design:
 - Initial light for a generated chunk is computed as part of the generation DAG, in the same
   parallel pass, so a freshly loaded chunk is never dark for a tick.
 
+A working prototype of this section exists in `ds-light`: sky and block light as two breadth-first
+propagations over one grid, with a removal pass that follows the same path the light arrived by. The
+property it is tested for is not "does it look right" but "does an incremental relight equal a full
+recompute": 400 random block placements, comparing the whole light state against a from-scratch relight
+every forty changes, plus opening and closing a hole in a roof and requiring the world to return to
+exactly the light it had before.
+
+Measured on the development machine, one 16x16x64 chunk with a floor and a roof:
+
+- full relight of the chunk: **240 us**;
+- one incremental block change, flipping a roof block that opens and closes a shaft of sky light, the
+  worst case: **3.5 us**.
+
+That is 68 times cheaper, and it is the number that decides the design: a server relighting the whole
+chunk after every block change would spend the whole 50 ms tick on about two hundred changes. Two
+mistakes the tests caught while writing it are worth recording, because both are the kind that ship: a
+lamp removed while its cell stayed transparent kept its own light forever, because the removal pass only
+ran when a block became opaque; and a five-wide roof leaves the cell under its centre at light 12, not
+0, because light spills in from the open sides - the second was my expectation being wrong, not the
+code, and the test now states the falloff instead of a guess.
+
 ## 8. Network
 
 - **One canonical protocol version internally**; translation happens at the edge. A packet is

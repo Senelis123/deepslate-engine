@@ -33,6 +33,7 @@ dependencies = [
 name = "ds-bench"
 version = "0.0.0"
 dependencies = [
+ "ds-light",
  "ds-nbt",
  "ds-proto",
  "ds-world",
@@ -49,6 +50,10 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
 ]
+
+[[package]]
+name = "ds-light"
+version = "0.0.0"
 
 [[package]]
 name = "ds-nbt"

@@ -10,6 +10,7 @@
 use std::fmt::Write as _;
 use std::time::Instant;
 
+use ds_light::{AIR, LightWorld, STONE};
 use ds_nbt::{Tag, read_named_root, write_named_root};
 use ds_proto::{pack_position, read_varint, unpack_position, write_varint};
 use ds_world::World;
@@ -141,12 +142,52 @@ fn build_cases() -> Report {
     let (world_cases_built, workers) = world_cases();
     cases.extend(world_cases_built);
     cases.extend(worldgen_cases(workers));
+    cases.extend(light_cases());
 
     Report {
         cases,
         nbt_bytes,
         workers,
     }
+}
+
+/// Lighting: a full relight of a chunk against a single incremental block change.
+///
+/// The ratio is the reason the incremental path exists. A full relight after every block change would
+/// be the simple, obviously correct implementation, and this number says whether it is affordable.
+fn light_cases() -> Vec<Case> {
+    let mut world = LightWorld::new(1, 1);
+    world.fill((0, 0, 0), (15, 8, 15), STONE);
+    world.fill((2, 20, 2), (6, 20, 6), STONE);
+    world.full_relight();
+
+    let mut cases = Vec::new();
+    cases.push(measure("light_full_relight_1_chunk", "relight", 50, || {
+        let mut scratch = world.clone();
+        for _ in 0..50 {
+            scratch.full_relight();
+        }
+        std::hint::black_box(&scratch);
+    }));
+
+    let mut incremental = world.clone();
+    let mut step = 0_i32;
+    cases.push(measure(
+        "light_incremental_one_block",
+        "change",
+        200,
+        || {
+            for _ in 0..200 {
+                // flip a block in the roof back and forth: the worst case, because it opens and closes a
+                // shaft of sky light every time
+                let block = if step % 2 == 0 { AIR } else { STONE };
+                incremental.set_block(4, 20, 4, block);
+                step += 1;
+            }
+            std::hint::black_box(&incremental);
+        },
+    ));
+    cases
 }
 
 /// World generation, serial against parallel on the same set of chunks.

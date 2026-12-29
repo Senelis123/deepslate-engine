@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 119
+  "project_features": 122
  },
  "features": [
   {
@@ -851,6 +851,27 @@
    "id": "features/2.0e",
    "name": "Vanilla generator parity: density functions, surface rules, carvers, features, biome source, each against the harness",
    "phase": "2",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/7.1a",
+   "name": "Sky and block light: BFS propagation with a removal pass that mirrors the path light arrived by",
+   "phase": "7",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/7.1b",
+   "name": "Incremental relight proven equal to a full recompute after hundreds of random block changes",
+   "phase": "7",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/7.1c",
+   "name": "Lighting benchmark: full chunk relight against one incremental change, recorded on every run",
+   "phase": "7",
    "status": "not_started",
    "checks": []
   }

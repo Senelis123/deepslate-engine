@@ -1,0 +1,11 @@
+[package]
+name = "ds-light"
+description = "Sky and block light: breadth-first propagation with incremental relighting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
