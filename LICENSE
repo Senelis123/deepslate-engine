@@ -1,0 +1,12 @@
+Copyright (c) 2026 Senelis_Durnelis. All rights reserved.
+
+This repository and its contents are provided for reading only. No licence is granted to copy, modify,
+merge, publish, distribute, sublicense or sell any part of it, in source or binary form, without the
+prior written permission of the copyright holder.
+
+Third-party names are used descriptively and remain the property of their owners. Minecraft is a
+trademark of Mojang Synergies AB; this project is not affiliated with or endorsed by Mojang or Microsoft.
+No third-party code is included in this repository: the registry and command lists in `tracker.json` are
+generated from the game's own data generator for interoperability, and the PumpkinMC, Calcite, SteelMC
+and Coagulate projects are described, not copied. Their own licences (PumpkinMC and PatchBukkit are
+GPL-3.0) continue to apply to them.
