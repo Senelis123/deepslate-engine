@@ -477,3 +477,32 @@ match, and a first-difference locator that names the position and both block sta
 a place to look instead of a yes or no. Its tests check the instrument itself: a chunk equals itself, a
 replaced section is found at that section's lowest corner with 4 096 differing blocks, a dropped section of
 air is not a difference while a dropped section of bedrock is.
+
+### 15.2 The vanilla terrain specification, read rather than remembered
+
+Vanilla terrain is a graph of density functions named by a noise router, not a heightmap formula: each
+router output is a function of position built from other functions, and the whole graph ships as JSON in
+the game's data pack. `ds-worldgen-vanilla` reads that pack, so "match vanilla" starts from the game's own
+specification instead of from a description of it. `ds-json` exists because reading it has to be strict: a
+number parsed leniently or a truncated file accepted puts a wrong constant into the generator, and the
+error would surface as terrain that is subtly not vanilla rather than as a failure.
+
+What the 26.4.1 pack says, measured:
+
+- **65 noise definitions**, 117 octaves between them. 26.4 writes them as `base_octave`, `octave_count`,
+  `base_amplitude` and `amplitude_modifiers`; older versions wrote `firstOctave` and `amplitudes`, and both
+  shapes are read.
+- **55 density function files**, referred to by id from the router. A router value is a string naming a
+  function, so a reader that only looks inside the settings file sees an empty graph.
+- **The overworld router has 8 outputs and resolves to 5 781 nodes**, 47 levels deep at its longest chain,
+  referring to 27 noise definitions and reaching 24 of the 55 functions.
+- A bare name such as `y` or `interpolate_linear` is one of the format's built-in functions, not a missing
+  file; a namespaced name the pack does not define is a broken specification and is reported as such.
+
+The committed `fixtures/vanilla-26.4.1/worldgen-summary.txt` is that report: ids, counts, octave counts and
+the graph's shape. It deliberately leaves the amplitude constants in the pack, because those are the game's
+data rather than a fact about its structure.
+
+None of this generates terrain yet, and it is worth being exact about what it does buy: the size of the job
+is now a number rather than an adjective, and a generator that disagrees with the graph can be pointed at
+the node it disagrees with.

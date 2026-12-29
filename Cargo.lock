@@ -60,6 +60,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds-json"
+version = "0.0.0"
+
+[[package]]
 name = "ds-light"
 version = "0.0.0"
 
@@ -108,6 +112,13 @@ name = "ds-worldgen"
 version = "0.0.0"
 dependencies = [
  "ds-world",
+]
+
+[[package]]
+name = "ds-worldgen-vanilla"
+version = "0.0.0"
+dependencies = [
+ "ds-json",
 ]
 
 [[package]]

@@ -2,12 +2,14 @@
 resolver = "3"
 members = [
     "crates/ds-nbt",
+    "crates/ds-json",
     "crates/ds-proto",
     "crates/ds-core",
     "crates/ds-harness",
     "crates/ds-trace",
     "crates/ds-world",
     "crates/ds-worldgen",
+    "crates/ds-worldgen-vanilla",
     "crates/ds-light",
     "crates/ds-vanilla",
     "crates/ds-chunk",

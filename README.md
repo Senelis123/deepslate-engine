@@ -35,6 +35,7 @@ foundation every later phase builds on:
 
 | crate | what it is |
 |---|---|
+| `ds-json` | a strict JSON parser for the game's own data files: worldgen settings, density functions, noise definitions |
 | `ds-nbt` | the NBT codec: the binary tag format used for chunk data, `level.dat` and network payloads |
 | `ds-proto` | protocol primitives: varints, length-prefixed strings, packed positions, packet framing |
 | `ds-core` | the fixed-timestep tick clock with dropped-tick accounting, region addressing, tick-time percentiles |
@@ -44,6 +45,7 @@ foundation every later phase builds on:
 | `ds-parity` | compares two chunks block by block, and decodes a whole region to measure what reading vanilla costs |
 | `ds-world` | region-owned world state and the parallel tick prototype, with the determinism test that proves it |
 | `ds-worldgen` | world generation as pure stages with declared neighbourhoods, plus the parallel generation measurement |
+| `ds-worldgen-vanilla` | the vanilla terrain specification, read from the game's own worldgen data |
 | `ds-light` | sky and block light with incremental relighting, tested against a full recompute |
 | `ds-vanilla` | the game's own data reports: registries, block states and packet ids, with the counts checked in CI |
 | `ds-bench` | micro benchmarks that write a machine-readable `bench.json` |

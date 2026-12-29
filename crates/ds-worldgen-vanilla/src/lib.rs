@@ -1,0 +1,363 @@
+//! The vanilla terrain specification, read from the game's own worldgen data.
+//!
+//! Vanilla terrain is not a heightmap formula in the source any more: it is a graph of density functions
+//! named by a noise router, evaluated per block, then carved and surfaced by rules that are themselves
+//! data. The game ships that graph as JSON in its data pack, so the specification can be read rather than
+//! remembered. This crate reads it and reports its shape.
+//!
+//! Nothing here generates terrain yet. What it does is turn "match vanilla" into something with edges: the
+//! router has a known number of named outputs, they are built from a known set of node types, the deepest
+//! chain is a known length, and the noise definitions the graph refers to are a known list. A generator
+//! that gets those wrong is wrong before it evaluates a single block.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+
+use ds_json::Value;
+
+/// One noise settings file: the numbers a terrain generator is configured with.
+#[derive(Debug, Clone)]
+pub struct NoiseSettings {
+    /// The file's name without its extension, which is the id the game refers to it by.
+    pub id: String,
+    /// The y of the sea surface.
+    pub sea_level: i32,
+    /// The lowest block of the world.
+    pub min_y: i32,
+    /// How tall the world is, in blocks.
+    pub height: i32,
+    /// The named density functions, which is the terrain graph.
+    pub router: BTreeMap<String, Value>,
+    /// The whole document, for the parts this crate does not type yet.
+    pub document: Value,
+}
+
+/// What can go wrong reading worldgen data.
+#[derive(Debug)]
+pub enum Error {
+    Io(std::io::Error),
+    Json(ds_json::JsonError),
+    /// The document is missing something the format requires.
+    Missing(&'static str),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Io(error) => write!(f, "io: {error}"),
+            Error::Json(error) => write!(f, "json: {error}"),
+            Error::Missing(what) => write!(f, "the document has no {what}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<std::io::Error> for Error {
+    fn from(source: std::io::Error) -> Self {
+        Error::Io(source)
+    }
+}
+
+impl From<ds_json::JsonError> for Error {
+    fn from(source: ds_json::JsonError) -> Self {
+        Error::Json(source)
+    }
+}
+
+fn integer(document: &Value, key: &str) -> Option<i32> {
+    document
+        .get(key)
+        .and_then(Value::as_i64)
+        .map(|value| value as i32)
+}
+
+/// Read one noise settings file.
+pub fn load_noise_settings(path: &Path) -> Result<NoiseSettings, Error> {
+    let text = std::fs::read_to_string(path)?;
+    let document = ds_json::parse(&text)?;
+    let id = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("unknown")
+        .to_owned();
+    let noise = document.get("noise").ok_or(Error::Missing("noise"))?;
+    let router = document
+        .get("noise_router")
+        .and_then(Value::as_object)
+        .ok_or(Error::Missing("noise_router"))?;
+    Ok(NoiseSettings {
+        id,
+        sea_level: integer(&document, "sea_level").ok_or(Error::Missing("sea_level"))?,
+        min_y: integer(noise, "min_y").ok_or(Error::Missing("noise.min_y"))?,
+        height: integer(noise, "height").ok_or(Error::Missing("noise.height"))?,
+        router: router.clone(),
+        document,
+    })
+}
+
+/// The shape of a density function graph.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RouterSummary {
+    /// Named router outputs.
+    pub outputs: usize,
+    /// How many nodes of each type the graph holds, counting each occurrence.
+    pub node_types: BTreeMap<String, usize>,
+    /// The longest chain from a router output to a leaf.
+    pub deepest: usize,
+    /// Every noise definition the graph refers to.
+    pub noises: BTreeSet<String>,
+    /// Total nodes visited, which is the size of the graph rather than of its description.
+    pub nodes: usize,
+}
+
+fn walk(value: &Value, depth: usize, summary: &mut RouterSummary) {
+    summary.deepest = summary.deepest.max(depth);
+    match value {
+        Value::Object(map) => {
+            if let Some(kind) = map.get("type").and_then(Value::as_str) {
+                summary.nodes += 1;
+                *summary.node_types.entry(kind.to_owned()).or_insert(0) += 1;
+            }
+            if let Some(noise) = map.get("noise").and_then(Value::as_str) {
+                summary.noises.insert(noise.to_owned());
+            }
+            for (key, child) in map {
+                // The type name and the noise id are leaves, not children to descend into.
+                if key == "type" || key == "noise" {
+                    continue;
+                }
+                walk(child, depth + 1, summary);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                walk(item, depth + 1, summary);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Summarise a router: its outputs, the node types it is built from, its depth and its noise inputs.
+#[must_use]
+pub fn summarise(settings: &NoiseSettings) -> RouterSummary {
+    let mut summary = RouterSummary {
+        outputs: settings.router.len(),
+        ..RouterSummary::default()
+    };
+    for function in settings.router.values() {
+        walk(function, 1, &mut summary);
+    }
+    summary
+}
+
+/// One noise definition: the octave range and the amplitude of each octave.
+///
+/// 26.4 writes this as `base_octave`, `octave_count`, `base_amplitude` and `amplitude_modifiers`; older
+/// versions wrote `firstOctave` and `amplitudes`. Both are read, because a version matrix that cannot read
+/// the version it targets is not a matrix.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoiseDefinition {
+    pub id: String,
+    pub first_octave: i32,
+    pub amplitudes: Vec<f64>,
+}
+
+/// Read every noise definition in a pack's `noise` directory.
+pub fn load_noise_definitions(dir: &Path) -> Result<Vec<NoiseDefinition>, Error> {
+    let mut out = Vec::new();
+    for path in json_files(dir)? {
+        let document = ds_json::parse(&std::fs::read_to_string(&path)?)?;
+        let id = file_id(&path, dir);
+        let first_octave = document
+            .get("firstOctave")
+            .or_else(|| document.get("base_octave"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0) as i32;
+        let mut amplitudes = Vec::new();
+        for key in ["amplitudes", "amplitude_modifiers"] {
+            if let Some(values) = document.get(key).and_then(Value::as_array) {
+                for value in values {
+                    amplitudes.push(value.as_f64().unwrap_or(0.0));
+                }
+                break;
+            }
+        }
+        out.push(NoiseDefinition {
+            id,
+            first_octave,
+            amplitudes,
+        });
+    }
+    out.sort_by(|left, right| left.id.cmp(&right.id));
+    Ok(out)
+}
+
+fn json_files(dir: &Path) -> Result<Vec<std::path::PathBuf>, Error> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in std::fs::read_dir(&current)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|extension| extension.to_str()) == Some("json") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+fn file_id(path: &Path, root: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    let mut id = String::from("minecraft:");
+    let mut first = true;
+    for component in relative.components() {
+        if !first {
+            id.push('/');
+        }
+        first = false;
+        let text = component.as_os_str().to_string_lossy();
+        match text.strip_suffix(".json") {
+            Some(stem) => id.push_str(stem),
+            None => id.push_str(&text),
+        }
+    }
+    id
+}
+
+/// The density functions a pack defines, by id, because a router refers to them by name rather than
+/// holding them inline.
+#[derive(Debug, Clone, Default)]
+pub struct DensityFunctions {
+    documents: BTreeMap<String, Value>,
+}
+
+impl DensityFunctions {
+    /// Read every density function in a pack's `density_function` directory, including subdirectories.
+    pub fn load(dir: &Path) -> Result<Self, Error> {
+        let mut documents = BTreeMap::new();
+        for path in json_files(dir)? {
+            let document = ds_json::parse(&std::fs::read_to_string(&path)?)?;
+            documents.insert(file_id(&path, dir), document);
+        }
+        Ok(DensityFunctions { documents })
+    }
+
+    /// Build a set from documents that are already parsed, which is what the tests use.
+    #[must_use]
+    pub fn from_documents(documents: BTreeMap<String, Value>) -> Self {
+        DensityFunctions { documents }
+    }
+
+    /// The document for an id, if the pack defines it.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<&Value> {
+        self.documents.get(id)
+    }
+
+    /// How many functions the pack defines.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.documents.len()
+    }
+
+    /// Whether the pack defines no functions at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.documents.is_empty()
+    }
+}
+
+/// A summary of a router once its references are followed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ResolvedSummary {
+    /// Named router outputs.
+    pub outputs: usize,
+    /// How many nodes of each type the resolved graph holds, counting each occurrence.
+    pub node_types: BTreeMap<String, usize>,
+    /// The longest chain from a router output to a leaf.
+    pub deepest: usize,
+    /// Every noise definition the graph refers to.
+    pub noises: BTreeSet<String>,
+    /// Every density function the router reaches.
+    pub functions_reached: BTreeSet<String>,
+    /// Total nodes visited, which is the size of the graph rather than of its description.
+    pub nodes: usize,
+    /// References the pack does not define, which would be a broken specification.
+    pub unresolved: BTreeSet<String>,
+    /// Built-in functions the graph names directly, such as `y`, which have no file.
+    pub builtins: BTreeSet<String>,
+}
+
+fn resolve(
+    value: &Value,
+    functions: &DensityFunctions,
+    depth: usize,
+    stack: &mut Vec<String>,
+    summary: &mut ResolvedSummary,
+) {
+    summary.deepest = summary.deepest.max(depth);
+    match value {
+        Value::String(id) => {
+            if !id.contains(':') {
+                // A bare name is one of the format's built-in functions (`y`, `interpolate_linear`), not a
+                // reference to a file: there is nothing to resolve and nothing to look up.
+                summary.builtins.insert(id.clone());
+                return;
+            }
+            if let Some(document) = functions.get(id) {
+                if stack.iter().any(|seen| seen == id) {
+                    return;
+                }
+                summary.functions_reached.insert(id.clone());
+                stack.push(id.clone());
+                resolve(document, functions, depth, stack, summary);
+                stack.pop();
+            } else {
+                summary.unresolved.insert(id.clone());
+            }
+        }
+        Value::Object(map) => {
+            if let Some(kind) = map.get("type").and_then(Value::as_str) {
+                summary.nodes += 1;
+                *summary.node_types.entry(kind.to_owned()).or_insert(0) += 1;
+            }
+            if let Some(noise) = map.get("noise").and_then(Value::as_str) {
+                summary.noises.insert(noise.to_owned());
+            }
+            for (key, child) in map {
+                if key == "type" || key == "noise" {
+                    continue;
+                }
+                resolve(child, functions, depth + 1, stack, summary);
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                resolve(item, functions, depth + 1, stack, summary);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Summarise a router, following its references into the pack's density functions.
+#[must_use]
+pub fn summarise_resolved(
+    settings: &NoiseSettings,
+    functions: &DensityFunctions,
+) -> ResolvedSummary {
+    let mut summary = ResolvedSummary {
+        outputs: settings.router.len(),
+        ..ResolvedSummary::default()
+    };
+    let mut stack = Vec::new();
+    for function in settings.router.values() {
+        resolve(function, functions, 1, &mut stack, &mut summary);
+    }
+    summary
+}
