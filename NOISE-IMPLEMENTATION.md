@@ -32,11 +32,18 @@ From the noise constructor, in this order:
 
 ## Sampling a field
 
-- Wrap each coordinate into the field's period, then add the corresponding offset.
+- Wrap each coordinate into the field's period, then add the corresponding offset. The wrap leaves `x` alone
+  while `|x| < 16 777 216` and otherwise subtracts `floor(x / 33 554 432 + 0.5) * 33 554 432`.
 - Take the floor to get the lattice corner, and the fractional part **as a 32-bit float**: the game interpolates
   in single precision, so an implementation in `f64` throughout will disagree in the last bits and then in the
   terrain. This is the detail most likely to cost a night.
-- Interpolate the eight corner gradients with the quintic fade, in the game's order.
+- The corner hash folds three steps: the x corner through the table, plus the y corner, through the table
+  again, plus the z corner, through it once more, and the low four bits of the result pick a gradient.
+- The sixteen gradients are the cube-edge set with four repeats: (1,1,0), (-1,1,0), (1,-1,0), (-1,-1,0),
+  (1,0,1), (-1,0,1), (1,0,-1), (-1,0,-1), (0,1,1), (0,-1,1), (0,1,-1), (0,-1,-1), then (1,1,0), (0,-1,1),
+  (-1,1,0), (0,-1,-1).
+- The fade is `smoothstep`, 3t^2 - 2t^3, not the quintic the original Perlin noise uses, and the eight corner
+  values are combined by a three-axis lerp in x, then y, then z.
 
 ## Octave stacking
 
@@ -53,7 +60,6 @@ next suspect is the lattice or the float width - which is why they are listed he
 
 ## Still to read before the implementation is complete
 
-- The wrap function's period and how it is applied.
-- The corner interpolation routine, including which fade polynomial it uses and in what order it combines.
-- The gradient table: which sixteen (or twelve) vectors, and how the hash selects one.
+- The exact order of the three-axis lerp, and whether the corner arguments carry the -1 offsets or the
+  routine adds them.
 - How `NormalNoise` composes octaves, precisely, including the order of scaling and summing.
