@@ -465,3 +465,15 @@ the NBT measurement in section 15 says is the wrong shape for production. It is 
 decoder will be tested against, the way `ds-nbt` is the reference for the network codec. What it buys the
 parity line is the ability to read the target's own output, which is the prerequisite for comparing our
 generator against vanilla chunk for chunk instead of against a description of it.
+
+The cost of reading it: decoding the one region the fixed-seed vanilla server wrote (144 chunks, 3 456
+sections, 14.2 million blocks) takes 15 ms on the development machine, which is 9 580 chunks/s. That number
+is flattering, because 135 of those 144 chunks are empty proto-chunks and air decodes far cheaper than
+terrain: the nine populated chunks alone cost 0.22 ms each. The honest reading is the second one, and a
+region that is actually full is the measurement this needs next.
+
+`ds-parity` turns the decoder into a parity instrument: a per-chunk fingerprint for counting how many chunks
+match, and a first-difference locator that names the position and both block states, so a mismatch comes with
+a place to look instead of a yes or no. Its tests check the instrument itself: a chunk equals itself, a
+replaced section is found at that section's lowest corner with 4 096 differing blocks, a dropped section of
+air is not a difference while a dropped section of bedrock is.

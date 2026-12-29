@@ -11,6 +11,7 @@ members = [
     "crates/ds-light",
     "crates/ds-vanilla",
     "crates/ds-chunk",
+    "crates/ds-parity",
     "crates/ds-bench",
 ]
 
