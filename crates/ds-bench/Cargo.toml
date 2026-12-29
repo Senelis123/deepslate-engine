@@ -11,6 +11,7 @@ publish.workspace = true
 ds-nbt = { path = "../ds-nbt" }
 ds-proto = { path = "../ds-proto" }
 ds-world = { path = "../ds-world" }
+ds-worldgen = { path = "../ds-worldgen" }
 
 [lints]
 workspace = true

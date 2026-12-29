@@ -13,6 +13,7 @@ use std::time::Instant;
 use ds_nbt::{Tag, read_named_root, write_named_root};
 use ds_proto::{pack_position, read_varint, unpack_position, write_varint};
 use ds_world::World;
+use ds_worldgen::{ChunkPos, Generator};
 
 const RUNS: usize = 7;
 
@@ -139,12 +140,48 @@ fn build_cases() -> Report {
 
     let (world_cases_built, workers) = world_cases();
     cases.extend(world_cases_built);
+    cases.extend(worldgen_cases(workers));
 
     Report {
         cases,
         nbt_bytes,
         workers,
     }
+}
+
+/// World generation, serial against parallel on the same set of chunks.
+///
+/// This is the case that matters for the claim: a chunk here costs hundreds of microseconds, which is
+/// the regime where handing work out is worth more than it costs.
+fn worldgen_cases(workers: usize) -> Vec<Case> {
+    let generator = Generator::new(0x5eed);
+    let mut positions = Vec::new();
+    for z in 0..16 {
+        for x in 0..16 {
+            positions.push(ChunkPos::new(x, z));
+        }
+    }
+    let mut cases = Vec::new();
+    cases.push(measure(
+        "worldgen_256_chunks_1_worker",
+        "chunk",
+        256,
+        || {
+            let chunks = generator.generate_serial(&positions);
+            std::hint::black_box(&chunks);
+        },
+    ));
+    let pool = ds_world::WorkerPool::new(workers);
+    cases.push(measure(
+        "worldgen_256_chunks_all_workers",
+        "chunk",
+        256,
+        || {
+            let chunks = generator.generate_parallel(&positions, &pool, workers);
+            std::hint::black_box(&chunks);
+        },
+    ));
+    cases
 }
 
 /// The region-parallel tick at one worker and at all of them, on a small world and on a large one.

@@ -176,6 +176,16 @@ tests pin the behaviour, including "100 ticks of wall time produce 5 ticks and 9
 
 ## 6. World generation
 
+A first prototype of this section exists in `ds-worldgen`: pure stages over a hashed integer lattice
+(no floating point, so a chunk is bit-identical on every machine), a declared neighbourhood of radius 0
+for every stage, and a test that the terrain still meets across a chunk seam and that a chunk generated
+alone equals the same chunk generated inside a batch at any worker count. Its measurement is a
+correction to the assumption above: 256 chunks take 36 us each on one worker and 24 us on two, 1.58x
+rather than the 1.8x the tick prototype reached. Generation at this size is bound by allocation and
+memory bandwidth - each chunk allocates about 100 KB of fresh buffers - so the next win is a per-worker
+arena that reuses chunk buffers, not more threads. Which is exactly the kind of thing that only shows
+up when the number is measured instead of assumed.
+
 Generation is a DAG of pure stages over a chunk with a declared input radius:
 
 ```

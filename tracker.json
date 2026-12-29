@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 114
+  "project_features": 117
  },
  "features": [
   {
@@ -816,6 +816,27 @@
    "id": "features/0.6",
    "name": "Benchmark case for the parallel tick, recorded at one worker and at all workers",
    "phase": "0",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/2.0a",
+   "name": "World generation prototype: pure integer stages, declared neighbourhoods, seam continuity test",
+   "phase": "2",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/2.0b",
+   "name": "Parallel generation benchmark, serial against all workers, recorded on every CI run",
+   "phase": "2",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/2.0c",
+   "name": "Per-worker arena that reuses chunk buffers, so generation stops being allocation-bound",
+   "phase": "2",
    "status": "not_started",
    "checks": []
   }
