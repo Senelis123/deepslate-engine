@@ -506,3 +506,11 @@ data rather than a fact about its structure.
 None of this generates terrain yet, and it is worth being exact about what it does buy: the size of the job
 is now a number rather than an adjective, and a generator that disagrees with the graph can be pointed at
 the node it disagrees with.
+
+The router is now executable for the nodes that need no noise: constants, add, mul, min, max, abs, square,
+cube, half_negative, quarter_negative, squeeze, clamp, y_clamped_gradient, range_choice, and the two
+built-ins that stand for the vertical coordinate. A node it does not implement returns an error naming the
+type rather than a plausible number, because a plausible number in a terrain generator is worse than a
+failure. Its tests are hand-computed values for those formulas: they say the interpreter implements the
+format, which is not the same claim as matching the game, and the difference is stated in the crate docs
+rather than glossed over.
