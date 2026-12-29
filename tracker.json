@@ -842,9 +842,9 @@
   },
   {
    "id": "features/2.0d",
-   "name": "Chunk storage arena: per-worker bump allocation, buffers carved from large pages, returned in bulk",
+   "name": "Chunk storage arena: one contiguous allocation per array, output identical to per-chunk generation",
    "phase": "2",
-   "status": "not_started",
+   "status": "in_progress",
    "checks": []
   },
   {

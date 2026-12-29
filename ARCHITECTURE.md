@@ -203,10 +203,25 @@ Its measurements, in the order they happened:
   rises with the count because a run of 1024 chunks allocates about 100 MB of fresh buffers, so the
   allocator and page faults, not the arithmetic, set the pace.
 
-The conclusion is specific rather than "more threads": chunk storage needs an arena - per-worker bump
-allocation, chunk buffers carved from large pages and returned in bulk - because at 100 MB a run the
-memory subsystem is the bottleneck. That is the next measurement, and it is why the prototype keeps its
-two sizes in the benchmark.
+The conclusion was specific rather than "more threads": chunk storage needed an arena, because at 100 MB
+a run the allocator was the bottleneck. `ChunkStore` is that arena - every chunk's blocks, light,
+heightmap and biomes in four large contiguous allocations instead of four per chunk - and the result is
+the largest single win measured so far:
+
+- 1024 chunks, per-chunk allocation: **120 us a chunk**;
+- 1024 chunks, into a store: **10.8 us a chunk** - 11x faster, and 5.8x faster than the parallel path
+  that still allocated;
+- the store's output is identical to the per-chunk generator's, cell for cell, and a test says so.
+
+The lesson generalises and is worth carrying into the rest of the engine: when a phase looks
+parallelism-bound, check whether it is allocation-bound first, because the cheap fix may be to stop
+allocating rather than to add threads. A server keeps its chunks, so the arena's memory is the world
+rather than overhead; what it buys is one reservation instead of thousands, contiguous storage for the
+light and tick passes, and exact accounting (`bytes()` is the world's storage, not an estimate).
+
+Generating in parallel *into* an arena is the next step, and it needs a store that can be split into
+disjoint regions without unsafe code; that is a design question, not a tuning knob, so it is written down
+here rather than rushed.
 
 Generation is a DAG of pure stages over a chunk with a declared input radius:
 

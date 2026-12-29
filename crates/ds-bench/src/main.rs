@@ -14,7 +14,7 @@ use ds_light::{AIR, LightWorld, STONE};
 use ds_nbt::{Tag, read_named_root, write_named_root};
 use ds_proto::{pack_position, read_varint, unpack_position, write_varint};
 use ds_world::World;
-use ds_worldgen::{ChunkPos, Generator};
+use ds_worldgen::{ChunkPos, ChunkStore, Generator};
 
 const RUNS: usize = 7;
 
@@ -212,6 +212,11 @@ fn worldgen_cases(workers: usize) -> Vec<Case> {
             std::hint::black_box(&chunks);
         },
     ));
+    let mut store = ChunkStore::new(32, 32);
+    cases.push(measure("worldgen_1024_chunks_arena", "chunk", 1024, || {
+        store.generate_all(generator);
+        std::hint::black_box(&store);
+    }));
     let pool = ds_world::WorkerPool::new(workers);
     cases.push(measure(
         "worldgen_1024_chunks_all_workers",

@@ -3,7 +3,7 @@
 //! and the terrain is continuous across a chunk seam even though no stage reads a neighbour.
 
 use ds_world::WorkerPool;
-use ds_worldgen::{Chunk, ChunkPos, Generator, HEIGHT, SIDE};
+use ds_worldgen::{Chunk, ChunkPos, ChunkStore, Generator, HEIGHT, SIDE};
 
 fn positions(count: i32) -> Vec<ChunkPos> {
     let mut out = Vec::new();
@@ -118,4 +118,63 @@ fn a_generated_chunk_has_a_bedrock_floor_and_no_holes_at_the_surface() {
             assert_ne!(chunk.block_at(x, top, z), ds_worldgen::block::AIR);
         }
     }
+}
+
+#[test]
+fn a_store_holds_exactly_what_the_per_chunk_generator_produces() {
+    let generator = Generator::new(2024);
+    let mut store = ChunkStore::new(2, 2);
+    store.generate_all(generator);
+    assert_eq!(store.len(), 4);
+    assert!(!store.is_empty());
+    for z in 0..2 {
+        for x in 0..2 {
+            let chunk = generator.generate(ChunkPos::new(x, z));
+            for ly in 0..HEIGHT {
+                for lz in 0..SIDE {
+                    for lx in 0..SIDE {
+                        let (wx, wz) = (x * SIDE + lx, z * SIDE + lz);
+                        assert_eq!(
+                            store.block_at(wx, ly, wz),
+                            chunk.block_at(lx, ly, lz),
+                            "block mismatch at {wx},{ly},{wz}"
+                        );
+                        assert_eq!(
+                            store.light_at(wx, ly, wz),
+                            chunk.light_at(lx, ly, lz),
+                            "light mismatch at {wx},{ly},{wz}"
+                        );
+                    }
+                }
+            }
+            for lz in 0..SIDE {
+                for lx in 0..SIDE {
+                    let (wx, wz) = (x * SIDE + lx, z * SIDE + lz);
+                    assert_eq!(
+                        store.height_at(wx, wz),
+                        chunk.heightmap[(lz * SIDE + lx) as usize],
+                        "height mismatch at {wx},{wz}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_store_reports_the_memory_it_uses_and_is_deterministic() {
+    let generator = Generator::new(77);
+    let mut a = ChunkStore::new(2, 2);
+    let mut b = ChunkStore::new(2, 2);
+    a.generate_all(generator);
+    b.generate_all(generator);
+    assert_eq!(
+        a.hash(),
+        b.hash(),
+        "the same seed produced different stores"
+    );
+    let expected = 4 * (16 * 16 * 64 * 3 + 16 * 16 * 2);
+    assert_eq!(a.bytes(), expected);
+    assert_eq!(ChunkStore::new(0, 0).bytes(), 0);
+    assert!(ChunkStore::new(0, 0).is_empty());
 }

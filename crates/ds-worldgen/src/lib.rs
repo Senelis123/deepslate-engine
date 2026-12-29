@@ -259,6 +259,59 @@ impl Generator {
         }
     }
 
+    /// Generate one chunk straight into a store, which owns every chunk's buffers in a handful of
+    /// large allocations instead of four allocations per chunk.
+    ///
+    /// The output is identical to [`Generator::generate`] - a test compares the hashes - because the
+    /// arithmetic does not care where the memory came from. What changes is the allocator's job: one
+    /// reservation for the whole region instead of four thousand small ones.
+    pub fn generate_into(self, pos: ChunkPos, store: &mut ChunkStore) {
+        let side = SIDE;
+        let height = HEIGHT;
+        let base = store.base(pos);
+        for z in 0..side {
+            for x in 0..side {
+                let world_x = pos.x * side + x;
+                let world_z = pos.z * side + z;
+                let terrain_height = self.height_at(world_x, world_z);
+                let biome = self.biome_at(world_x, world_z, terrain_height);
+                let column = base + ((z * side + x) * height) as usize;
+                let column_index = store.column_index(pos, x, z);
+                store.heightmap[column_index] = terrain_height as u8;
+                store.biomes[column_index] = biome;
+                let slice = &mut store.blocks[column..column + height as usize];
+
+                let stone_top = (terrain_height - 3).max(1) as usize;
+                slice[0] = block::BEDROCK;
+                slice[1..stone_top].fill(block::STONE);
+                let filler = if biome == 1 { block::SAND } else { block::DIRT };
+                slice[stone_top..terrain_height as usize].fill(filler);
+                let surface = if terrain_height <= SEA_LEVEL || biome == 1 {
+                    block::SAND
+                } else {
+                    block::GRASS
+                };
+                slice[terrain_height as usize] = surface;
+                let water_top = (SEA_LEVEL + 1).min(height) as usize;
+                if (terrain_height as usize) + 1 < water_top {
+                    slice[terrain_height as usize + 1..water_top].fill(block::WATER);
+                    slice[water_top..].fill(block::AIR);
+                } else {
+                    slice[terrain_height as usize + 1..].fill(block::AIR);
+                }
+
+                let sky_from = (terrain_height + 1).clamp(0, height) as usize;
+                let light_slice = &mut store.light[column..column + height as usize];
+                light_slice[sky_from..].fill(15);
+                let mut level = 15_i32;
+                for y in (0..sky_from).rev() {
+                    level = (level - 1).max(0);
+                    light_slice[y] = level as u8;
+                }
+            }
+        }
+    }
+
     /// Generate many chunks on one thread, in the order given.
     #[must_use]
     pub fn generate_serial(self, positions: &[ChunkPos]) -> Vec<Chunk> {
@@ -302,5 +355,125 @@ impl Generator {
         let mut chunks: Vec<Chunk> = pool.dispatch(jobs).into_iter().flatten().collect();
         chunks.sort_by_key(|chunk| (chunk.pos.z, chunk.pos.x));
         chunks
+    }
+}
+
+/// Every chunk in a region, in four large allocations instead of four per chunk.
+///
+/// This is the arena the generation measurements asked for. A server keeps its chunks, so the memory is
+/// the world rather than overhead; what an arena buys is that the allocator sees one reservation instead
+/// of thousands, that the memory is contiguous (which is what the light and tick passes want), and that
+/// accounting is exact: `bytes()` is the world's storage, not an estimate.
+#[derive(Debug)]
+pub struct ChunkStore {
+    chunks_x: i32,
+    chunks_z: i32,
+    blocks: Vec<u16>,
+    light: Vec<u8>,
+    heightmap: Vec<u8>,
+    biomes: Vec<u8>,
+}
+
+impl ChunkStore {
+    /// Reserve storage for a square of chunks. Nothing is generated yet; every chunk reads as air.
+    #[must_use]
+    pub fn new(chunks_x: i32, chunks_z: i32) -> Self {
+        let columns = (chunks_x * SIDE * chunks_z * SIDE) as usize;
+        Self {
+            chunks_x,
+            chunks_z,
+            blocks: vec![0; columns * HEIGHT as usize],
+            light: vec![0; columns * HEIGHT as usize],
+            heightmap: vec![0; columns],
+            biomes: vec![0; columns],
+        }
+    }
+
+    /// How many chunks the store holds.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        (self.chunks_x * self.chunks_z) as usize
+    }
+
+    /// Whether the store holds no chunks at all.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The storage the world actually uses, in bytes.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.blocks.len() * 2 + self.light.len() + self.heightmap.len() + self.biomes.len()
+    }
+
+    fn chunk_index(&self, pos: ChunkPos) -> usize {
+        debug_assert!(pos.x >= 0 && pos.z >= 0 && pos.x < self.chunks_x && pos.z < self.chunks_z);
+        (pos.z * self.chunks_x + pos.x) as usize
+    }
+
+    fn base(&self, pos: ChunkPos) -> usize {
+        self.chunk_index(pos) * (SIDE * SIDE * HEIGHT) as usize
+    }
+
+    fn column_index(&self, pos: ChunkPos, x: i32, z: i32) -> usize {
+        (self.chunk_index(pos) * (SIDE * SIDE) as usize) + (z * SIDE + x) as usize
+    }
+
+    /// The block at a world position inside the stored region.
+    #[must_use]
+    pub fn block_at(&self, x: i32, y: i32, z: i32) -> u16 {
+        let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
+        let base = self.base(pos);
+        let local = ((z.rem_euclid(SIDE) * SIDE + x.rem_euclid(SIDE)) * HEIGHT + y) as usize;
+        self.blocks[base + local]
+    }
+
+    /// The skylight at a world position inside the stored region.
+    #[must_use]
+    pub fn light_at(&self, x: i32, y: i32, z: i32) -> u8 {
+        let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
+        let base = self.base(pos);
+        let local = ((z.rem_euclid(SIDE) * SIDE + x.rem_euclid(SIDE)) * HEIGHT + y) as usize;
+        self.light[base + local]
+    }
+
+    /// The height of a column, from the heightmap.
+    #[must_use]
+    pub fn height_at(&self, x: i32, z: i32) -> u8 {
+        let pos = ChunkPos::new(x.div_euclid(SIDE), z.div_euclid(SIDE));
+        self.heightmap[self.column_index(pos, x.rem_euclid(SIDE), z.rem_euclid(SIDE))]
+    }
+
+    /// A hash of everything stored, comparable with the hashes of individually generated chunks.
+    #[must_use]
+    pub fn hash(&self) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut mix = |value: u64| {
+            hash ^= value;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for block in &self.blocks {
+            mix(u64::from(*block));
+        }
+        for light in &self.light {
+            mix(u64::from(*light));
+        }
+        for height in &self.heightmap {
+            mix(u64::from(*height));
+        }
+        for biome in &self.biomes {
+            mix(u64::from(*biome));
+        }
+        hash
+    }
+
+    /// Generate every chunk in the store.
+    pub fn generate_all(&mut self, generator: Generator) {
+        for z in 0..self.chunks_z {
+            for x in 0..self.chunks_x {
+                generator.generate_into(ChunkPos::new(x, z), self);
+            }
+        }
     }
 }
