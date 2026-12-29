@@ -1,0 +1,165 @@
+//! Micro benchmarks for the two hot primitives every other stage depends on.
+//!
+//! No external benchmark framework: a framework that reports a mean and a standard error invites
+//! claims the numbers cannot support. Here every case runs a fixed number of iterations, the
+//! per-iteration time is measured `runs` times, and the report carries the median and the worst
+//! run, so a change is only called an improvement when the medians separate by more than the
+//! spread. The report is written to `bench.json` and also printed, because a CI run should leave
+//! something a person can read.
+
+use std::fmt::Write as _;
+use std::time::Instant;
+
+use ds_nbt::{Tag, read_named_root, write_named_root};
+use ds_proto::{pack_position, read_varint, unpack_position, write_varint};
+
+const RUNS: usize = 7;
+
+/// A measured case.
+#[derive(Debug)]
+struct Case {
+    name: &'static str,
+    unit: &'static str,
+    iters: u64,
+    runs: Vec<u64>,
+}
+
+impl Case {
+    fn median(&self) -> u64 {
+        let mut sorted = self.runs.clone();
+        sorted.sort_unstable();
+        sorted[sorted.len() / 2]
+    }
+
+    fn worst(&self) -> u64 {
+        *self.runs.iter().max().expect("at least one run")
+    }
+
+    /// Nanoseconds per iteration.
+    fn per_iter(&self) -> f64 {
+        self.median() as f64 / self.iters as f64
+    }
+}
+
+fn measure(name: &'static str, unit: &'static str, iters: u64, mut body: impl FnMut()) -> Case {
+    // warm up: the first pass pays for page faults and branch predictor training
+    body();
+    let mut runs = Vec::with_capacity(RUNS);
+    for _ in 0..RUNS {
+        let start = Instant::now();
+        body();
+        runs.push(u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX));
+    }
+    Case {
+        name,
+        unit,
+        iters,
+        runs,
+    }
+}
+
+fn fixture(entries: usize) -> Tag {
+    let mut compound = std::collections::BTreeMap::new();
+    for i in 0..entries {
+        compound.insert(format!("key_{i}"), Tag::Int(i as i32));
+    }
+    Tag::Compound(compound)
+}
+
+fn main() {
+    let nbt_tag = fixture(1000);
+    let mut encoded = Vec::new();
+    write_named_root(&mut encoded, "root", &nbt_tag).expect("encoding the fixture");
+    let nbt_bytes = encoded.len();
+
+    let varints: Vec<i32> = (0..10_000).map(|i| (i * 37) - 5_000).collect();
+    let mut varint_bytes = Vec::new();
+    for value in &varints {
+        write_varint(*value, &mut varint_bytes);
+    }
+
+    let mut cases = Vec::new();
+
+    cases.push(measure("nbt_encode_1000_entries", "compound", 200, || {
+        let mut out = Vec::new();
+        for _ in 0..200 {
+            out.clear();
+            write_named_root(&mut out, "root", &nbt_tag).expect("encoding");
+        }
+    }));
+
+    cases.push(measure("nbt_decode_1000_entries", "compound", 200, || {
+        for _ in 0..200 {
+            let (_, tag) = read_named_root(&encoded).expect("decoding");
+            std::hint::black_box(&tag);
+        }
+    }));
+
+    cases.push(measure("varint_encode_10000", "value", 10_000, || {
+        let mut out = Vec::with_capacity(64 * 1024);
+        for _ in 0..10 {
+            out.clear();
+            for value in &varints {
+                write_varint(*value, &mut out);
+            }
+        }
+        std::hint::black_box(&out);
+    }));
+
+    cases.push(measure("varint_decode_10000", "value", 10_000, || {
+        for _ in 0..10 {
+            let mut pos = 0;
+            while pos < varint_bytes.len() {
+                let value = read_varint(&varint_bytes, &mut pos).expect("decoding");
+                std::hint::black_box(value);
+            }
+        }
+    }));
+
+    cases.push(measure(
+        "position_pack_unpack_100000",
+        "position",
+        100_000,
+        || {
+            for i in 0..10_000 {
+                let packed = pack_position(i, i % 384 - 64, -i);
+                std::hint::black_box(unpack_position(packed));
+            }
+        },
+    ));
+
+    println!(
+        "{:<32} {:>12} {:>12} {:>10}",
+        "case", "median ns/op", "worst ns/op", "unit"
+    );
+    println!("{}", "-".repeat(70));
+    for case in &cases {
+        println!(
+            "{:<32} {:>12.2} {:>12.2} {:>10}",
+            case.name,
+            case.per_iter(),
+            case.worst() as f64 / case.iters as f64,
+            case.unit
+        );
+    }
+    println!();
+    println!("nbt fixture: {nbt_bytes} bytes, {} entries", 1000);
+
+    let mut json = String::from("{\n");
+    let _ = writeln!(json, "  \"fixture_bytes\": {nbt_bytes},");
+    json.push_str("  \"cases\": [\n");
+    for (index, case) in cases.iter().enumerate() {
+        let _ = writeln!(
+            json,
+            "    {{\"name\": \"{}\", \"iters\": {}, \"runs_ns\": {:?}, \"median_ns_per_op\": {:.2}, \"worst_ns_per_op\": {:.2}}}{}",
+            case.name,
+            case.iters,
+            case.runs,
+            case.per_iter(),
+            case.worst() as f64 / case.iters as f64,
+            if index + 1 == cases.len() { "" } else { "," }
+        );
+    }
+    json.push_str("  ]\n}\n");
+    std::fs::write("bench.json", json).expect("writing bench.json");
+}

@@ -1,0 +1,320 @@
+# Architecture
+
+This document is the load-bearing design: the choices that decide whether this engine can be
+faster than Calcite, PumpkinMC, SteelMC and Paper without being wrong about the game. It is
+written before the code so that the code has something to be held to, and it will be revised with
+a dated note whenever a measurement contradicts it. An architecture claim without a measurement is
+a guess, and guesses are labelled as such here.
+
+## 1. The constraint that shapes everything
+
+A Minecraft server is a real-time simulation with a hard deadline: 50 ms per tick, 20 times a
+second, forever. Every architectural decision below follows from four facts about that deadline:
+
+1. **Work per tick is unbounded but the deadline is not.** Chunk generation, lighting, entity AI
+   and player packet encoding all compete for the same 50 ms. A design that is fast on average but
+   has a 200 ms tail is worse than one that is slower on average and never misses.
+2. **The world is not embarrassingly parallel.** Two players in the same chunk, a piston pushing
+   blocks across a chunk border, an entity walking from one region to another: the interesting
+   cases are exactly the ones that share state.
+3. **Players notice latency before they notice throughput.** Time from a block break to the block
+   disappearing is what a player judges, and it is dominated by queueing, not by simulation cost.
+4. **Compatibility is a feature, not a constraint to be negotiated later.** Vanilla parity, plugin
+   ecosystems and old client versions each add work to the tick; the architecture has to have a
+   place to put that work that is not "on the tick thread".
+
+The engine is therefore built around three separations: **simulation state is owned, not shared**;
+**the tick has phases with explicit barriers**; and **everything that can leave the tick thread
+does**, with a measured budget for what remains.
+
+## 2. What has to be true at the end
+
+Three claims, each with the instrument that decides it. No claim is made in a release note unless
+its instrument backs it.
+
+| claim | decided by | where it lives |
+|---|---|---|
+| Vanilla behaviour | differential run against the official server jar for the exact version, every difference either absent or listed in `known-differences.json` | `ds-harness` |
+| Speed | A/B runs of the same world and scenario, medians and spread of wall time, CPU seconds, peak RSS and the MSPT distribution | `ds-bench`, CI artifact |
+| Compatibility | one test per capability in `COMPATIBILITY.md`; a row moves to "supported" only when its test fails on a deliberately broken build | `COMPATIBILITY.md` |
+
+## 3. Crate graph
+
+Crates depend downward only. Nothing below the server crate knows that a server exists.
+
+```
+                 ds-server        (phases, wiring, lifecycle)
+                /    |     \
+        ds-world  ds-net  ds-plugins
+           |        |       |
+        ds-worldgen |    ds-proto
+           \       |      /
+            ds-core (clock, regions, stats)
+              |
+        ds-nbt   ds-proto   (leaf codecs, no dependencies of their own)
+```
+
+Rules that keep the graph honest:
+
+- **Leaf codecs have no dependencies.** `ds-nbt` and `ds-proto` depend on nothing but the standard
+  library (plus `serde_json` in the harness). A codec that needs the world cannot be tested against
+  a byte vector, and byte vectors are how formats stay correct.
+- **No crate may depend on `ds-server`.** If something in `ds-world` needs to know about a
+  connection, the abstraction is in the wrong place.
+- **Unsafe is denied at the workspace level** (`unsafe_code = "deny"`). If a hot loop needs it, it
+  is isolated in one crate with a safety comment and a test that exercises the boundary, and the
+  decision is recorded here.
+- **Errors are typed per crate**, never `anyhow` in a library. The server crate is the only place
+  allowed to flatten errors into a log line.
+
+## 4. World state: ownership, layout, memory
+
+### 4.1 Chunks are owned by regions, and regions are the unit of parallelism
+
+A region is 32x32 chunks. It is the unit of the tick's parallel work, the unit of IO and the unit
+of locking (which is to say: there is no lock, because only one thread owns a region at a time).
+The mapping is exact for negative coordinates — `chunk -1` belongs to `region -1`, not `region 0` —
+because off-by-one at the origin is the classic source of "works in spawn, corrupts at the border".
+
+During a tick a region is exclusively owned by exactly one worker. Anything that has to cross a
+region boundary — an entity walking out, a piston pushing into the next chunk, an explosion — is
+recorded in a **deferred transfer queue** and applied at the phase barrier, in a deterministic
+order. This is the central bet of the design, and it has a testable consequence: a run with N
+threads must produce byte-identical output to a run with one thread. That is a CI case, not a hope.
+
+### 4.2 Block storage
+
+- Sections of 16x16x16, paletted: a `u16` id array for small palettes, a bit-packed array for large
+  ones, and a **uniform section** fast path where the whole section is one id and stores no array
+  at all. Generated worlds are mostly air and stone; the fast path is worth more than any
+  micro-optimisation in the tick loop.
+- Per-section bitset of non-air blocks, so "is this section empty" is one `u64` test rather than a
+  scan. Entity collision, lighting and packet encoding all ask that question constantly.
+- Block entities live in a side table keyed by local position, not in the block array. A chest is
+  not a block id with a pointer; it is an entry in a small map that the section owns.
+- Block state ids are the engine's own dense ids, with a compiled mapping to and from the vanilla
+  state list for the target version. Compiling the mapping once at startup is what makes
+  "1.7 through latest" possible without a per-version code path in the hot loop.
+
+### 4.3 Entities
+
+Entities are not an ECS. They are a **generational arena** (index plus generation, so a stale
+handle is an error rather than a use-after-free) with component storage split by how it is read:
+
+- position, velocity and bounding box in a struct-of-arrays hot block, because the collision and
+  tracking passes read only those, for every entity, every tick;
+- AI, inventory and metadata in per-entity boxes, because they are read for a few entities at a
+  time and benefit from being together;
+- a per-section spatial index for tracking queries, rebuilt incrementally, because "who can see
+  this entity" is a spatial question and answering it by scanning is what makes servers slow with
+  200 players.
+
+An archetype ECS was considered and rejected: our query patterns are known at compile time and are
+mostly "all entities in a section, position only", which SoA already answers perfectly, while an
+ECS adds indirection to every access and makes the tick order less obvious. If a future feature
+needs dynamic composition, the arena can host an ECS alongside it.
+
+### 4.4 Memory budget as a test
+
+Every structure above has a **measured bytes-per-unit** target: per chunk section, per entity, per
+player. CI tracks those numbers and fails when a change grows them past a budget without an
+explicit update. Memory is one of the four numbers this project is judged on, so it gets a gate
+rather than a graph nobody reads.
+
+## 5. The tick: phases, barriers, determinism
+
+One tick runs in ordered phases. A phase may be parallel inside itself; the barrier between phases
+is where cross-region effects are applied.
+
+1. **Input**: drain the inbound packet queues into per-region command lists. Nothing is simulated
+   here, so this is trivially parallel and never blocks on the world.
+2. **World tick**: block ticks, fluid flow, redstone, random ticks, scheduled updates — per region,
+   in parallel.
+3. **Entity tick**: movement, collision, AI, damage. Regions in parallel, with entities that cross
+   a border handed off at the barrier.
+4. **Player tick**: interaction, inventory, container transactions.
+5. **Flush**: build and send packets. Encoding is parallel per player; the socket writes are on the
+   network threads.
+6. **IO**: chunk saves and loads are submitted to the IO threads; the tick never waits for a disk.
+
+Determinism rule: every parallel phase consumes a **fixed, sorted work order** derived from region
+keys, and every random decision comes from a per-region, per-tick seeded stream derived from the
+world seed, the region key and the tick number. There is no shared RNG anywhere. Two runs with the
+same seed and the same inputs must produce the same result at any thread count, and the CI case
+that proves it compares a 1-thread run with an N-thread run over a scripted scenario.
+
+Catch-up rule: after a stall the server runs at most a small bounded number of ticks and **reports
+the ticks it dropped** rather than replaying them. Replaying a backlog makes a stall worse: the
+world has to catch up on work that is already late. `ds-core::TickClock` implements this and its
+tests pin the behaviour, including "100 ticks of wall time produce 5 ticks and 95 skipped".
+
+## 6. World generation
+
+Generation is a DAG of pure stages over a chunk with a declared input radius:
+
+```
+biome -> noise/density -> surface rules -> carvers -> features -> structure starts -> light
+```
+
+Each stage declares how many chunks of neighbourhood it reads. That declaration is the proof of
+parallelism: two chunks can generate concurrently exactly when their declared neighbourhoods do not
+overlap, and the scheduler uses the declaration rather than a guess. Stages are pure functions of
+(seed, position, inputs), so a chunk generated in isolation is identical to one generated inside a
+crowd — which is what makes chunk generation testable at all.
+
+Performance notes that are decisions, not aspirations:
+
+- Noise and density evaluation dominate generation cost, and they are data-parallel over a large
+  array, which makes them the only realistic GPU candidates. The rule for GPU stays: opt-in, a
+  measured wall-clock win, automatic CPU fallback, and a bit-exactness test against the CPU path.
+  Double-precision noise on consumer GPUs is slow, so the expectation is that this helps on
+  datacentre cards and not on gaming machines — a measurement decides, not a slogan.
+- Generation runs on a pool sized independently of the tick pool, with a bounded queue, so a
+  player flying into ungenerated terrain cannot starve the tick.
+- Pre-generated worlds are the recommended deployment for a busy server, and the engine ships a
+  pregen command; the reason is that generation, not simulation, is where the tail latency lives.
+
+## 7. Lighting
+
+Lighting is the classic hidden cost. The design:
+
+- Sky light and block light are separate 4-bit arrays per section.
+- Changes enqueue into a per-section light queue; a block change only relights the affected
+  neighbourhood, never the chunk.
+- A heightmap per column makes sky-light recomputation cheap when a block changes at the surface.
+- Initial light for a generated chunk is computed as part of the generation DAG, in the same
+  parallel pass, so a freshly loaded chunk is never dark for a tick.
+
+## 8. Network
+
+- **One canonical protocol version internally**; translation happens at the edge. A packet is
+  decoded from the client's version into the canonical form, simulated once, and encoded per
+  recipient's version. This is what makes 1.7-to-latest tractable: N versions need N decoders and
+  N encoders, not N² interactions.
+- **Interest management**: each player has a tracked set derived from the section spatial index.
+  Entity and block updates are filtered per player before encoding, so a player in a quiet corner
+  costs almost nothing.
+- **Bounded per-player outbound budget**: each tick a player gets a byte and packet budget; when it
+  is exceeded, low-priority updates (particles, sounds, distant entity moves) are coalesced or
+  dropped, and the player's queue depth is exposed as a metric. A server that lets one player's
+  slow connection inflate memory for everyone is a server that dies at 300 players.
+- **Compression and encryption off the tick thread.** Compression is per-batch, on the network
+  pool, with a level chosen by measured throughput on the actual batch size rather than a constant
+  copied from a blog post.
+- Framing, varints and packed positions live in `ds-proto` with golden vectors, because a subtle
+  framing bug is indistinguishable from a client bug and costs days.
+
+## 9. Plugins: three ecosystems, one host
+
+The requirement is to run Pumpkin plugins, Paper/Bukkit plugins and our own. Three ABIs, one host
+interface, so an event is defined once and surfaced three ways.
+
+- **Native Rust plugins**: in-process, capability-scoped handles instead of raw references, no
+  `unsafe` at the boundary. A plugin receives a `&mut WorldView` that can only touch what its
+  capabilities allow, and cannot hold it across a tick.
+- **WebAssembly plugins**: the WIT-described ABI, sandboxed, with fuel metering, a memory cap and a
+  host-call budget per tick. This is also the compatibility path for Pumpkin's plugin ABI, which is
+  a Rust crate with a large typed event set; the Wasm path is what makes "existing Pumpkin plugins
+  run unmodified" a realistic goal.
+- **JVM plugins**: hosted, not reimplemented. PatchBukkit is the reference: it is a Pumpkin plugin
+  that embeds a JVM, downloads and patches the real Paper jar, and bridges events over protobuf
+  FFI. Supporting it means implementing the Pumpkin host ABI well enough that it loads — which
+  turns "write a Bukkit implementation" (years) into "host an existing consumer" (bounded). The
+  cost is honest: a second server in-process, a world mirror that must stay coherent, and
+  per-event serialisation on the tick path.
+
+Event delivery is designed so a plugin cannot corrupt the tick: listeners get a typed event with a
+cancel flag and a capability-checked world handle, dispatch order is stable, and a listener that
+panics or exceeds its fuel is disabled with a log line rather than taking the server down. Hot
+reload is a first-class operation: a plugin's state machine is load → enable → disable → unload,
+with rollback when enable fails.
+
+## 10. Storage and IO
+
+- **Anvil is the interchange format**, read and written byte-compatibly, because "open a vanilla
+  world, and let vanilla open ours" is a hard requirement and the cheapest possible migration.
+- Saves are written on IO threads, with a write-behind queue and a per-region dirty flag. A save
+  never blocks a tick.
+- Crash safety: an atomic region-file replace (write to a temporary file, fsync, rename) so a power
+  cut cannot leave a half-written region.
+- Compression: deflate for vanilla compatibility, zstd for our own caches and for the network where
+  both ends agree. The choice is per file, recorded in the header, so a world can be converted in
+  place without a rewrite.
+- Async chunk load with a prefetch hint from player movement direction: the cheapest way to hide
+  disk latency is to start the read before the player needs it.
+
+## 11. Failure model
+
+- A panic in a tick phase is caught at the phase boundary, logged with the region and the phase,
+  and the tick is aborted; the server keeps running with the previous state rather than unwinding
+  through FFI or plugin code.
+- A watchdog notices a tick that exceeds a hard threshold, logs the phase it was in and, if
+  configured, triggers a save-and-restart rather than hanging.
+- A plugin fault (panic, fuel exhaustion, illegal host call) disables that plugin, not the server.
+- Every subsystem that can be degraded (particles, statistics, anti-xray, the JVM bridge) has a
+  switch that turns it off under load, and turning it off is logged. Silent degradation is how a
+  server ends up "slow but nobody knows why".
+
+## 12. Measurement, because this is the whole point
+
+- **MSPT as a distribution**, never a mean: p50, p95, p99 and max per window, plus the count of
+  ticks that missed the deadline. A mean hides exactly the ticks players feel.
+- **Per-stage timers** behind a compile-time feature, so the production build pays nothing, and a
+  stage's cost is attributed to the phase that ran it.
+- **A fixed benchmark corpus**: a pre-generated world, a scripted scenario (players walking,
+  redstone running, mobs spawning), and a sustained run of at least 10 minutes. Numbers from
+  different corpora are not comparable, so the corpus is versioned with the report.
+- **A/B protocol**: alternating runs on the same machine, same world, same seed, medians with
+  spread, and a change is only called an improvement when the medians separate by more than the
+  spread. This rule exists because a single run once "proved" a 30% win that was noise.
+- **CI keeps the numbers**: every run produces `bench.json` as an artifact, so a regression is
+  visible in history rather than discovered by a player.
+
+## 13. Why this beats each competitor
+
+Each row names the competitor's structural weakness and the architectural choice that answers it.
+The claim is only worth anything once the benchmark corpus proves it; the table is the hypothesis
+the measurements are designed to test.
+
+| competitor | its structural weakness | our answer |
+|---|---|---|
+| Paper (JVM) | GC pauses and object-heavy world state put a tail on every tick; plugin API forces the world model into Java objects | owned, arena-allocated state with no GC; the JVM, when present, is a plugin host off the tick path |
+| PumpkinMC (Rust) | single-threaded tick; no version matrix; plugin ABI young | region-parallel tick with a determinism proof; canonical protocol plus edge translation; host their ABI so their ecosystem is ours |
+| Calcite | multithreaded but JVM-bound, and its parallelism work is bounded by Java's memory model | same idea in a language with real ownership, so region ownership is enforced by the compiler instead of by convention |
+| SteelMC | fork of an existing codebase, so it inherits its structure and its ceilings | written for the concurrency model instead of retrofitted onto one |
+| Coagulate (Blood) | pre-alpha language, no compatibility promise, small ecosystem | Rust: same LLVM back end, mature tooling, and a language that will still exist in five years |
+| Fabric/Forge mods | patch the JVM game classes, which a Rust server does not have | honest non-support plus an own mod API and a porting path, rather than a compatibility layer that would be a lie |
+
+## 14. Non-goals, with reasons
+
+- **No own programming language.** The engine's speed comes from its data layout and its
+  concurrency model, not from a bespoke compiler; a language would add a decade of tooling debt.
+- **No whole-server assembly rewrite.** Measured hotspots can get hand-written SIMD or assembly
+  behind a test; a rewrite of everything is unmeasurable and unmaintainable.
+- **No web panel and no automatic backups.** Both are out of scope by design; a metrics endpoint and
+  a save command leave room for them outside the engine.
+- **No native Fabric/Forge/Quilt/NeoForge loading.** They are JVM bytecode mods patching classes a
+  Rust server does not have. Claiming otherwise would be the kind of plausible-but-wrong statement
+  this project exists to avoid.
+
+## 15. Phase 0, and what it has already produced
+
+The exit criterion for phase 0 is that the instruments exist and can fail. What is in the tree now:
+
+- `ds-nbt`: the NBT codec, with golden byte vectors, a determinism test, a depth limit and a
+  truncation sweep that tries every prefix of a valid document.
+- `ds-proto`: varints, strings, packed positions and framing, with published vectors and a
+  byte-at-a-time framing test that proves partial reads are not mis-parsed.
+- `ds-core`: the fixed-timestep clock (with dropped-tick accounting), region addressing that is
+  correct for negative coordinates, and nearest-rank percentiles.
+- `ds-harness`: the differential comparison, including the rule that an undocumented difference
+  fails the run and a documented one that stops happening is reported as stale.
+- `ds-bench`: micro benchmarks with a median-and-worst report and a machine-readable artifact.
+- `scripts/check-tests.sh`: the guard that fails when a crate lists no tests or when fewer tests
+  ran than exist. This is the instrument that catches "green because nothing ran".
+
+A first measurement already earned its keep: decoding a 1000-entry NBT compound costs about 17x
+the encode (`bench.json`, 121 µs vs 6.9 µs on the development machine), because the decoder builds a
+`BTreeMap` and allocates a `String` per key. That is a design input, not a curiosity: the chunk
+decoder that matters in production must borrow from the input buffer and keep keys as interned ids.
+The current codec stays as the reference implementation that the fast path is tested against.

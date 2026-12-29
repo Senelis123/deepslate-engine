@@ -22,6 +22,32 @@ precondition rather than the afterthought.
   that backs it, and an explicit reason on every row we mark as not possible.
 - `COMPETITORS.md` - what Calcite, SteelMC, PumpkinMC and the Blood-based Coagulate each offer today, what
   we have to beat in each case, and the protocol that makes a comparison honest.
+- `ARCHITECTURE.md` - the design: crate graph, region ownership and the tick phases, memory layout, world
+  generation, lighting, the network model, the three plugin ABIs, storage, failure handling, and the
+  measurement rules every performance claim has to satisfy.
+
+## Code in the tree
+
+Phase 0 is the instruments, before any gameplay. What exists now is a Rust workspace whose crates are the
+foundation every later phase builds on:
+
+| crate | what it is |
+|---|---|
+| `ds-nbt` | the NBT codec: the binary tag format used for chunk data, `level.dat` and network payloads |
+| `ds-proto` | protocol primitives: varints, length-prefixed strings, packed positions, packet framing |
+| `ds-core` | the fixed-timestep tick clock with dropped-tick accounting, region addressing, tick-time percentiles |
+| `ds-harness` | the differential harness: compares two servers' observations and applies `known-differences.json` |
+| `ds-bench` | micro benchmarks that write a machine-readable `bench.json` |
+
+```sh
+cargo test --workspace          # the test suite
+bash scripts/check-tests.sh     # the same suite, plus the guard that fails when a filter matches nothing
+cargo run --release -p ds-bench # the benchmark report
+```
+
+`scripts/check-tests.sh` is the important one. It lists the tests in every crate, runs the suite, and fails
+when a crate lists none or when fewer tests ran than exist, because a build that is green after skipping
+everything is worse than a build that is red.
 
 ## Language
 

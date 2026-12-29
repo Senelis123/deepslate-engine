@@ -1,0 +1,15 @@
+[package]
+name = "ds-bench"
+description = "Micro benchmarks for the codec and wire primitives, with a machine-readable report"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ds-nbt = { path = "../ds-nbt" }
+ds-proto = { path = "../ds-proto" }
+
+[lints]
+workspace = true
