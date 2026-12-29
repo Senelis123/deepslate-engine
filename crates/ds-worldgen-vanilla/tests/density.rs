@@ -395,3 +395,17 @@ fn blending_defaults_describe_a_world_generated_whole() {
     let density = r#"{ "type": "minecraft:blend_density", "input": 0.75 }"#;
     assert_eq!(evaluate_str(density, 0.0, 0.0, 0.0), Ok(0.75));
 }
+
+#[test]
+fn find_top_surface_walks_down_to_the_first_solid_cell() {
+    // Density is positive below y = 41, so a walk from 64 in steps of 4 stops at 40.
+    let node = r#"{ "type": "minecraft:find_top_surface", "cell_height": 4,
+        "lower_bound": -64, "upper_bound": 64,
+        "density": { "type": "minecraft:add", "left": 41.0,
+            "right": { "type": "minecraft:mul", "left": "y", "right": -1.0 } } }"#;
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(40.0));
+    // Nothing is solid, so the answer is the lower bound rather than a guess.
+    let empty = r#"{ "type": "minecraft:find_top_surface", "cell_height": 4,
+        "lower_bound": -64, "upper_bound": 64, "density": -1.0 }"#;
+    assert_eq!(evaluate_str(empty, 0.0, 0.0, 0.0), Ok(-64.0));
+}

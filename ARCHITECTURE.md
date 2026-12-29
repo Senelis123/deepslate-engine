@@ -545,10 +545,11 @@ a way this crate does not reproduce, so a field here is statistically the same k
 field, and no terrain built on it will match the game's. That derivation is the next piece of work, and it is
 named here rather than glossed: a generator that looked like vanilla and was not would be the worst of both.
 
-With the noise fields built from the pack's own definitions, the interpreter now runs the real router: six of
-the eight overworld outputs evaluate end to end (continents, erosion, ridges, temperature, vegetation and
-depth), and the two that do not say why - `chunk_surface_level` needs a column walk, `final_density` needs the
-legacy blended noise, which has its own scaling. Interpreted straight off the JSON, one evaluation of `depth`
+With the noise fields built from the pack's own definitions, the interpreter now runs the real router: seven
+of the eight overworld outputs evaluate end to end (continents, erosion, ridges, temperature, vegetation,
+depth, and chunk_surface_level, whose column walk lands between y 29 and 59 over a 16x16 grid of columns near
+sea level 63), and the one that does not says why: `final_density` needs the legacy blended noise, which has
+its own scaling. Interpreted straight off the JSON, one evaluation of `depth`
 costs 5.6 us. That is the number that argues for compiling the graph rather than walking it, and it is why
 the interpreter is a reference and not the production path.
 

@@ -68,6 +68,7 @@ pub const IMPLEMENTED: &[&str] = &[
     "minecraft:clamp",
     "minecraft:cube",
     "minecraft:div",
+    "minecraft:find_top_surface",
     "minecraft:gradient",
     "minecraft:half_negative",
     "minecraft:interval_select",
@@ -106,10 +107,6 @@ pub const NOT_IMPLEMENTED: &[(&str, &str)] = &[
     (
         "minecraft:end_outer_islands",
         "needs the end island noise, not yet written",
-    ),
-    (
-        "minecraft:find_top_surface",
-        "needs a column walk over a density function",
     ),
     (
         "minecraft:old_blended_noise",
@@ -208,6 +205,27 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:blend_density" => evaluate(argument(node, "input")?, context),
         "minecraft:blend_offset" => Ok(0.0),
         "minecraft:spline" => evaluate_spline(argument(node, "spline")?, context),
+        "minecraft:find_top_surface" => {
+            // Walk the column from the top down in cells and stop at the first one whose density is positive:
+            // that cell is where the surface is. The returned coordinate is the cell's own y, and whether the
+            // game reports the cell's top or its bottom is a detail this interpreter has not verified against
+            // a generated world.
+            let density = argument(node, "density")?;
+            // The bounds are density functions rather than plain numbers in the data, so they are evaluated
+            // like everything else.
+            let cell_height = evaluate(argument(node, "cell_height")?, context)?.max(1.0);
+            let lower = evaluate(argument(node, "lower_bound")?, context)?;
+            let upper = evaluate(argument(node, "upper_bound")?, context)?;
+            let mut y = upper;
+            while y >= lower {
+                let probe = Context { y, ..*context };
+                if evaluate(density, &probe)? > 0.0 {
+                    return Ok(y);
+                }
+                y -= cell_height;
+            }
+            Ok(lower)
+        }
         "minecraft:add" => Ok(evaluate(left()?, context)? + evaluate(right()?, context)?),
         "minecraft:sub" => Ok(evaluate(left()?, context)? - evaluate(right()?, context)?),
         "minecraft:mul" => Ok(evaluate(left()?, context)? * evaluate(right()?, context)?),
