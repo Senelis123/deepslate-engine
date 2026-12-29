@@ -302,12 +302,39 @@ fn world_cases() -> (Vec<Case>, usize) {
     (cases, workers)
 }
 
+/// Noise sampling: what one octave-stacked field costs per sample.
+///
+/// The generator evaluates these per block, so the number that matters is nanoseconds per sample, and the
+/// interesting comparison is how it grows with the octave count: nine octaves cost nine fields.
+fn noise_cases() -> Vec<Case> {
+    let mut cases = Vec::new();
+    let single = ds_noise::NormalNoise::new(1, -9, &[1.0]);
+    let mut position = 0.0_f64;
+    cases.push(measure("noise_one_octave", "sample", 20_000, || {
+        for _ in 0..20_000 {
+            position += 0.01;
+            std::hint::black_box(single.at(position, position * 0.5, position * 0.25));
+        }
+    }));
+
+    let nine = ds_noise::NormalNoise::new(1, -9, &[1.0; 9]);
+    let mut position = 0.0_f64;
+    cases.push(measure("noise_nine_octaves", "sample", 20_000, || {
+        for _ in 0..20_000 {
+            position += 0.01;
+            std::hint::black_box(nine.at(position, position * 0.5, position * 0.25));
+        }
+    }));
+    cases
+}
+
 fn main() {
     let Report {
-        cases,
+        mut cases,
         nbt_bytes,
         workers,
     } = build_cases();
+    cases.extend(noise_cases());
 
     println!(
         "{:<32} {:>12} {:>12} {:>10}",

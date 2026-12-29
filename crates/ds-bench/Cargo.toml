@@ -13,6 +13,7 @@ ds-proto = { path = "../ds-proto" }
 ds-world = { path = "../ds-world" }
 ds-worldgen = { path = "../ds-worldgen" }
 ds-light = { path = "../ds-light" }
+ds-noise = { path = "../ds-noise" }
 
 [lints]
 workspace = true
