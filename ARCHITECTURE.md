@@ -150,13 +150,24 @@ and a worker pool that hands out regions from an atomic counter. Its tests run t
 fails CI. The prototype also counts entities that walk off the mapped area instead of dropping them
 silently, because a silent loss is indistinguishable from a bug.
 
-The prototype's first measurement is also a warning worth writing down: on two cores it ticks a 4x4
-region world in 136 us on one worker and 118 us on two, a speedup of 1.16x rather than 2x. The cost is
-not the simulation. It is spawning a thread pool every tick, cloning the whole cell snapshot every tick,
-and allocating a fresh vector per region per tick. The real scheduler therefore has three requirements
-this prototype does not meet: a pool that lives across ticks, double-buffered state instead of a clone,
-and per-region scratch memory that is reused. The determinism property is proven; the throughput is not,
-and saying which is which is the point of measuring early.
+The prototype's measurements are the most useful thing it has produced, because the first two were
+wrong in instructive ways.
+
+- **A scope spawned per tick** (threads created and joined every tick, the whole cell state cloned, a
+  fresh vector per region): 136 us on one worker and 118 us on two for a 4x4 region world, 1.16x.
+  Thread creation and the clone cost more than the work.
+- **A persistent pool, one job per region**: 224 us on two workers, worse than a single thread. Sixteen
+  channel round trips and sixteen wakeups per tick cost more than sixteen tiny jobs save.
+- **A persistent pool, one job per worker, batched regions, in-place writes into reused buffers**:
+  131 us on one worker against 110 us on two for 4x4 (1.19x), and **20.1 ms against 11.2 ms for 32x32
+  regions, 1.80-1.82x across runs on two cores - about 91% parallel efficiency.**
+
+The lesson is the one this document keeps repeating: the measurement decides. At 4x4 the work is about
+four microseconds of arithmetic buried in a hundred microseconds of machinery, so the ratio there
+measures the machinery, not the design. At 1024 regions the same code reaches 91% efficiency, which is
+the regime a real server runs in. The consequences for the real scheduler are concrete: batch work per
+worker rather than per unit, reuse buffers instead of allocating per tick, keep the pool alive across
+ticks, and never parallelise a phase whose work is smaller than the cost of handing it out.
 
 Catch-up rule: after a stall the server runs at most a small bounded number of ticks and **reports
 the ticks it dropped** rather than replaying them. Replaying a backlog makes a stall worse: the

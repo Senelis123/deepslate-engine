@@ -20,10 +20,12 @@ one's exit criterion is met, because every phase after 2 depends on the parity h
     tick time as a distribution (p50/p95/p99/max MSPT), plus per-player memory and wire bytes.
     Alternating A/B, same machine, same world, same seed, reported with medians and spread.
 0.5 A region-parallel tick prototype whose tests prove the same state at any worker count, and whose
-    benchmark records the parallel efficiency honestly. The prototype already paid for itself twice:
-    it proved the determinism property, and it showed that a per-tick thread pool with a cloned
-    snapshot buys 1.16x on two cores, so the real scheduler needs a persistent pool and double
-    buffering before it is worth measuring again.
+    benchmark records the parallel efficiency honestly. Both properties were earned the hard way: the
+    first version (a thread scope spawned per tick, the state cloned) gave 1.16x on two cores, the
+    second (a persistent pool, one job per region) was 1.7x *slower* than a single thread because of
+    channel traffic, and the third (persistent pool, one batched job per worker, reused buffers,
+    in-place writes) reaches 1.80-1.82x on two cores at 1024 regions, about 91% efficiency. At 16
+    regions the same code is dominated by fixed costs, which is why the benchmark records both sizes.
 
 Exit: a green CI that can prove "this change did not alter behaviour" and "this change made X faster" for
 any change, without a human reading logs.

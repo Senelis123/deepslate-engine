@@ -137,6 +137,23 @@ fn build_cases() -> Report {
         },
     ));
 
+    let (world_cases_built, workers) = world_cases();
+    cases.extend(world_cases_built);
+
+    Report {
+        cases,
+        nbt_bytes,
+        workers,
+    }
+}
+
+/// The region-parallel tick at one worker and at all of them, on a small world and on a large one.
+///
+/// The small world measures the machinery around the work; the large one measures the design. Both
+/// are recorded, because a ratio without the size it was measured at means nothing.
+fn world_cases() -> (Vec<Case>, usize) {
+    let workers = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+    let mut cases = Vec::new();
     // The region-parallel tick at one worker and at several, on the same world. The ratio is the
     // parallel efficiency the architecture claims; it is recorded rather than asserted, because a
     // shared runner has noisy cores and a claim needs a distribution, not one number.
@@ -152,7 +169,6 @@ fn build_cases() -> Report {
         },
     ));
     let mut world_parallel = World::new(0x5eed, 4);
-    let workers = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
     cases.push(measure(
         "world_tick_16_regions_all_workers",
         "tick",
@@ -164,11 +180,33 @@ fn build_cases() -> Report {
         },
     ));
 
-    Report {
-        cases,
-        nbt_bytes,
-        workers,
-    }
+    // The same comparison on a world 64 times larger, to find where parallel work starts to pay for
+    // the machinery around it. A real server ticks thousands of regions; a prototype with sixteen is
+    // mostly measuring its own fixed costs.
+    let mut big_serial = World::new(0x5eed, 32);
+    cases.push(measure(
+        "world_tick_1024_regions_1_worker",
+        "tick",
+        5,
+        || {
+            for _ in 0..5 {
+                big_serial.tick_with(1);
+            }
+        },
+    ));
+    let mut big_parallel = World::new(0x5eed, 32);
+    cases.push(measure(
+        "world_tick_1024_regions_all_workers",
+        "tick",
+        5,
+        || {
+            for _ in 0..5 {
+                big_parallel.tick_with(workers);
+            }
+        },
+    ));
+
+    (cases, workers)
 }
 
 fn main() {
@@ -195,7 +233,7 @@ fn main() {
     println!();
     println!("nbt fixture: {nbt_bytes} bytes, 1000 entries");
     println!(
-        "tick cases use a 4x4 region world, 16 cells a side, 8 entities a region, {workers} workers available"
+        "tick cases use 16 cells a side, 8 entities a region, {workers} workers available; the two world sizes are 4x4 and 32x32 regions"
     );
 
     let mut json = String::from("{\n");
