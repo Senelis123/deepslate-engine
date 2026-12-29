@@ -236,7 +236,11 @@ with rollback when enable fails.
 ## 10. Storage and IO
 
 - **Anvil is the interchange format**, read and written byte-compatibly, because "open a vanilla
-  world, and let vanilla open ours" is a hard requirement and the cheapest possible migration.
+  world, and let vanilla open ours" is a hard requirement and the cheapest possible migration. Byte
+  compatibility needs an order-preserving compound: the reference codec sorts keys while vanilla writes
+  them in hash order, so a real vanilla chunk decodes, re-encodes to the same length and the same value,
+  and still differs in bytes (measured on the committed fixtures). The save path therefore keeps the
+  original key order, and the sorted codec remains the reference the fast path is tested against.
 - Saves are written on IO threads, with a write-behind queue and a per-region dirty flag. A save
   never blocks a tick.
 - Crash safety: an atomic region-file replace (write to a temporary file, fsync, rename) so a power

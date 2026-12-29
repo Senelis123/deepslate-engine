@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 110
+  "project_features": 112
  },
  "features": [
   {
@@ -788,6 +788,20 @@
    "id": "features/10.11c",
    "name": "Hot unload of WebAssembly plugins with memory reclaimed",
    "phase": "plugins",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/1.3a",
+   "name": "Order-preserving compound, so a vanilla chunk round-trips byte for byte",
+   "phase": "1",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/1.3b",
+   "name": "Committed vanilla chunk fixtures from the official server, one directory per game version",
+   "phase": "1",
    "status": "not_started",
    "checks": []
   }

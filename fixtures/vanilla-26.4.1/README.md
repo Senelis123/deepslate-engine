@@ -1,0 +1,31 @@
+# Vanilla 26.4.1 chunk fixtures
+
+Real chunks written by the official server, used to test the codec and to anchor the differential
+harness to data our own code did not produce.
+
+## How they were made
+
+```sh
+# a fresh server, fixed seed, small view distance, then stop it
+mkdir run && cd run
+echo "eula=true" > eula.txt
+printf 'level-seed=deepslate-trace-1\nlevel-type=minecraft:normal\nview-distance=4\nsimulation-distance=4\n' \
+  > server.properties
+{ sleep 100; echo stop; } | java -Xmx700M -jar server-26.4.1.jar nogui
+
+# extract the first four chunks of one region into this directory
+ds-trace extract run/world/dimensions/minecraft/overworld/region/r.0.0.mca . 4
+```
+
+`observations.tsv` is the same data in the harness's `path = value` form, so a future comparison against
+our own server starts from a file rather than from a description.
+
+## What is in here
+
+- `chunk_0000.nbt.gz` .. `chunk_0003.nbt.gz`: chunk NBT as the server stored it, recompressed with gzip
+  for size only. The bytes inside are untouched.
+- `observations.tsv`: data version, chunk coordinates, section count, section heights, biome palette
+  sizes and block-state presence, one line per fact.
+
+Data version is 5141 (Minecraft 26.4.1). A different game version means new fixtures and a new
+directory; never overwrite these, because a fixture that changes underneath a test proves nothing.

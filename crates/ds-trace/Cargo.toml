@@ -1,0 +1,15 @@
+[package]
+name = "ds-trace"
+description = "Reads vanilla worlds: region files, chunk NBT and the fixtures the harness compares against"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ds-nbt = { path = "../ds-nbt" }
+flate2 = "1"
+
+[lints]
+workspace = true

@@ -29,6 +29,10 @@ any change, without a human reading logs.
 1.2 Play state: chunk data, block updates, player position, keep-alive, chat, commands skeleton.
 1.3 Anvil world format: region files, chunk NBT, `level.dat`, palette and packing, read and write, so a
     world round-trips with vanilla.
+    Byte-identical output needs an order-preserving compound: the reference codec sorts keys, and
+    vanilla writes them in hash order, so a chunk decoded and re-encoded has the same length and the
+    same value but different bytes (proved by the fixtures in `fixtures/vanilla-26.4.1`). The save path
+    keeps the original order; the sorted codec stays as the reference the fast path is tested against.
 1.4 Single-threaded tick loop at a fixed 20 Hz with correct catch-up behaviour.
 
 Exit: a vanilla client joins, walks a vanilla-generated world, and the world survives a restart unchanged.
