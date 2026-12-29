@@ -411,3 +411,28 @@ fn find_top_surface_walks_down_to_the_first_solid_cell() {
         "lower_bound": -64, "upper_bound": 64, "density": -1.0 }"#;
     assert_eq!(evaluate_str(empty, 0.0, 0.0, 0.0), Ok(-64.0));
 }
+
+#[test]
+fn upscale_blends_between_a_cells_two_ends() {
+    // The current shape: a cell of four blocks per axis and a linear fill. The input is the x coordinate, so
+    // half way into a cell the answer is half way between the cell's two ends.
+    let node = r#"{ "type": "minecraft:upscale",
+        "x": { "cell_size": 4, "mode": "interpolate_linear" },
+        "y": { "cell_size": 1, "mode": "interpolate_linear" },
+        "z": { "cell_size": 1, "mode": "interpolate_linear" },
+        "input": "x" }"#;
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(0.0));
+    assert_eq!(evaluate_str(node, 2.0, 0.0, 0.0), Ok(2.0));
+    assert_eq!(evaluate_str(node, 4.0, 0.0, 0.0), Ok(4.0));
+    assert_eq!(evaluate_str(node, 5.0, 0.0, 0.0), Ok(5.0));
+}
+
+#[test]
+fn find_top_surface_walks_whole_cells_from_the_top() {
+    // The upper bound is rounded down to a multiple of the cell height first, and the answer is always a
+    // multiple of the cell height: from 96 downwards, the first cell whose density (50 - y) is positive is 48.
+    let node = r#"{ "type": "minecraft:find_top_surface", "cell_height": 8, "lower_bound": -64,
+        "upper_bound": 100,
+        "density": { "type": "minecraft:sub", "left": 50, "right": "y" } }"#;
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(48.0));
+}

@@ -31,6 +31,20 @@ pub struct Context<'a> {
     pub noises: Option<&'a NoiseSet>,
 }
 
+impl<'a> Context<'a> {
+    /// The same graph at another position.
+    #[must_use]
+    pub fn at(&self, x: f64, y: f64, z: f64) -> Context<'a> {
+        Context {
+            x,
+            y,
+            z,
+            functions: self.functions,
+            noises: self.noises,
+        }
+    }
+}
+
 /// Why an evaluation could not produce a number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EvalError {
@@ -177,27 +191,7 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:noise" | "minecraft:shift_a" | "minecraft:shift_b" => {
             evaluate_noise(kind, node, context)
         }
-        "minecraft:upscale" => {
-            // Upscale evaluates its input at the coarse cell that contains this position: the node's x, y and
-            // z say how many times to halve, and the shift is a floor so a cell holds one value everywhere.
-            let input = argument(node, "input")?;
-            let shift = |name: &'static str, coordinate: f64| -> Result<f64, EvalError> {
-                let bits = node
-                    .get(name)
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0)
-                    .clamp(0, 30) as u32;
-                Ok((coordinate / f64::from(1_i32 << bits)).floor())
-            };
-            let coarse = Context {
-                x: shift("x", context.x)?,
-                y: shift("y", context.y)?,
-                z: shift("z", context.z)?,
-                functions: context.functions,
-                noises: context.noises,
-            };
-            evaluate(input, &coarse)
-        }
+        "minecraft:upscale" => evaluate_upscale(node, context),
         // Blending softens the seam against terrain an older version generated. A world generated whole has
         // nothing to blend with, which is what these defaults describe: alpha 1 (no blending), density
         // unchanged, offset zero. An upgraded save needs the real blend state and would get these wrong.
@@ -206,20 +200,21 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:blend_offset" => Ok(0.0),
         "minecraft:spline" => evaluate_spline(argument(node, "spline")?, context),
         "minecraft:find_top_surface" => {
-            // Walk the column from the top down in cells and stop at the first one whose density is positive:
-            // that cell is where the surface is. The returned coordinate is the cell's own y, and whether the
-            // game reports the cell's top or its bottom is a detail this interpreter has not verified against
-            // a generated world.
+            // The column is walked from the top down in whole cells, and the first cell whose density is
+            // positive is the surface. Two details are the game's and not obvious: the upper bound is
+            // evaluated at the point's own y and then rounded *down* to a multiple of the cell height, and the
+            // answer is a multiple of the cell height, never a fractional height.
             let density = argument(node, "density")?;
-            // The bounds are density functions rather than plain numbers in the data, so they are evaluated
-            // like everything else.
             let cell_height = evaluate(argument(node, "cell_height")?, context)?.max(1.0);
-            let lower = evaluate(argument(node, "lower_bound")?, context)?;
+            let lower = evaluate(argument(node, "lower_bound")?, context)?.floor();
             let upper = evaluate(argument(node, "upper_bound")?, context)?;
-            let mut y = upper;
+            let start = (upper / cell_height).floor() * cell_height;
+            if start <= lower {
+                return Ok(lower);
+            }
+            let mut y = start;
             while y >= lower {
-                let probe = Context { y, ..*context };
-                if evaluate(density, &probe)? > 0.0 {
+                if evaluate(density, &context.at(context.x, y, context.z))? > 0.0 {
                     return Ok(y);
                 }
                 y -= cell_height;
@@ -334,6 +329,137 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:cache" => evaluate(input()?, context),
         other => Err(EvalError::Unsupported(other.to_owned())),
     }
+}
+
+/// One axis of an upscale: the size of a cell and how a value inside a cell is filled in.
+///
+/// The format changed shape: an older pack gave a shift count per axis and repeated the value of the cell's
+/// first block; this version gives a cell size and a fill mode, and `interpolate_linear` is what the overworld
+/// uses. Reading the new form as a shift leaves the whole surface level wrong, because every point inside a
+/// cell would take the cell's corner value instead of a blend.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct UpscaleAxis {
+    /// How many blocks a cell is across.
+    pub cell_size: f64,
+    /// How a value inside a cell is filled in.
+    pub mode: UpscaleMode,
+}
+
+/// How an upscale fills a cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpscaleMode {
+    /// Every point in a cell takes the cell's first block's value.
+    NearestNeighbor,
+    /// Points are blended between the cell's two ends along each axis.
+    InterpolateLinear,
+    /// The coordinate is divided down to a cell index and the input is evaluated at that index, which is what
+    /// the older shift form means: a shift of two puts block 4 at index 1, not at the block coordinate 4.
+    CellIndex,
+}
+
+impl UpscaleAxis {
+    /// Read one axis, accepting both the cell-size form and the older shift form.
+    pub fn parse(value: Option<&Value>) -> Result<Self, EvalError> {
+        match value {
+            None | Some(Value::Null) => Ok(UpscaleAxis {
+                cell_size: 1.0,
+                mode: UpscaleMode::NearestNeighbor,
+            }),
+            Some(Value::Number(shift)) => {
+                let shift = shift.clamp(0.0, 30.0);
+                Ok(UpscaleAxis {
+                    cell_size: 2.0_f64.powi(shift as i32),
+                    mode: UpscaleMode::CellIndex,
+                })
+            }
+            Some(document @ Value::Object(_)) => {
+                let cell_size = document
+                    .get("cell_size")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(1.0)
+                    .max(1.0);
+                let mode = match document.get("mode").and_then(Value::as_str) {
+                    None | Some("nearest_neighbor") => UpscaleMode::NearestNeighbor,
+                    Some("interpolate_linear") => UpscaleMode::InterpolateLinear,
+                    Some(other) => {
+                        return Err(EvalError::Unsupported(format!("upscale mode {other}")));
+                    }
+                };
+                Ok(UpscaleAxis { cell_size, mode })
+            }
+            Some(_) => Err(EvalError::BadArgument("upscale axis")),
+        }
+    }
+
+    /// The cell's first block along this axis, and how far into the cell the coordinate is.
+    pub fn locate(&self, coordinate: f64) -> (f64, f64) {
+        let remainder = coordinate.rem_euclid(self.cell_size);
+        (coordinate - remainder, remainder / self.cell_size)
+    }
+
+    /// The weight of one end of the cell at a fraction into it.
+    pub fn weight(&self, fraction: f64, end: usize) -> f64 {
+        match (self.mode, end) {
+            (UpscaleMode::NearestNeighbor | UpscaleMode::CellIndex, 0) => 1.0,
+            (UpscaleMode::NearestNeighbor | UpscaleMode::CellIndex, _) => 0.0,
+            (UpscaleMode::InterpolateLinear, 0) => 1.0 - fraction,
+            (UpscaleMode::InterpolateLinear, _) => fraction,
+        }
+    }
+}
+
+/// An upscale: the input is sampled on a coarse grid and each block inside a cell is filled in from the
+/// cell's corners. A block that sits exactly on a corner takes the input's value there, unblended.
+fn evaluate_upscale(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
+    let input = argument(node, "input")?;
+    let axes = [
+        UpscaleAxis::parse(node.get("x"))?,
+        UpscaleAxis::parse(node.get("y"))?,
+        UpscaleAxis::parse(node.get("z"))?,
+    ];
+    // The older shift form works in cell indices rather than block coordinates, so those axes are divided
+    // down first and then behave as a plain nearest-neighbour lookup.
+    let mut coordinates = [context.x, context.y, context.z];
+    let mut axes = axes;
+    for (index, axis) in axes.iter_mut().enumerate() {
+        if axis.mode == UpscaleMode::CellIndex {
+            coordinates[index] = (coordinates[index] / axis.cell_size).floor();
+            *axis = UpscaleAxis {
+                cell_size: 1.0,
+                mode: UpscaleMode::NearestNeighbor,
+            };
+        }
+    }
+    let mut starts = [0.0_f64; 3];
+    let mut fractions = [0.0_f64; 3];
+    for (index, axis) in axes.iter().enumerate() {
+        let (start, fraction) = axis.locate(coordinates[index]);
+        starts[index] = start;
+        fractions[index] = fraction;
+    }
+    if fractions.iter().all(|fraction| *fraction == 0.0) {
+        return evaluate(input, &context.at(starts[0], starts[1], starts[2]));
+    }
+    let mut total = 0.0;
+    for corner_x in 0..2 {
+        for corner_y in 0..2 {
+            for corner_z in 0..2 {
+                let weight = axes[0].weight(fractions[0], corner_x)
+                    * axes[1].weight(fractions[1], corner_y)
+                    * axes[2].weight(fractions[2], corner_z);
+                if weight == 0.0 {
+                    continue;
+                }
+                let point = context.at(
+                    starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
+                    starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
+                    starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
+                );
+                total += weight * evaluate(input, &point)?;
+            }
+        }
+    }
+    Ok(total)
 }
 
 /// A noise leaf, and the two shift functions, which are noise sampled on a coarse grid.

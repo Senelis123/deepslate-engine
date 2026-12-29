@@ -84,9 +84,7 @@ pub enum Node {
     },
     Upscale {
         input: Box<Node>,
-        x: u32,
-        y: u32,
-        z: u32,
+        axes: [crate::density::UpscaleAxis; 3],
     },
     BlendAlpha,
     BlendOffset,
@@ -239,21 +237,11 @@ pub fn compile(
         },
         "minecraft:upscale" => Node::Upscale {
             input: input()?,
-            x: node
-                .get("x")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-                .clamp(0, 30) as u32,
-            y: node
-                .get("y")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-                .clamp(0, 30) as u32,
-            z: node
-                .get("z")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-                .clamp(0, 30) as u32,
+            axes: [
+                crate::density::UpscaleAxis::parse(node.get("x"))?,
+                crate::density::UpscaleAxis::parse(node.get("y"))?,
+                crate::density::UpscaleAxis::parse(node.get("z"))?,
+            ],
         },
         "minecraft:blend_alpha" => Node::BlendAlpha,
         "minecraft:blend_offset" => Node::BlendOffset,
@@ -446,22 +434,50 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
                 0.0
             }
         }
-        Node::Upscale {
-            input,
-            x: sx,
-            y: sy,
-            z: sz,
-        } => {
-            let scale_x = f64::from(1_i32 << sx);
-            let scale_y = f64::from(1_i32 << sy);
-            let scale_z = f64::from(1_i32 << sz);
-            eval(
-                input,
-                (x / scale_x).floor(),
-                (y / scale_y).floor(),
-                (z / scale_z).floor(),
-                noises,
-            )
+        Node::Upscale { input, axes } => {
+            let mut coordinates = [x, y, z];
+            let mut axes = *axes;
+            for (index, axis) in axes.iter_mut().enumerate() {
+                if axis.mode == crate::density::UpscaleMode::CellIndex {
+                    coordinates[index] = (coordinates[index] / axis.cell_size).floor();
+                    *axis = crate::density::UpscaleAxis {
+                        cell_size: 1.0,
+                        mode: crate::density::UpscaleMode::NearestNeighbor,
+                    };
+                }
+            }
+            let mut starts = [0.0_f64; 3];
+            let mut fractions = [0.0_f64; 3];
+            for (index, axis) in axes.iter().enumerate() {
+                let (start, fraction) = axis.locate(coordinates[index]);
+                starts[index] = start;
+                fractions[index] = fraction;
+            }
+            if fractions.iter().all(|fraction| *fraction == 0.0) {
+                return eval(input, starts[0], starts[1], starts[2], noises);
+            }
+            let mut total = 0.0;
+            for corner_x in 0..2 {
+                for corner_y in 0..2 {
+                    for corner_z in 0..2 {
+                        let weight = axes[0].weight(fractions[0], corner_x)
+                            * axes[1].weight(fractions[1], corner_y)
+                            * axes[2].weight(fractions[2], corner_z);
+                        if weight == 0.0 {
+                            continue;
+                        }
+                        total += weight
+                            * eval(
+                                input,
+                                starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
+                                starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
+                                starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
+                                noises,
+                            );
+                    }
+                }
+            }
+            total
         }
         Node::BlendAlpha => 1.0,
         Node::BlendOffset => 0.0,
@@ -524,10 +540,16 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             lower_bound,
             upper_bound,
         } => {
+            // The game walks whole cells from the top down and answers with a multiple of the cell height:
+            // the upper bound is rounded down to one first.
             let cell_height = eval(cell_height, x, y, z, noises).max(1.0);
-            let lower = eval(lower_bound, x, y, z, noises);
+            let lower = eval(lower_bound, x, y, z, noises).floor();
             let upper = eval(upper_bound, x, y, z, noises);
-            let mut probe = upper;
+            let start = (upper / cell_height).floor() * cell_height;
+            if start <= lower {
+                return lower;
+            }
+            let mut probe = start;
             while probe >= lower {
                 if eval(density, x, probe, z, noises) > 0.0 {
                     return probe;

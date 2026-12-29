@@ -206,10 +206,19 @@ pub fn load_noise_definitions(dir: &Path) -> Result<Vec<NoiseDefinition>, Error>
                 break;
             }
         }
+        // The two shapes count octaves differently. The current shape names its octave count and defaults to
+        // one octave, so a definition with only a base octave and a base amplitude is a single field. The older
+        // shape gives a list of amplitudes and no count, and there one amplitude is one octave.
+        let legacy = document.get("firstOctave").is_some() || document.get("amplitudes").is_some();
+        let default_count = if legacy {
+            amplitude_modifiers.len().max(1)
+        } else {
+            1
+        };
         let octave_count = document
             .get("octave_count")
             .and_then(Value::as_i64)
-            .map_or(amplitude_modifiers.len(), |count| count.max(0) as usize);
+            .map_or(default_count, |count| count.max(1) as usize);
         out.push(NoiseDefinition {
             id,
             base_octave,
@@ -285,6 +294,11 @@ impl DensityFunctions {
     #[must_use]
     pub fn get(&self, id: &str) -> Option<&Value> {
         self.documents.get(id)
+    }
+
+    /// Every id the pack defines.
+    pub fn ids(&self) -> impl Iterator<Item = &String> {
+        self.documents.keys()
     }
 
     /// How many functions the pack defines.
