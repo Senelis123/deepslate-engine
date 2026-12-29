@@ -428,8 +428,10 @@ fn evaluate_spline(spline: &Value, context: &Context<'_>) -> Result<f64, EvalErr
                 .unwrap_or(0.0)
                 * span
                 + (right_value - left_value);
-            let smooth = t * t * (3.0 - 2.0 * t);
-            return Ok(lerp(smooth, left_value, right_value)
+            // A linear blend plus the cubic correction that pulls the curve towards each end's derivative.
+            // Smoothing the blend as well double-counts the curve and puts the value a little off the game's
+            // everywhere the derivatives are not zero, which is exactly what a terrain offset does not tolerate.
+            return Ok(lerp(t, left_value, right_value)
                 + t * (1.0 - t) * ((1.0 - t) * left_slope + t * right_slope));
         }
     }

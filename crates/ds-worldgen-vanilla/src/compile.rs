@@ -509,9 +509,10 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
                     let right_value = eval(&right.value, x, y, z, noises);
                     let left_slope = left.derivative * span - (right_value - left_value);
                     let right_slope = -right.derivative * span + (right_value - left_value);
-                    let smooth = t * t * (3.0 - 2.0 * t);
+                    // A linear blend plus the cubic correction towards each end's derivative, the same as the
+                    // interpreter: smoothing the blend as well double-counts the curve.
                     return left_value
-                        + smooth * (right_value - left_value)
+                        + t * (right_value - left_value)
                         + t * (1.0 - t) * ((1.0 - t) * left_slope + t * right_slope);
                 }
             }
