@@ -466,11 +466,11 @@ decoder will be tested against, the way `ds-nbt` is the reference for the networ
 parity line is the ability to read the target's own output, which is the prerequisite for comparing our
 generator against vanilla chunk for chunk instead of against a description of it.
 
-The cost of reading it: decoding the one region the fixed-seed vanilla server wrote (144 chunks, 3 456
-sections, 14.2 million blocks) takes 15 ms on the development machine, which is 9 580 chunks/s. That number
-is flattering, because 135 of those 144 chunks are empty proto-chunks and air decodes far cheaper than
-terrain: the nine populated chunks alone cost 0.22 ms each. The honest reading is the second one, and a
-region that is actually full is the measurement this needs next.
+The cost of reading it, measured on a corpus the official 26.4.1 server pregenerated for this purpose (four
+region files, 581 populated chunks and 1 206 empty proto-chunks): a populated chunk decodes in 0.18-0.21 ms
+on the development machine, about 5 000 chunks per second and 500 million blocks per second. The empty
+proto-chunks decode far cheaper, which is why the number is quoted for populated chunks only; a total that
+included them would look three times better and mean much less.
 
 `ds-parity` turns the decoder into a parity instrument: a per-chunk fingerprint for counting how many chunks
 match, and a first-difference locator that names the position and both block states, so a mismatch comes with
