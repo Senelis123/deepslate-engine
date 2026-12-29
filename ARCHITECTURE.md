@@ -434,3 +434,34 @@ the encode (`bench.json`, 121 µs vs 6.9 µs on the development machine), becaus
 `BTreeMap` and allocates a `String` per key. That is a design input, not a curiosity: the chunk
 decoder that matters in production must borrow from the input buffer and keep keys as interned ids.
 The current codec stays as the reference implementation that the fast path is tested against.
+
+### 15.1 The chunk decoder, and the three format facts that are not in the spec
+
+`ds-chunk` turns a chunk's NBT into sections of block states: a palette per section, 4096 palette indices
+packed into longs, and a heightmap reader that doubles as the decoder's judge. It reads the four committed
+26.4.1 fixtures, which the official server wrote.
+
+Reading real output rather than our own taught three things that a decoder written from memory gets wrong:
+
+- **One palette holds three entry shapes.** 26.4.1 writes a bare string for a block in its default state
+  (`"minecraft:stone"`), a compound whose only key is empty for the same thing (`{"": "minecraft:stone"}`),
+  and a compound with `id` and `properties` for a block whose state is not the default. Section 9 of
+  `chunk_0000` contains all three: a decoder that only accepts the older `Name`/`Properties` pair rejects 21
+  of its 29 entries.
+- **A packed index array never straddles a long.** Each `i64` holds `64 / bits` entries and the leftover high
+  bits are padding. Reading the array as a continuous bit stream shifts every entry after the first long, and
+  that is the quiet kind of corruption: the block count stays right and the world is wrong.
+- **The heightmap is stored relative to the world floor, not as an absolute y.** The stored value is
+  `first_air_y - min_y`, so 160 in a world whose lowest section starts at -64 means the block at y = 96.
+  Read as absolute it puts the surface 64 blocks too high, which still looks like a surface.
+
+The third is why the heightmap cross-check exists. For every column of every fixture chunk, the test takes
+the heightmap's surface, finds that block in the decoded sections and requires it to be non-air. A packing
+mistake or an offset mistake moves the surface, and the test fails on the first column that disagrees. That
+is what makes "we can read the world" a measured claim rather than a claim that a file opened.
+
+What it is not: a fast path. The decoder allocates a `String` per palette entry and a `Vec` per section, which
+the NBT measurement in section 15 says is the wrong shape for production. It is the reference the borrowing
+decoder will be tested against, the way `ds-nbt` is the reference for the network codec. What it buys the
+parity line is the ability to read the target's own output, which is the prerequisite for comparing our
+generator against vanilla chunk for chunk instead of against a description of it.

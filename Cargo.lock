@@ -41,6 +41,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds-chunk"
+version = "0.0.0"
+dependencies = [
+ "ds-nbt",
+ "flate2",
+]
+
+[[package]]
 name = "ds-core"
 version = "0.0.0"
 

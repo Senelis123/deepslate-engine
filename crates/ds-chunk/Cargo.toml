@@ -1,0 +1,17 @@
+[package]
+name = "ds-chunk"
+description = "Decode a vanilla chunk into sections of block states, and check it against the chunk's own heightmap"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+ds-nbt = { path = "../ds-nbt" }
+
+[dev-dependencies]
+flate2 = "1"
+
+[lints]
+workspace = true
