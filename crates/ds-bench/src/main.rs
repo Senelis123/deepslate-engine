@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use ds_nbt::{Tag, read_named_root, write_named_root};
 use ds_proto::{pack_position, read_varint, unpack_position, write_varint};
+use ds_world::World;
 
 const RUNS: usize = 7;
 
@@ -66,7 +67,15 @@ fn fixture(entries: usize) -> Tag {
     Tag::Compound(compound)
 }
 
-fn main() {
+/// Everything the report needs: the measured cases, the fixture size and the worker count.
+struct Report {
+    cases: Vec<Case>,
+    nbt_bytes: usize,
+    workers: usize,
+}
+
+/// Build and run every case. Kept out of `main` so the printing and the JSON stay readable.
+fn build_cases() -> Report {
     let nbt_tag = fixture(1000);
     let mut encoded = Vec::new();
     write_named_root(&mut encoded, "root", &nbt_tag).expect("encoding the fixture");
@@ -128,6 +137,47 @@ fn main() {
         },
     ));
 
+    // The region-parallel tick at one worker and at several, on the same world. The ratio is the
+    // parallel efficiency the architecture claims; it is recorded rather than asserted, because a
+    // shared runner has noisy cores and a claim needs a distribution, not one number.
+    let mut world_serial = World::new(0x5eed, 4);
+    cases.push(measure(
+        "world_tick_16_regions_1_worker",
+        "tick",
+        20,
+        || {
+            for _ in 0..20 {
+                world_serial.tick_with(1);
+            }
+        },
+    ));
+    let mut world_parallel = World::new(0x5eed, 4);
+    let workers = std::thread::available_parallelism().map_or(2, std::num::NonZeroUsize::get);
+    cases.push(measure(
+        "world_tick_16_regions_all_workers",
+        "tick",
+        20,
+        || {
+            for _ in 0..20 {
+                world_parallel.tick_with(workers);
+            }
+        },
+    ));
+
+    Report {
+        cases,
+        nbt_bytes,
+        workers,
+    }
+}
+
+fn main() {
+    let Report {
+        cases,
+        nbt_bytes,
+        workers,
+    } = build_cases();
+
     println!(
         "{:<32} {:>12} {:>12} {:>10}",
         "case", "median ns/op", "worst ns/op", "unit"
@@ -143,7 +193,10 @@ fn main() {
         );
     }
     println!();
-    println!("nbt fixture: {nbt_bytes} bytes, {} entries", 1000);
+    println!("nbt fixture: {nbt_bytes} bytes, 1000 entries");
+    println!(
+        "tick cases use a 4x4 region world, 16 cells a side, 8 entities a region, {workers} workers available"
+    );
 
     let mut json = String::from("{\n");
     let _ = writeln!(json, "  \"fixture_bytes\": {nbt_bytes},");

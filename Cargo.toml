@@ -6,6 +6,7 @@ members = [
     "crates/ds-core",
     "crates/ds-harness",
     "crates/ds-trace",
+    "crates/ds-world",
     "crates/ds-bench",
 ]
 

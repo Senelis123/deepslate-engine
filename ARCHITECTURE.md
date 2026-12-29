@@ -143,6 +143,21 @@ world seed, the region key and the tick number. There is no shared RNG anywhere.
 same seed and the same inputs must produce the same result at any thread count, and the CI case
 that proves it compares a 1-thread run with an N-thread run over a scripted scenario.
 
+The model is not only on paper: `ds-world` is a working prototype of exactly this - region-owned state,
+a read-only snapshot per phase, transfers applied at the barrier in a total order derived from the data,
+and a worker pool that hands out regions from an atomic counter. Its tests run the same world at 1, 2, 3,
+4, 8 and 16 workers and compare a hash of the entire state, so any leak of thread timing into the world
+fails CI. The prototype also counts entities that walk off the mapped area instead of dropping them
+silently, because a silent loss is indistinguishable from a bug.
+
+The prototype's first measurement is also a warning worth writing down: on two cores it ticks a 4x4
+region world in 136 us on one worker and 118 us on two, a speedup of 1.16x rather than 2x. The cost is
+not the simulation. It is spawning a thread pool every tick, cloning the whole cell snapshot every tick,
+and allocating a fresh vector per region per tick. The real scheduler therefore has three requirements
+this prototype does not meet: a pool that lives across ticks, double-buffered state instead of a clone,
+and per-region scratch memory that is reused. The determinism property is proven; the throughput is not,
+and saying which is which is the point of measuring early.
+
 Catch-up rule: after a stall the server runs at most a small bounded number of ticks and **reports
 the ticks it dropped** rather than replaying them. Replaying a backlog makes a stall worse: the
 world has to catch up on work that is already late. `ds-core::TickClock` implements this and its

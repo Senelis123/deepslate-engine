@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 112
+  "project_features": 114
  },
  "features": [
   {
@@ -802,6 +802,20 @@
    "id": "features/1.3b",
    "name": "Committed vanilla chunk fixtures from the official server, one directory per game version",
    "phase": "1",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/0.5",
+   "name": "Region-parallel tick prototype with a determinism test across worker counts",
+   "phase": "0",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/0.6",
+   "name": "Benchmark case for the parallel tick, recorded at one worker and at all workers",
+   "phase": "0",
    "status": "not_started",
    "checks": []
   }

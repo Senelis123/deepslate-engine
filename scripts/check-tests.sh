@@ -8,7 +8,7 @@
 # It is deliberately not clever: list the tests, run them, compare the counts, fail loudly.
 set -euo pipefail
 
-crates=(ds-nbt ds-proto ds-core ds-harness ds-trace)
+crates=(ds-nbt ds-proto ds-core ds-harness ds-trace ds-world)
 total_listed=0
 
 for crate in "${crates[@]}"; do

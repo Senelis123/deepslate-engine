@@ -19,6 +19,11 @@ one's exit criterion is met, because every phase after 2 depends on the parity h
 0.4 Benchmark harness with the four numbers this project is measured on: wall time, CPU seconds, peak RSS, and
     tick time as a distribution (p50/p95/p99/max MSPT), plus per-player memory and wire bytes.
     Alternating A/B, same machine, same world, same seed, reported with medians and spread.
+0.5 A region-parallel tick prototype whose tests prove the same state at any worker count, and whose
+    benchmark records the parallel efficiency honestly. The prototype already paid for itself twice:
+    it proved the determinism property, and it showed that a per-tick thread pool with a cloned
+    snapshot buys 1.16x on two cores, so the real scheduler needs a persistent pool and double
+    buffering before it is worth measuring again.
 
 Exit: a green CI that can prove "this change did not alter behaviour" and "this change made X faster" for
 any change, without a human reading logs.
