@@ -72,6 +72,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds-vanilla"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "ds-world"
 version = "0.0.0"
 dependencies = [

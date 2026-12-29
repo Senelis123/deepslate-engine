@@ -38,6 +38,13 @@ its instrument backs it.
 | Speed | A/B runs of the same world and scenario, medians and spread of wall time, CPU seconds, peak RSS and the MSPT distribution | `ds-bench`, CI artifact |
 | Compatibility | one test per capability in `COMPATIBILITY.md`; a row moves to "supported" only when its test fails on a deliberately broken build | `COMPATIBILITY.md` |
 
+The numbers underneath those claims are machine-checked too. `ds-vanilla` loads the game's own reports -
+registries, block states, packet ids - from the committed fixtures, and its tests assert the counts the
+tracker quotes, that protocol ids are dense from zero in all 96 registries, that the 1311 blocks account
+for exactly 37,840 states, and that no connection state reuses a packet id. A version bump means new
+fixtures and a set of counts that either match or fail; nothing about "we support version X" rests on
+someone remembering a number.
+
 ## 3. Crate graph
 
 Crates depend downward only. Nothing below the server crate knows that a server exists.

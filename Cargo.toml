@@ -9,6 +9,7 @@ members = [
     "crates/ds-world",
     "crates/ds-worldgen",
     "crates/ds-light",
+    "crates/ds-vanilla",
     "crates/ds-bench",
 ]
 

@@ -17,7 +17,7 @@ precondition rather than the afterthought.
 
 - `PLAN.md` - the numbered feature plan, phases 0 to 12, each with an exit criterion, plus the
   compatibility requirements (Bedrock, Education, proxies, Bukkit bridge, 1.8 PvP, old client versions).
-- `TRACKER.md` and `tracker.json` - 3,774 entries: every block, item, entity type and other gameplay
+- `TRACKER.md` and `tracker.json` - 3,776 entries: every block, item, entity type and other gameplay
   registry from the vanilla 26.4.1 data generator, all 94 commands, 58 hand-written mechanics and 89
   project features, with the evidence rule that decides when an entry is done.
 - `COMPATIBILITY.md` - the support matrix: one row per capability we claim, with status and the evidence
@@ -43,6 +43,7 @@ foundation every later phase builds on:
 | `ds-world` | region-owned world state and the parallel tick prototype, with the determinism test that proves it |
 | `ds-worldgen` | world generation as pure stages with declared neighbourhoods, plus the parallel generation measurement |
 | `ds-light` | sky and block light with incremental relighting, tested against a full recompute |
+| `ds-vanilla` | the game's own data reports: registries, block states and packet ids, with the counts checked in CI |
 | `ds-bench` | micro benchmarks that write a machine-readable `bench.json` |
 
 ```sh

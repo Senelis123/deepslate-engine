@@ -18,7 +18,7 @@
   "vanilla_registry_entries": 3500,
   "vanilla_commands": 94,
   "vanilla_mechanics": 58,
-  "project_features": 122
+  "project_features": 124
  },
  "features": [
   {
@@ -872,6 +872,20 @@
    "id": "features/7.1c",
    "name": "Lighting benchmark: full chunk relight against one incremental change, recorded on every run",
    "phase": "7",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/1.0a",
+   "name": "Vanilla data reports committed and parsed: registries, block states and packet ids",
+   "phase": "1",
+   "status": "not_started",
+   "checks": []
+  },
+  {
+   "id": "features/1.0b",
+   "name": "CI asserts the registry counts, dense protocol ids, block state totals and packet id uniqueness",
+   "phase": "1",
    "status": "not_started",
    "checks": []
   }
