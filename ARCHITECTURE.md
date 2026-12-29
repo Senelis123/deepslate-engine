@@ -571,6 +571,29 @@ blocks. That is what a field of the right kind with the wrong phase looks like: 
 around sea level and they do not line up. It is the evidence behind the sentence "the seed derivation is the
 blocker", rather than an impression of one.
 
+### 15.4 The seed derivation, and how it will be reproduced
+
+The one thing between this and terrain that matches is how each noise field's seed comes out of the world seed.
+Reading the shipped jar's bytecode establishes the shape of it, in four steps:
+
+1. The world seed is upgraded to 128 bits by a mixing function with two published constants, then the generator
+   keeps a positional factory built from those two longs rather than a single stream.
+2. Each noise gets its own seed by hashing its name - the resource id as a UTF-8 string, through MD5 - and
+   XORing the sixteen hash bytes into the factory's two longs.
+3. That 128-bit seed drives a xoroshiro generator, the same family the game uses for everything positional.
+4. Each octave of the field builds its own lattice by drawing from that stream, and the octave stack sums them
+   with the amplitudes the pack declares.
+
+None of that is copied code: it is a description of behaviour, and the implementation in `ds-noise` will be
+written from it. What it changes is the status of the parity line. Until now the honest sentence was "the noise
+seeds are ours"; after this the seeds are the game's, and the surface comparison is a real test rather than a
+shape check.
+
+One thing to keep straight while doing it: the octave stack, the gradient function and the fade curve all have
+to match as well, not just the seeds, and each is checkable the same way - change one, run the surface
+comparison, and see whether the gap closes. A derivation that is nearly right looks exactly like a derivation
+that is wrong, and the only way to tell them apart is the number.
+
 The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
 seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
 sampled, the splines interpolate - and what is missing is one derivation, which is the next piece of work.
