@@ -243,8 +243,8 @@ fn main() {
             generate_carving_mask(
                 world_seed,
                 (chunk_x, chunk_z_for_mask),
-                -63,
-                313,
+                -64,
+                320,
                 &anchor,
                 |_, _| carvers.clone(),
             )
