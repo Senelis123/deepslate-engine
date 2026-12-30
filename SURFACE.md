@@ -90,6 +90,33 @@ that evaluator at each position until it answers. The rule classes are one per t
 That shape is why the pack can be a graph: the compilation step is where a named reference is resolved, and it
 happens once per chunk rather than once per block.
 
+## The column pass, as the bytecode runs it
+
+`ChunkTerrainBuilder.fillColumn` is the pass, and it runs top down, once per column:
+
+```
+updateXZ(x, z, surfaceGradientX, surfaceGradientZ)      // once per column
+stoneDepthAbove = 0; minSurfaceLevel = MIN; waterHeight = MAX; carved = false
+for index from topIndexY down:
+    blockY = column.blockY(index)
+    if carved(index): carved = true                       // a carver removed this block
+    if index <= waterHeight: waterHeight = column.ceilingBelow(index)
+    stoneDepthAbove += 1
+    if not carved: continue
+    stoneDepthBelow = topIndexY - waterHeight + 1
+    updateY(stoneDepthAbove, stoneDepthBelow, minSurfaceLevel, blockY)
+    state = ruleEvaluator.tryApply(x, blockY, z)
+    if carved and (state is null or state is not UNCARVABLE):
+        state = aquifer.computeSubstance(x, blockY, z, 0)   // carved blocks get water or air
+    place state
+```
+
+Two things there are worth knowing before implementing it: the rule is asked only for positions the carvers
+touched or that the pass has already decided are below the surface, and the aquifer has the last word over any
+block a carver removed, which is why a cave under the sea floor is water rather than air. `stoneDepthAbove`
+counts solid blocks above, `stoneDepthBelow` counts from the water ceiling, and `minSurfaceLevel` is what
+`above_preliminary_surface` compares against.
+
 ## What is not
 
 Running it. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
