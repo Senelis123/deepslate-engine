@@ -97,8 +97,7 @@ fn main() {
     // carvers and an approximation where they do not.
     let carver_ids: Vec<String> = arguments
         .next()
-        .map(|value| value.split(',').map(str::to_owned).collect())
-        .unwrap_or_default();
+        .map_or_default(|value| value.split(',').map(str::to_owned).collect());
     let pack = PathBuf::from(pack);
     let definitions = load_noise_definitions(&pack.join("noise")).expect("noise definitions");
     let noises = NoiseSet::from_definitions(world_seed, &definitions);
