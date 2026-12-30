@@ -23,7 +23,7 @@ import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.carver.CaveWorldCarver;
 
-public final class CarveStarts {
+public final class CarveOracle {
     private static void single(String[] args) throws Exception {
         long seed = Long.parseLong(args[1]);
         int index = Integer.parseInt(args[2]);
