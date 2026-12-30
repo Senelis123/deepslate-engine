@@ -25,7 +25,7 @@ use ds_worldgen_vanilla::aquifer::{
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::carving::{
-    CarveStats, CarverGeometry, CarvingMask, generate_carving_mask,
+    CarveStats, CarverGeometry, CarvingMask, carve, generate_carving_mask,
 };
 use ds_worldgen_vanilla::compile::{compile, eval};
 use ds_worldgen_vanilla::provider::AnchorContext;
@@ -336,6 +336,62 @@ fn main() {
                 },
             )
         };
+        if std::env::var("DS_MASK_SOURCES").is_ok() && !carvers.is_empty() {
+            // Which source chunks actually put blocks in this chunk, so a missing block can be traced to the
+            // source and carver that should have carved it.
+            let mut random = ds_noise::legacy::LegacyRandom::new(0);
+            for dx in -8..=8_i32 {
+                for dz in -8..=8_i32 {
+                    let source = (chunk_x + dx, chunk_z_for_mask + dz);
+                    let list = match parameters.as_ref() {
+                        None => carvers.clone(),
+                        Some(entries) => {
+                            let x = f64::from(source.0 * 16);
+                            let z = f64::from(source.1 * 16);
+                            let mut values = [0_i64; 6];
+                            for (index, axis) in axes.iter().enumerate() {
+                                values[index] = quantize(eval(axis, x, 0.0, z, &noises) as f32);
+                            }
+                            let target = TargetPoint::new(
+                                values[0], values[1], values[2], values[3], values[4], values[5],
+                            );
+                            nearest_biome(entries, &target)
+                                .and_then(|entry| {
+                                    biome_carvers
+                                        .get(entry.biome.rsplit(':').next().unwrap_or(&entry.biome))
+                                        .cloned()
+                                })
+                                .unwrap_or_default()
+                        }
+                    };
+                    for (index, (probability, geometry)) in list.iter().enumerate() {
+                        random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
+                        if random.next_float() > *probability {
+                            continue;
+                        }
+                        let mut solo = CarvingMask::new(-64, 320);
+                        let mut solo_stats = CarveStats::default();
+                        carve(
+                            &mut random,
+                            (chunk_x, chunk_z_for_mask),
+                            source,
+                            &anchor,
+                            geometry,
+                            &mut solo,
+                            &mut solo_stats,
+                        );
+                        if solo.count() > 0 {
+                            println!(
+                                "  source ({}, {}) carver {index} -> {} blocks",
+                                source.0,
+                                source.1,
+                                solo.count()
+                            );
+                        }
+                    }
+                }
+            }
+        }
         mask_total += mask.count();
         if let Some(directory) = dump_dir.as_ref() {
             let mut blocks: Vec<String> = Vec::new();
