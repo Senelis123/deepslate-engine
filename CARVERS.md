@@ -73,6 +73,10 @@ before setting it again. The floats this produces are compared against the game'
 a hundred-step walk and moves the last ellipsoid by a block. `ds_worldgen_vanilla::trig` is that table, and it
 returns the game's own values.
 
+`ds_worldgen_vanilla::cave` is that description in code: the walk, the fork, the reach test and the four draws
+a carve makes before its walk starts. What it does not have yet is the comparison that would make it a claim:
+the game's own carver, asked to carve a chunk, printing every block it removes, diffed against ours.
+
 ## How it will be checked
 
 The same way as everything else: `CarverOutput` can be a recorder instead of a chunk, so the game's own carver
@@ -112,12 +116,17 @@ assuming it, and each assumption cost a night.
 - otherwise it carves an ellipsoid at the current position with radii `size * horizontal_radius_multiplier`
   and `size * vertical_radius_multiplier`, both of which are per-carve draws from the config
 
-Three things the earlier notes got wrong, and the numbers that showed it:
+Three things the earlier notes got wrong:
 
 - the split point does not thicken the tunnel into a room. It forks it into two thinner child tunnels, and the
-  parent returns. A port that makes a room there carves the wrong shape at exactly one step of every walk.
-- the ellipsoid's radii carry the config's horizontal and vertical radius multipliers. A port that uses the
-  size alone carves too little: on a three-step walk it carved 58 blocks where the game carved 106, and
-  because the first two steps still matched, the difference looked like a wander rather than a size.
+  parent returns. A port that makes a room there carves the wrong shape at every walk long enough to split.
+- the ellipsoid's radii carry the config's horizontal and vertical radius multipliers, which are per-carve draws
+  from the carver's file. A port that uses the size alone carves a smaller hole than the game does, and because
+  the path is still right, the difference reads as a wander rather than a size.
 - the thickness is sampled once per tunnel before the walk, never inside it, and reaches the shape only
   through `size`.
+
+The order of the first two draws inside `createTunnel` matters as much as the arithmetic: the split point is
+drawn (`maxSteps / 2 + nextInt(maxSteps / 4)`) **before** the steep draw (`nextInt(6) == 0`), so any comparison
+that reads the stream in the other order is off by one draw from the first step onwards. A walk also cannot have
+fewer than four steps: `nextInt(maxSteps / 4)` has no values in it below that, in the game as here.
