@@ -367,8 +367,8 @@ mod tests {
         assert!(config.weird_thickness_bias);
         assert_eq!(
             config.start_vertical,
-            FloatProvider::Uniform { min: 1.0, max: 1.0 },
-            "the pack leaves it out, so it is one"
+            FloatProvider::Constant(1.0),
+            "the pack leaves it out, so it is one, and being a constant it costs no draw"
         );
         assert_eq!(config.y.min, VerticalAnchor::AboveBottom(8));
         assert_eq!(config.y.max, VerticalAnchor::Absolute(180));
