@@ -209,6 +209,31 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
                 parameters, context.x, context.y, context.z,
             )))
         }
+        // The distance from the evaluated point to a fixed one, in one of three metrics. It is how the End's
+        // central island is shaped: everything within a radius of the origin, falling off with distance.
+        "minecraft:distance_to_point" => {
+            let point = argument(node, "point")?
+                .as_array()
+                .ok_or(EvalError::BadArgument("point"))?;
+            if point.len() != 3 {
+                return Err(EvalError::BadArgument("point"));
+            }
+            let offset = [
+                number(&point[0], "point")? - context.x,
+                number(&point[1], "point")? - context.y,
+                number(&point[2], "point")? - context.z,
+            ];
+            let metric = argument(node, "metric")?
+                .as_str()
+                .ok_or(EvalError::BadArgument("metric"))?;
+            Ok(f64::from(distance(metric, offset)?))
+        }
+        "minecraft:end_outer_islands" => {
+            let Some(noises) = context.noises else {
+                return Err(EvalError::Unsupported(kind.to_owned()));
+            };
+            Ok(f64::from(noises.end_island_value(context.x, context.z)))
+        }
         "minecraft:upscale" => evaluate_upscale(node, context),
         // Blending softens the seam against terrain an older version generated. A world generated whole has
         // nothing to blend with, which is what these defaults describe: alpha 1 (no blending), density
@@ -333,22 +358,36 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
             evaluate(&functions[functions.len() - 1], context)
         }
         "minecraft:slice" => {
-            // A slice returns the input where the named axis is at the given coordinate, and zero elsewhere.
+            // A slice does not mask its input: it *projects* it onto a plane, evaluating the input with the
+            // named axis pinned to the given coordinate. Reading it as "the input where the axis is here, zero
+            // elsewhere" gives zero almost everywhere and puts the End's central island nowhere.
             let axis = argument(node, "axis")?
                 .as_str()
                 .ok_or(EvalError::BadArgument("axis"))?;
             let coordinate = number(argument(node, "coordinate")?, "coordinate")?;
-            // Coordinates here are block coordinates, so the comparison is against an exact value.
-            if (axis_coordinate(context, axis)? - coordinate).abs() < 1e-9 {
-                evaluate(input()?, context)
-            } else {
-                Ok(0.0)
-            }
+            let point = match axis {
+                "x" => context.at(coordinate, context.y, context.z),
+                "y" => context.at(context.x, coordinate, context.z),
+                "z" => context.at(context.x, context.y, coordinate),
+                other => return Err(EvalError::Unsupported(format!("slice axis {other}"))),
+            };
+            evaluate(argument(node, "input")?, &point)
         }
         // A cache is memoisation, not arithmetic: it changes how often the input is evaluated, never what it
         // evaluates to, so an interpreter can pass through it and stay correct.
         "minecraft:cache" => evaluate(input()?, context),
         other => Err(EvalError::Unsupported(other.to_owned())),
+    }
+}
+
+/// The distance between two points in one of the game's metrics.
+pub fn distance(metric: &str, offset: [f64; 3]) -> Result<f32, EvalError> {
+    let [x, y, z] = offset.map(|value| value as f32);
+    match metric {
+        "euclidean" => Ok((x * x + y * y + z * z).sqrt()),
+        "taxicab" => Ok(x.abs() + y.abs() + z.abs()),
+        "chebyshev" => Ok(x.abs().max(y.abs()).max(z.abs())),
+        other => Err(EvalError::Unsupported(format!("distance metric {other}"))),
     }
 }
 

@@ -15,8 +15,11 @@
 //! this tens of millions of times per second of play and the number belongs in the report.
 
 pub mod blended;
+pub mod end_islands;
+pub mod legacy;
 pub mod md5;
 pub mod seed;
+pub mod simplex;
 pub mod vanilla;
 pub mod xoroshiro;
 

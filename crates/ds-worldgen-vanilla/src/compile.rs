@@ -88,6 +88,11 @@ pub enum Node {
     },
     BlendedNoise(ds_noise::blended::BlendParameters),
     Beardifier,
+    EndOuterIslands,
+    DistanceToPoint {
+        point: [f64; 3],
+        metric: String,
+    },
     BlendAlpha,
     BlendOffset,
     BlendDensity(Box<Node>),
@@ -258,6 +263,26 @@ pub fn compile(
             })
         }
         "minecraft:beardifier" => Node::Beardifier,
+        "minecraft:end_outer_islands" => Node::EndOuterIslands,
+        "minecraft:distance_to_point" => {
+            let point = argument(node, "point")?
+                .as_array()
+                .ok_or(crate::density::EvalError::BadArgument("point"))?;
+            if point.len() != 3 {
+                return Err(crate::density::EvalError::BadArgument("point"));
+            }
+            Node::DistanceToPoint {
+                point: [
+                    number(&point[0], "point")?,
+                    number(&point[1], "point")?,
+                    number(&point[2], "point")?,
+                ],
+                metric: argument(node, "metric")?
+                    .as_str()
+                    .ok_or(crate::density::EvalError::BadArgument("metric"))?
+                    .to_owned(),
+            }
+        }
         "minecraft:blend_alpha" => Node::BlendAlpha,
         "minecraft:blend_offset" => Node::BlendOffset,
         "minecraft:blend_density" => Node::BlendDensity(input()?),
@@ -438,15 +463,12 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             coordinate,
             input,
         } => {
-            let here = match axis {
-                Axis::X => x,
-                Axis::Y => y,
-                Axis::Z => z,
-            };
-            if (here - coordinate).abs() < 1e-9 {
-                eval(input, x, y, z, noises)
-            } else {
-                0.0
+            // A slice projects its input onto a plane rather than masking it: the input is evaluated with the
+            // named axis pinned to the coordinate, at every point.
+            match axis {
+                Axis::X => eval(input, *coordinate, y, z, noises),
+                Axis::Y => eval(input, x, *coordinate, z, noises),
+                Axis::Z => eval(input, x, y, *coordinate, noises),
             }
         }
         Node::Upscale { input, axes } => {
@@ -495,6 +517,14 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             total
         }
         Node::BlendedNoise(parameters) => f64::from(noises.blended_value(*parameters, x, y, z)),
+        Node::EndOuterIslands => f64::from(noises.end_island_value(x, z)),
+        Node::DistanceToPoint { point, metric } => {
+            let offset = [point[0] - x, point[1] - y, point[2] - z];
+            match crate::density::distance(metric, offset) {
+                Ok(value) => f64::from(value),
+                Err(_) => 0.0,
+            }
+        }
         // Structures and features contribute this; a world without them has none, which is also the default
         // blend offset for a world generated whole.
         Node::Beardifier | Node::BlendOffset => 0.0,

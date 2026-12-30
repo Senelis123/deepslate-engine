@@ -37,6 +37,7 @@ fn mix(value: u64) -> u64 {
 pub struct WorldNoise {
     low: u64,
     high: u64,
+    seed: i64,
 }
 
 fn seed_from_name(name: &str) -> (u64, u64) {
@@ -87,7 +88,20 @@ impl WorldNoise {
         let mut source = Xoroshiro::new(mix(low), mix(high));
         let low = source.next_long();
         let high = source.next_long();
-        WorldNoise { low, high }
+        WorldNoise {
+            low,
+            high,
+            seed: world_seed,
+        }
+    }
+
+    /// The world seed this pair came from.
+    ///
+    /// The End's island field is not built from this pair at all: it comes from the legacy generator seeded
+    /// with the world seed, so the seed has to be kept rather than derived back out of the pair.
+    #[must_use]
+    pub fn seed(&self) -> i64 {
+        self.seed
     }
 
     /// The pair this world's fields are derived from, as the game would hold it.

@@ -420,6 +420,8 @@ pub struct NoiseSet {
             ds_noise::blended::BlendedNoise,
         )>,
     >,
+    /// The End's island field, built once from the world seed for the same reason.
+    end_islands: std::cell::RefCell<Option<ds_noise::end_islands::EndIslands>>,
 }
 
 impl NoiseSet {
@@ -438,6 +440,7 @@ impl NoiseSet {
             noises,
             world: Some(world),
             blended: std::cell::RefCell::new(None),
+            end_islands: std::cell::RefCell::new(None),
         }
     }
 
@@ -468,6 +471,25 @@ impl NoiseSet {
         }
         match cache.as_ref() {
             Some((_, noise)) => noise.at(x, y, z),
+            None => 0.0,
+        }
+    }
+
+    /// The End's island density at a point, built on first use.
+    ///
+    /// This is what `minecraft:end_outer_islands` evaluates: a simplex-noise height field over a fixed lattice
+    /// of island centres, drawn from the legacy generator rather than from the world's noise stream.
+    #[must_use]
+    pub fn end_island_value(&self, x: f64, z: f64) -> f32 {
+        let mut cache = self.end_islands.borrow_mut();
+        if cache.is_none() {
+            let Some(world) = self.world else {
+                return 0.0;
+            };
+            *cache = Some(ds_noise::end_islands::EndIslands::new(world.seed()));
+        }
+        match cache.as_ref() {
+            Some(islands) => islands.at(x, z),
             None => 0.0,
         }
     }

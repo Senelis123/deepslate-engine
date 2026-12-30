@@ -225,10 +225,14 @@ fn interval_select_takes_the_first_threshold_the_value_is_under() {
 }
 
 #[test]
-fn a_slice_is_zero_off_its_plane() {
-    let node = r#"{ "type": "minecraft:slice", "axis": "y", "coordinate": 0.0, "input": 5.0 }"#;
-    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(5.0));
-    assert_eq!(evaluate_str(node, 0.0, 1.0, 0.0), Ok(0.0));
+fn a_slice_projects_its_input_onto_its_plane() {
+    // A slice is not a mask: it evaluates its input with the axis pinned, at every point. The game's own
+    // `end/islands` is built on this, and reading it as a mask puts the End's central island nowhere.
+    let node = r#"{ "type": "minecraft:slice", "axis": "y", "coordinate": 0.0, "input": "y" }"#;
+    assert_eq!(evaluate_str(node, 0.0, 0.0, 0.0), Ok(0.0));
+    assert_eq!(evaluate_str(node, 0.0, 40.0, 0.0), Ok(0.0));
+    let node = r#"{ "type": "minecraft:slice", "axis": "y", "coordinate": 7.0, "input": "y" }"#;
+    assert_eq!(evaluate_str(node, 3.0, 40.0, 0.0), Ok(7.0));
 }
 
 #[test]
