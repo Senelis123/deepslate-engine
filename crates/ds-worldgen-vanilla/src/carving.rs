@@ -287,7 +287,9 @@ pub fn generate_carving_mask(
     for dx in -8..=8 {
         for dz in -8..=8 {
             let source = (chunk.0 + dx, chunk.1 + dz);
-            for (index, (probability, geometry)) in carvers_at(source.0, source.1).iter().enumerate() {
+            for (index, (probability, geometry)) in
+                carvers_at(source.0, source.1).iter().enumerate()
+            {
                 random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
                 if random.next_float() > *probability {
                     continue;
@@ -343,7 +345,10 @@ mod driver_tests {
             vec![(0.15, geometry())]
         });
         assert_eq!(one.0, two.0);
-        assert!(one.1.tunnels > 0, "a carver with probability 0.15 starts somewhere");
+        assert!(
+            one.1.tunnels > 0,
+            "a carver with probability 0.15 starts somewhere"
+        );
     }
 
     /// Everything the mask holds is inside the chunk and inside the span it was built with.
