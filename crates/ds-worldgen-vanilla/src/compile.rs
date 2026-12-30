@@ -363,7 +363,36 @@ fn compile_spline(
 
 /// Evaluate a compiled tree at a position.
 #[allow(clippy::too_many_lines)]
-pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
+/// Where the density tree's noise values come from.
+///
+/// A tree is walked once per block, but the game does not sample its noises per block: it samples each noise on a
+/// cell grid and interpolates between the corners. Keeping the lookup behind this trait is what lets the same tree
+/// be evaluated either way - directly against the noise set, or against a per-chunk cell cache - without a second
+/// copy of the tree walk that could drift from this one.
+pub trait NoiseLookup {
+    /// A noise field's value, by the index the tree was compiled with.
+    fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64;
+    /// The blended noise's value.
+    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64;
+    /// The End's outer island field.
+    fn end_islands(&self, x: f64, z: f64) -> f64;
+}
+
+impl NoiseLookup for NoiseSet {
+    fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64 {
+        self.field(index).map_or(0.0, |noise| f64::from(noise.at(x, y, z)))
+    }
+
+    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64 {
+        f64::from(self.blended_value(parameters, x, y, z))
+    }
+
+    fn end_islands(&self, x: f64, z: f64) -> f64 {
+        f64::from(self.end_island_value(x, z))
+    }
+}
+
+pub fn eval<L: NoiseLookup>(node: &Node, x: f64, y: f64, z: f64, noises: &L) -> f64 {
     match node {
         Node::Constant(value) => *value,
         Node::Coordinate(axis) => match axis {
@@ -516,8 +545,8 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             }
             total
         }
-        Node::BlendedNoise(parameters) => f64::from(noises.blended_value(*parameters, x, y, z)),
-        Node::EndOuterIslands => f64::from(noises.end_island_value(x, z)),
+        Node::BlendedNoise(parameters) => noises.blended(*parameters, x, y, z),
+        Node::EndOuterIslands => noises.end_islands(x, z),
         Node::DistanceToPoint { point, metric } => {
             let offset = [point[0] - x, point[1] - y, point[2] - z];
             match crate::density::distance(metric, offset) {
@@ -539,23 +568,15 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
         } => {
             let shift_x = eval(shift_x, x, y, z, noises);
             let shift_z = eval(shift_z, x, y, z, noises);
-            match noises.field(*field) {
-                Some(noise) => {
-                    f64::from(noise.at(x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z))
-                }
-                None => 0.0,
+            noises.noise_value(*field, x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+        }
+        Node::Shift { field, swap } => {
+            if *swap {
+                noises.noise_value(*field, z * 0.25, x * 0.25, 0.0) * 4.0
+            } else {
+                noises.noise_value(*field, x * 0.25, 0.0, z * 0.25) * 4.0
             }
         }
-        Node::Shift { field, swap } => match noises.field(*field) {
-            Some(noise) => {
-                if *swap {
-                    f64::from(noise.at(z * 0.25, x * 0.25, 0.0)) * 4.0
-                } else {
-                    f64::from(noise.at(x * 0.25, 0.0, z * 0.25)) * 4.0
-                }
-            }
-            None => 0.0,
-        },
         Node::Spline { coordinate, points } => {
             let value = eval(coordinate, x, y, z, noises);
             if points.is_empty() {
