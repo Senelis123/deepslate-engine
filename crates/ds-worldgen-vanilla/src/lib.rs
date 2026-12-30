@@ -12,6 +12,7 @@
 
 pub mod aquifer;
 pub mod carver;
+pub mod carving;
 pub mod cave;
 pub mod climate;
 pub mod compile;
