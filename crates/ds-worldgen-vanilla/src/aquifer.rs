@@ -187,6 +187,74 @@ pub fn fluid_type(level: i32, lava_noise: f64) -> Fluid {
     }
 }
 
+/// How alike two cells are, from the squared distances to them.
+///
+/// One means the block is the same distance from both, which is the case where a cave's fluid is decided by a
+/// coin flip of geometry; anything below the flowing-update threshold means the nearer cell wins outright.
+#[must_use]
+pub fn similarity(first: i32, second: i32) -> f64 {
+    1.0 - f64::from(second - first) / 25.0
+}
+
+/// The pressure a pair of cells puts on a block, which decides whether the block is solid after all.
+///
+/// The two cells' fluid levels average to a midpoint, and the further the block is from that midpoint the
+/// weaker the pressure. Two cells of different fluids push the block solid outright, and the barrier noise is
+/// what keeps a cave's water from meeting its air in a straight line.
+#[must_use]
+pub fn pressure(
+    y: i32,
+    first: FluidStatus,
+    second: FluidStatus,
+    barrier: impl FnOnce() -> f64,
+) -> f64 {
+    if first.at(y) != second.at(y) && first.at(y).is_some() && second.at(y).is_some() {
+        return 2.0;
+    }
+    let difference = (first.level - second.level).abs();
+    if difference == 0 {
+        return 0.0;
+    }
+    let midpoint = 0.5 * f64::from(first.level + second.level);
+    let distance = (f64::from(y) + 0.5) - midpoint;
+    let half = f64::from(difference) / 2.0;
+    let falloff = half - distance.abs();
+    let value = if distance > 0.0 {
+        if falloff > 0.0 {
+            falloff / 1.5
+        } else {
+            falloff / 2.5
+        }
+    } else if 3.0 + falloff > 0.0 {
+        (3.0 + falloff) / 3.0
+    } else {
+        (3.0 + falloff) / 10.0
+    };
+    if !(-2.0..=2.0).contains(&value) {
+        return 2.0 * value;
+    }
+    2.0 * (barrier() + value)
+}
+
+/// Where a cell's centre sits, from the three draws its random source makes.
+///
+/// The horizontal draws are in `0..10` and the vertical in `0..9`, which keeps the centre inside its cell.
+#[must_use]
+pub fn cell_centre(
+    cell_x: i32,
+    cell_y: i32,
+    cell_z: i32,
+    draw_x: i32,
+    draw_y: i32,
+    draw_z: i32,
+) -> (i32, i32, i32) {
+    (
+        grid::block_x(cell_x) + draw_x,
+        grid::block_y(cell_y) + draw_y,
+        grid::block_z(cell_z) + draw_z,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -263,5 +331,53 @@ mod tests {
         assert_eq!(fluid_type(-20, 0.1), Fluid::Water);
         assert_eq!(fluid_type(-5, 0.5), Fluid::Water);
         assert_eq!(fluid_type(NO_FLUID, 0.5), Fluid::Water);
+    }
+
+    #[test]
+    fn two_cells_the_same_distance_away_are_alike() {
+        assert!((similarity(16, 16) - 1.0).abs() < 1e-12);
+        assert!((similarity(0, 25)).abs() < 1e-12);
+        assert!(
+            similarity(0, 30) < 0.0,
+            "a cell much further away is past the flowing threshold"
+        );
+    }
+
+    #[test]
+    fn pressure_pushes_towards_solid_and_two_fluids_push_hardest() {
+        let first = FluidStatus {
+            level: 40,
+            fluid: Fluid::Water,
+        };
+        let second = FluidStatus {
+            level: 60,
+            fluid: Fluid::Water,
+        };
+        // Two cells at the same level are in equilibrium: no pressure at all.
+        assert!(pressure(50, first, first, || 0.0).abs() < 1e-12);
+        // Two cells of different fluids push the block solid whatever the height.
+        let lava = FluidStatus {
+            level: 20,
+            fluid: Fluid::Lava,
+        };
+        // At a height where both cells actually hold a fluid, and they differ, the block is solid outright.
+        assert!((pressure(10, first, lava, || 0.0) - 2.0).abs() < 1e-12);
+        // Between two water cells the pressure is positive, which is what holds a cave's walls, and the
+        // barrier noise adds to it rather than replacing it.
+        // Just outside the pair's band the pressure is small enough that the barrier noise counts, and it
+        // adds to it. Inside the band the pressure is past the clamp and the barrier is not consulted at all.
+        let with_barrier = pressure(60, first, second, || 1.0);
+        let without = pressure(60, first, second, || 0.0);
+        assert!(with_barrier > without, "{with_barrier} against {without}");
+        assert!((with_barrier - 2.0 * (1.0 + without / 2.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_cell_centre_stays_inside_its_cell() {
+        let (x, y, z) = cell_centre(2, -3, -1, 9, 8, 9);
+        assert_eq!((x, y, z), (32 + 9, -36 + 8, -16 + 9));
+        assert_eq!(grid::of_x(x), 2);
+        assert_eq!(grid::of_y(y), -3);
+        assert_eq!(grid::of_z(z), -1);
     }
 }
