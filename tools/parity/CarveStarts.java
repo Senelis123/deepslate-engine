@@ -1,0 +1,194 @@
+// The game's own carve for one chunk, driven the way the generator drives it.
+//
+// This file is ours: it calls the game's classes, it does not contain any of the game's code. It is compiled
+// against the server jar the person running it supplied.
+//
+// Usage: java -cp "<libraries>:<server jar>:<classes>" CarveStarts <seed> <targetX> <targetZ> <packDir>
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.serialization.JsonOps;
+
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.CarverOutput;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.VerticalAnchor;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.carver.CaveWorldCarver;
+
+public final class CarveStarts {
+    private static void single(String[] args) throws Exception {
+        long seed = Long.parseLong(args[1]);
+        int index = Integer.parseInt(args[2]);
+        int sourceX = Integer.parseInt(args[3]);
+        int sourceZ = Integer.parseInt(args[4]);
+        Path out = Path.of(args[5]);
+        Path pack = Path.of(args[6]);
+        int targetX = Integer.parseInt(args[7]);
+        int targetZ = Integer.parseInt(args[8]);
+        CaveWorldCarver cave = load(pack.resolve("carver/cave.json"));
+        CaveWorldCarver extra = load(pack.resolve("carver/cave_extra_underground.json"));
+        CaveWorldCarver carver = index == 0 ? cave : extra;
+        Set<String> blocks = new LinkedHashSet<>();
+        CarverOutput sink = new CarverOutput() {
+            public void carve(int x, int y, int z) {
+                blocks.add(x + " " + y + " " + z);
+            }
+
+            public int minY() {
+                return -64;
+            }
+
+            public int maxY() {
+                return 319;
+            }
+        };
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+        random.setLargeFeatureSeed(seed + index, sourceX, sourceZ);
+        boolean starts = carver.isStartChunk(random);
+        System.out.println("starts " + starts);
+        if (starts) {
+            carver.carve(new VerticalAnchor.Context(-64, 384, 63), random,
+                new ChunkPos(sourceX, sourceZ), new ChunkPos(targetX, targetZ), sink);
+        }
+        List<String> sorted = new ArrayList<>(blocks);
+        sorted.sort(null);
+        Files.write(out, sorted);
+        System.out.println("blocks " + blocks.size());
+        for (String line : sorted.subList(0, Math.min(5, sorted.size()))) {
+            System.out.println("first " + line);
+        }
+    }
+
+    private static CaveWorldCarver load(Path file) throws Exception {
+        JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        json.remove("type");
+        return CaveWorldCarver.MAP_CODEC
+            .codec()
+            .parse(JsonOps.INSTANCE, json)
+            .getOrThrow(error -> new IllegalStateException(error));
+    }
+
+    public static void main(String[] args) throws Exception {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        if (args[0].equals("draws")) {
+            long seed = Long.parseLong(args[1]);
+            int index = Integer.parseInt(args[2]);
+            int sourceX = Integer.parseInt(args[3]);
+            int sourceZ = Integer.parseInt(args[4]);
+            Path pack = Path.of(args[5]);
+            CaveWorldCarver carver = index == 0
+                ? load(pack.resolve("carver/cave.json"))
+                : load(pack.resolve("carver/cave_extra_underground.json"));
+            WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+            random.setLargeFeatureSeed(seed + index, sourceX, sourceZ);
+            System.out.println("startFloat " + random.nextFloat() + " probability " + carver.probability());
+            int count = carver.count().sample(random);
+            System.out.println("count " + count);
+            for (int i = 0; i < count; i++) {
+                int x = sourceX * 16 + random.nextInt(16);
+                int y = carver.y().sample(random, new VerticalAnchor.Context(-64, 384, 63));
+                int z = sourceZ * 16 + random.nextInt(16);
+                float h = carver.horizontalRadiusMultiplier().sample(random);
+                float v = carver.verticalRadiusMultiplier().sample(random);
+                float sv = carver.startVerticalRadiusMultiplier().sample(random);
+                float floor = carver.floorLevel().sample(random);
+                int room = random.nextInt(4);
+                System.out.println("start " + i + " " + x + " " + y + " " + z + " " + h + " " + v + " " + sv
+                    + " " + floor + " room " + room);
+                if (room == 0) {
+                    float rv = carver.roomVerticalRadiusMultiplier().sample(random);
+                    float rt = 1.0f + random.nextFloat() * 6.0f;
+                    System.out.println("room numbers " + rv + " " + rt);
+                }
+                int tunnels = room == 0 ? 1 + random.nextInt(4) : 1;
+                for (int t = 0; t < tunnels; t++) {
+                    float yaw = random.nextFloat() * 6.2831855f;
+                    float pitch = (random.nextFloat() - 0.5f) / 4.0f;
+                    float thickness = carver.thickness().sample(random);
+                    int limit = 64;
+                    int steps = limit - random.nextInt(limit / 4);
+                    long walkSeed = random.nextLong();
+                    System.out.println("tunnel yaw " + yaw + " pitch " + pitch + " thickness " + thickness
+                        + " steps " + steps + " seed " + walkSeed);
+                }
+            }
+            return;
+        }
+        if (args[0].equals("single")) {
+            single(args);
+            return;
+        }
+        long seed = Long.parseLong(args[0]);
+        int targetX = Integer.parseInt(args[1]);
+        int targetZ = Integer.parseInt(args[2]);
+        Path pack = Path.of(args[3]);
+        CaveWorldCarver cave = load(pack.resolve("carver/cave.json"));
+        CaveWorldCarver extra = load(pack.resolve("carver/cave_extra_underground.json"));
+        System.out.println("range " + cave.getRange());
+
+        Set<String> blocks = new LinkedHashSet<>();
+        List<String> starts = new ArrayList<>();
+        CarverOutput out = new CarverOutput() {
+            public void carve(int x, int y, int z) {
+                blocks.add(x + " " + y + " " + z);
+            }
+
+            public int minY() {
+                return -64;
+            }
+
+            public int maxY() {
+                return 319;
+            }
+        };
+        VerticalAnchor.Context context = new VerticalAnchor.Context(-64, 384, 63);
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+        CaveWorldCarver[] carvers = { cave, extra };
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
+                ChunkPos source = new ChunkPos(targetX + dx, targetZ + dz);
+                for (int index = 0; index < carvers.length; index++) {
+                    random.setLargeFeatureSeed(seed + index, source.x(), source.z());
+                    if (!carvers[index].isStartChunk(random)) {
+                        continue;
+                    }
+                    int before = blocks.size();
+                    carvers[index].carve(context, random, source, new ChunkPos(targetX, targetZ), out);
+                    if (starts.size() < 12 && blocks.size() > before) {
+                        starts.add(index + " " + source.x() + " " + source.z());
+                    }
+                }
+            }
+        }
+        System.out.println("blocks " + blocks.size());
+        if (args.length > 4) {
+            List<String> sorted = new ArrayList<>(blocks);
+            sorted.sort(null);
+            Files.write(Path.of(args[4]), sorted);
+        }
+        System.out.println("carves that reached the chunk " + starts.size());
+        for (String line : starts) {
+            System.out.println("carve " + line);
+        }
+        int[] slabs = new int[25];
+        for (String block : blocks) {
+            int y = Integer.parseInt(block.split(" ")[1]);
+            int slab = Math.max(0, Math.min(24, (y + 64) / 16));
+            slabs[slab]++;
+        }
+        for (int slab = 0; slab < 25; slab++) {
+            if (slabs[slab] > 0) {
+                System.out.println("slab y " + (slab * 16 - 64) + ": " + slabs[slab]);
+            }
+        }
+    }
+}
