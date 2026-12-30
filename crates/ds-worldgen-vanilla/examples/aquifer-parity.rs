@@ -408,7 +408,11 @@ fn main() {
                         matrix[index(expected)][index(ours)] += 1;
                         if ours == expected {
                             agreeing[index(expected)] += 1;
-                        } else if printed < 8 {
+                        } else if printed < 8
+                            || (expected == Kind::Air
+                                && ours == Kind::Solid
+                                && std::env::var("DS_MISSED").is_ok())
+                        {
                             printed += 1;
                             println!(
                                 "difference {block_x} {y} {block_z} game {name} ours {substance:?}"
