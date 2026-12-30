@@ -164,6 +164,8 @@ pub struct CarverGeometry {
     pub start_vertical: FloatProvider,
     /// How far above the floor a tunnel stops.
     pub floor: FloatProvider,
+    /// The room vertical radius multiplier, drawn only when a start turns out to be a room.
+    pub room_vertical: FloatProvider,
 }
 
 /// How far a carver reaches, in chunks. The game's own default, which the cave carver does not override.
@@ -174,8 +176,8 @@ pub const RANGE: i32 = 4;
 pub struct CarveStats {
     /// How many tunnels walked.
     pub tunnels: u32,
-    /// How many starts were rooms, which are not implemented yet and are skipped.
-    pub rooms_skipped: u32,
+    /// How many rooms were carved.
+    pub rooms: u32,
 }
 
 /// One carver's carve in one chunk: every tunnel it starts, walked into `mask`.
@@ -204,40 +206,58 @@ pub fn carve(
         let vertical = geometry.vertical.sample(random);
         let start_vertical = geometry.start_vertical.sample(random);
         let _floor = geometry.floor.sample(random);
+        // One start in four opens with a room, and a room makes the carve branch into one to four tunnels.
+        let mut tunnels = 1;
         if random.next_int_bounded(4) == 0 {
-            stats.rooms_skipped += 1;
-            continue;
-        }
-        let start = carve_start(random, steps_limit, |r| {
-            let thickness = geometry.thickness.sample(r);
-            if geometry.weird_thickness_bias && r.next_int_bounded(10) == 0 {
-                thickness * (1.0 + r.next_float() * r.next_float() * 3.0)
-            } else {
-                thickness
-            }
-        });
-        let mut sink = MaskSink {
-            chunk: this_chunk,
-            mask,
-        };
-        create_tunnel(
-            &TunnelStart {
-                seed: start.seed,
-                x,
+            let room_thickness = 1.0 + random.next_float() * 6.0;
+            let room_vertical = geometry.room_vertical.sample(random);
+            let size = 1.5 + f64::from(room_thickness);
+            carve_ellipsoid(
+                this_chunk.0,
+                this_chunk.1,
+                x + 1.0,
                 y,
                 z,
-                horizontal,
-                vertical,
-                start_vertical,
-                thickness: start.thickness,
-                yaw: start.yaw,
-                pitch: start.pitch,
-                from_step: 0,
-                max_steps: start.steps,
-            },
-            &mut sink,
-        );
-        stats.tunnels += 1;
+                size,
+                size * f64::from(room_vertical),
+                mask,
+                |_, _, _, _| false,
+            );
+            stats.rooms += 1;
+            tunnels = 1 + random.next_int_bounded(4);
+        }
+        for _ in 0..tunnels {
+            let start = carve_start(random, steps_limit, |r| {
+                let thickness = geometry.thickness.sample(r);
+                if geometry.weird_thickness_bias && r.next_int_bounded(10) == 0 {
+                    thickness * (1.0 + r.next_float() * r.next_float() * 3.0)
+                } else {
+                    thickness
+                }
+            });
+            let mut sink = MaskSink {
+                chunk: this_chunk,
+                mask,
+            };
+            create_tunnel(
+                &TunnelStart {
+                    seed: start.seed,
+                    x,
+                    y,
+                    z,
+                    horizontal,
+                    vertical,
+                    start_vertical,
+                    thickness: start.thickness,
+                    yaw: start.yaw,
+                    pitch: start.pitch,
+                    from_step: 0,
+                    max_steps: start.steps,
+                },
+                &mut sink,
+            );
+            stats.tunnels += 1;
+        }
     }
 }
 
@@ -325,6 +345,7 @@ mod driver_tests {
             vertical: FloatProvider::Uniform { min: 1.0, max: 1.0 },
             start_vertical: FloatProvider::Uniform { min: 1.0, max: 1.0 },
             floor: FloatProvider::Uniform { min: 0.0, max: 0.0 },
+            room_vertical: FloatProvider::Uniform { min: 1.0, max: 1.0 },
         }
     }
 

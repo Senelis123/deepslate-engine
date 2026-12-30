@@ -107,13 +107,15 @@ difference is in which tunnels the walk produces - one tunnel too many, somewher
 the rule that a shape reaching outside the chunk or the span is dropped rather than clamped, `carve` with the
 per-carve draws in the game's order, and `generate_carving_mask` with the neighbourhood loop.
 
-Two things it does not do yet, both written here rather than left to be discovered:
+The one thing about `carve` that reads wrong at first: a room is not an alternative to a tunnel. One start in
+four opens with a room - an ellipsoid of `1.5 + thickness` centred one block along `x`, with a thickness drawn as
+`1 + nextFloat * 6` and its own vertical multiplier - and then that carve branches into one to four tunnels
+instead of the single tunnel a start without a room makes. A port that treats the room draw as "skip this one"
+loses both the room and the tunnels that follow it, which is a quarter of every carver's starts.
 
-- **rooms are not implemented.** One start in four is a room rather than a tunnel, and the room draws its own
-  thickness and its own vertical radius. Those starts are counted (`CarveStats::rooms_skipped`) and skipped, so a
-  mask from this code is missing roughly a quarter of the cave starts rather than being quietly wrong.
-- the driver is not yet compared against the game's own carving mask, because that needs a generator to ask. Its
-  parts are compared (the start draw, the walk, the ellipsoid, the mask layout); the loop around them is not.
+What is not yet done: the driver is not compared against the game's own carving mask, because that needs a
+generator to ask. Its parts are compared (the start draw, the walk, the ellipsoid, the room's ellipsoid, the mask
+layout); the loop around them is not.
 
 ## How it will be checked
 
