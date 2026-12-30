@@ -630,11 +630,16 @@ The status of the parity line is therefore no longer "the seeds are ours". It is
 
 - **matched, measured**: the overworld's climate and ridge fields, its depth, its surface level over a whole
   region column for column, its base terrain, its sloped cheese and its final density. Of the 55 named density
-  functions the pack defines, 52 agree with the game exactly at every test point; the three that do not are the
-  End's, which need `minecraft:end_outer_islands`.
-- **not implemented**: carvers, the surface rule, the aquifer and structure placement. Walking `final_density`
-  down each column and comparing the top solid block with a generated chunk leaves 0.58 blocks of mean
-  difference, and where the two disagree the blocks between are water: the game carved a cave through the sea
-  floor and the aquifer filled it. That residual is those stages, not the density.
+  functions the pack defines, all 55 agree with the game exactly at every test point, the End's included.
+- **implemented and measured**: the aquifer (every one of the 832,648 non-rock blocks on twelve chunks over
+  three regions takes the game's own fluid-or-air decision) and the carver's parts - the start draw, the whole
+  configuration vocabulary, the ellipsoid, thickness with its bias, the floor rule and Mth's sine table. The
+  cave walk itself does not match yet: two of three steps carve the game's blocks, the third does not, and the
+  game's own draw stream shows the difference is in the ellipsoid's thickness rather than in the walk. The port
+  is not in the tree while that is open.
+- **not implemented**: the surface rule, structure placement, and the assembly that turns the pieces above into
+  a chunk. Walking `final_density` down each column and comparing the top solid block with a generated chunk
+  leaves 0.58 blocks of mean difference, and where the two disagree the blocks between are water: the game
+  carved a cave through the sea floor and the aquifer filled it. That residual is those stages, not the density.
 - **not claimed**: a generated chunk that matches the game block for block. That needs the three stages above,
   and it is the next piece of work rather than something the density result stands in for.
