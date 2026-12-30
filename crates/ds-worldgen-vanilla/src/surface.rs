@@ -741,13 +741,12 @@ mod tests {
         let mut column = FakeColumn::new(70);
         column.fake.min_surface_level = 70;
         build_column(&mut column, &rule, &rules, &conditions, 70, 64);
-        assert_eq!(column.placed.first(), Some(&(70, "minecraft:grass_block".to_owned())));
+        assert_eq!(
+            column.placed.first(),
+            Some(&(70, "minecraft:grass_block".to_owned()))
+        );
         assert_eq!(column.placed.len(), 7, "70 down to 64 inclusive");
-        assert!(column
-            .placed
-            .iter()
-            .skip(1)
-            .all(|(_, state)| state == "minecraft:dirt"));
+        assert!(column.placed.iter().skip(1).all(|(_, s)| s == "minecraft:dirt"));
     }
 
     #[test]
