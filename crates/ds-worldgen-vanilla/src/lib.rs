@@ -10,6 +10,7 @@
 //! chain is a known length, and the noise definitions the graph refers to are a known list. A generator
 //! that gets those wrong is wrong before it evaluates a single block.
 
+pub mod aquifer;
 pub mod compile;
 pub mod density;
 
