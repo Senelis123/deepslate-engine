@@ -246,7 +246,7 @@ fn main() {
         mask_total += mask.count();
         if !carvers.is_empty() {
             println!(
-                "chunk {chunk_x} {chunk_z} mask blocks {}",
+                "chunk {chunk_x} {chunk_z_for_mask} mask blocks {}",
                 mask.count()
             );
         }
