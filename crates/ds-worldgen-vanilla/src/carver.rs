@@ -71,6 +71,70 @@ pub fn starts_around(
     started
 }
 
+/// Where a carving writes its blocks: a chunk, in the game, and a list of positions in a comparison.
+pub trait CarveOutput {
+    /// Remove the block at a local chunk position and an absolute height.
+    fn carve(&mut self, x: i32, y: i32, z: i32);
+    /// The lowest height this output will take.
+    fn min_y(&self) -> i32;
+    /// The highest height this output will take.
+    fn max_y(&self) -> i32;
+}
+
+/// The blocks one ellipsoid covers, which is what every carver carves with.
+///
+/// The ellipsoid is centred at a block coordinate, scaled to a radius on each axis, and clipped to one chunk. The
+/// vertical loop runs downwards and stops one above the ellipsoid's bottom, which is not symmetric with the top
+/// and is exactly what the game does.
+#[allow(clippy::too_many_arguments)]
+pub fn carve_ellipsoid(
+    chunk_x: i32,
+    chunk_z: i32,
+    x: f64,
+    y: f64,
+    z: f64,
+    radius_xz: f64,
+    radius_y: f64,
+    out: &mut impl CarveOutput,
+    skip: impl Fn(f64, f64, f64, i32) -> bool,
+) {
+    let middle_x = chunk_x * 16 + 8;
+    let middle_z = chunk_z * 16 + 8;
+    let reach = 16.0 + radius_xz * 2.0;
+    if (x - f64::from(middle_x)).abs() > reach || (z - f64::from(middle_z)).abs() > reach {
+        return;
+    }
+    let min_x = chunk_x * 16;
+    let min_z = chunk_z * 16;
+    let from_x = ((x - radius_xz).floor() as i32 - min_x - 1).max(0);
+    let to_x = ((x + radius_xz).floor() as i32 - min_x).min(15);
+    let from_y = ((y - radius_y).floor() as i32 - 1).max(out.min_y());
+    let to_y = ((y + radius_y).floor() as i32 + 1).min(out.max_y());
+    let from_z = ((z - radius_xz).floor() as i32 - min_z - 1).max(0);
+    let to_z = ((z + radius_xz).floor() as i32 - min_z).min(15);
+    for local_x in from_x..=to_x {
+        let block_x = f64::from(min_x + local_x) + 0.5;
+        let offset_x = (block_x - x) / radius_xz;
+        for local_z in from_z..=to_z {
+            let block_z = f64::from(min_z + local_z) + 0.5;
+            let offset_z = (block_z - z) / radius_xz;
+            if offset_x * offset_x + offset_z * offset_z >= 1.0 {
+                continue;
+            }
+            let mut height = to_y;
+            while height > from_y {
+                // The vertical centre sits half a block below the height, not above it: horizontal offsets
+                // add half a block and vertical ones subtract it.
+                let offset_y = (f64::from(height) - 0.5 - y) / radius_y;
+                if !skip(offset_x, offset_y, offset_z, height) {
+                    out.carve(local_x, height, local_z);
+                }
+                height -= 1;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,69 +217,5 @@ mod tests {
             probability: 0.0,
         }];
         assert_eq!(starts_around(430_752_881, 3, 4, &carvers).len(), 0);
-    }
-}
-
-/// Where a carving writes its blocks: a chunk, in the game, and a list of positions in a comparison.
-pub trait CarveOutput {
-    /// Remove the block at a local chunk position and an absolute height.
-    fn carve(&mut self, x: i32, y: i32, z: i32);
-    /// The lowest height this output will take.
-    fn min_y(&self) -> i32;
-    /// The highest height this output will take.
-    fn max_y(&self) -> i32;
-}
-
-/// The blocks one ellipsoid covers, which is what every carver carves with.
-///
-/// The ellipsoid is centred at a block coordinate, scaled to a radius on each axis, and clipped to one chunk. The
-/// vertical loop runs downwards and stops one above the ellipsoid's bottom, which is not symmetric with the top
-/// and is exactly what the game does.
-#[allow(clippy::too_many_arguments)]
-pub fn carve_ellipsoid(
-    chunk_x: i32,
-    chunk_z: i32,
-    x: f64,
-    y: f64,
-    z: f64,
-    radius_xz: f64,
-    radius_y: f64,
-    out: &mut impl CarveOutput,
-    skip: impl Fn(f64, f64, f64, i32) -> bool,
-) {
-    let middle_x = chunk_x * 16 + 8;
-    let middle_z = chunk_z * 16 + 8;
-    let reach = 16.0 + radius_xz * 2.0;
-    if (x - f64::from(middle_x)).abs() > reach || (z - f64::from(middle_z)).abs() > reach {
-        return;
-    }
-    let min_x = chunk_x * 16;
-    let min_z = chunk_z * 16;
-    let from_x = ((x - radius_xz).floor() as i32 - min_x - 1).max(0);
-    let to_x = ((x + radius_xz).floor() as i32 - min_x).min(15);
-    let from_y = ((y - radius_y).floor() as i32 - 1).max(out.min_y());
-    let to_y = ((y + radius_y).floor() as i32 + 1).min(out.max_y());
-    let from_z = ((z - radius_xz).floor() as i32 - min_z - 1).max(0);
-    let to_z = ((z + radius_xz).floor() as i32 - min_z).min(15);
-    for local_x in from_x..=to_x {
-        let block_x = f64::from(min_x + local_x) + 0.5;
-        let offset_x = (block_x - x) / radius_xz;
-        for local_z in from_z..=to_z {
-            let block_z = f64::from(min_z + local_z) + 0.5;
-            let offset_z = (block_z - z) / radius_xz;
-            if offset_x * offset_x + offset_z * offset_z >= 1.0 {
-                continue;
-            }
-            let mut height = to_y;
-            while height > from_y {
-                // The vertical centre sits half a block below the height, not above it: horizontal offsets
-                // add half a block and vertical ones subtract it.
-                let offset_y = (f64::from(height) - 0.5 - y) / radius_y;
-                if !skip(offset_x, offset_y, offset_z, height) {
-                    out.carve(local_x, height, local_z);
-                }
-                height -= 1;
-            }
-        }
     }
 }
