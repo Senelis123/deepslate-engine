@@ -231,7 +231,7 @@ fn main() {
         }
         let chunk_x = coordinate(&root, "xPos");
         let chunk_z_for_mask = coordinate(&root, "zPos");
-        let (mask, _stats): (CarvingMask, CarveStats) = if carvers.is_empty() {
+        let (mask, stats): (CarvingMask, CarveStats) = if carvers.is_empty() {
             (CarvingMask::new(0, 0), CarveStats::default())
         } else {
             generate_carving_mask(
@@ -246,8 +246,10 @@ fn main() {
         mask_total += mask.count();
         if !carvers.is_empty() {
             println!(
-                "chunk {chunk_x} {chunk_z_for_mask} mask blocks {}",
-                mask.count()
+                "chunk {chunk_x} {chunk_z_for_mask} mask blocks {} from {} tunnels and {} rooms",
+                mask.count(),
+                stats.tunnels,
+                stats.rooms
             );
         }
         let chunk_z = coordinate(&root, "zPos");
