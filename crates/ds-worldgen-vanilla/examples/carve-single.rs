@@ -49,6 +49,46 @@ impl WalkSink for RecordingSink<'_> {
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if std::env::var("DS_ROOM_ONLY").is_ok() {
+        // One room, exactly as the carve makes it, so the room can be diffed against the game's own createRoom.
+        let x: f64 = arguments[1].parse().expect("x");
+        let y: f64 = arguments[2].parse().expect("y");
+        let z: f64 = arguments[3].parse().expect("z");
+        let thickness: f32 = arguments[4].parse().expect("thickness");
+        let vertical: f64 = arguments[5].parse().expect("vertical");
+        let floor: f64 = arguments[6].parse().expect("floor");
+        let clip_x: i32 = arguments[7].parse().expect("clip x");
+        let clip_z: i32 = arguments[8].parse().expect("clip z");
+        let size = 1.5 + f64::from(thickness);
+        let mut mask = CarvingMask::new(-64, 320);
+        ds_worldgen_vanilla::carver::carve_ellipsoid(
+            clip_x,
+            clip_z,
+            x + 1.0,
+            y,
+            z,
+            size,
+            size * vertical,
+            &mut mask,
+            |_, offset_y, _, _| offset_y < floor,
+        );
+        let mut blocks: Vec<String> = Vec::new();
+        for bx in 0..16 {
+            for bz in 0..16 {
+                for by in -64..320 {
+                    if mask.contains(bx, by, bz) {
+                        blocks.push(format!("{bx} {by} {bz}"));
+                    }
+                }
+            }
+        }
+        blocks.sort();
+        println!("blocks {}", blocks.len());
+        for block in &blocks {
+            println!("block {block}");
+        }
+        return;
+    }
     if std::env::var("DS_WALK").is_ok() {
         // The walk on its own, with the arguments CarverBlocks.java takes, so the two can be diffed directly.
         let seed: i64 = arguments[1].parse().expect("a walk seed");
