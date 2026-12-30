@@ -171,7 +171,12 @@ public final class CarveStarts {
                 for (int t = 0; t < tunnels; t++) {
                     float yaw = random.nextFloat() * 6.2831855f;
                     float pitch = (random.nextFloat() - 0.5f) / 4.0f;
+                    // The game's getThickness always asks nextInt(10) when the weird bias is on, before it
+                    // maybe draws two more floats. Leaving that draw out shifts every value after it.
                     float thickness = carver.thickness().sample(random);
+                    if (carver.weirdThicknessBias() && random.nextInt(10) == 0) {
+                        thickness = thickness * (random.nextFloat() * random.nextFloat() * 3.0f + 1.0f);
+                    }
                     int limit = 64;
                     int steps = limit - random.nextInt(limit / 4);
                     long walkSeed = random.nextLong();
