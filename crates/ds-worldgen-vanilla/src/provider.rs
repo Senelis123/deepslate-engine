@@ -53,6 +53,13 @@ pub enum IntProvider {
         /// The highest value.
         max: i32,
     },
+    /// A value in the range, likelier towards the bottom again: a draw of a draw of a draw.
+    VeryBiasedToBottom {
+        /// The lowest value.
+        min: i32,
+        /// The highest value.
+        max: i32,
+    },
     /// A value in the range, likelier towards the bottom: two draws, the lower of the two.
     BiasedToBottom {
         /// The lowest value.
@@ -67,6 +74,12 @@ impl IntProvider {
     pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
         match *self {
             IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
+            IntProvider::VeryBiasedToBottom { min, max } => {
+                let width = max - min + 1;
+                let inner = random.next_int_bounded(width);
+                let middle = random.next_int_bounded(inner + 1);
+                min + random.next_int_bounded(middle + 1)
+            }
             IntProvider::BiasedToBottom { min, max } => {
                 let width = max - min + 1;
                 let inner = random.next_int_bounded(width);
@@ -161,6 +174,19 @@ mod tests {
             assert_eq!(canyon.sample(&mut random), c, "canyon {seed}");
             assert_eq!(count.sample(&mut random), d, "count {seed}");
         }
+    }
+
+    /// The cave carver's count in 26.4.1 is `very_biased_to_bottom` 0..14, which is a draw of a draw of a draw.
+    /// These are the game's own values for seed 42.
+    #[test]
+    fn the_very_biased_count_draws_the_games_values() {
+        let count = IntProvider::VeryBiasedToBottom { min: 0, max: 14 };
+        let mut random = LegacyRandom::new(42);
+        let mut drawn = Vec::new();
+        for _ in 0..8 {
+            drawn.push(count.sample(&mut random));
+        }
+        assert_eq!(drawn, vec![2, 0, 1, 2, 0, 0, 0, 6]);
     }
 
     #[test]

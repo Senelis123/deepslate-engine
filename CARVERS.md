@@ -85,6 +85,9 @@ before setting it again. The floats this produces are compared against the game'
 a hundred-step walk and moves the last ellipsoid by a block. `ds_worldgen_vanilla::trig` is that table, and it
 returns the game's own values.
 
+`ds_worldgen_vanilla::carver::parse_config` reads a carver's configuration file, including the distribution
+types above and the start vertical multiplier the pack leaves out.
+
 `ds_worldgen_vanilla::cave` is that description in code: the walk, the fork, the reach test and the four draws
 a carve makes before its walk starts. It is checked against the game rather than argued, and the check is
 `tools/parity/CarverBlocks.java`: the walk does not touch the carver instance except to recurse, so a recording
@@ -137,9 +140,10 @@ Two things follow from reading it rather than assuming it:
 
 - **there is no `start_vertical_radius_multiplier`**, so it takes the default of 1 and the three-block fork
   difference written down above cannot happen on real data. It is still worth fixing, because a pack may set it.
-- `count` uses `very_biased_to_bottom`, which this code does not read yet: the jar has one `BiasedToBottomInt`
-  class and the data names two distributions, so which of them `very_biased_to_bottom` maps to is a question to
-  answer from the codec rather than from the name.
+- `count` uses `very_biased_to_bottom`, which is a different distribution from `biased_to_bottom`: the codec
+  registers `VeryBiasedToBottomInt` separately, and it draws a draw of a draw of a draw
+  (`min + nextInt(nextInt(nextInt(width) + 1) + 1)`), which is why a cave starts one or two carves far more often
+  than the plain biased draw would. The game's own values for seed 42 are in `provider`'s tests.
 
 ## How it will be checked
 

@@ -11,7 +11,7 @@
 
 use ds_noise::legacy::LegacyRandom;
 
-use crate::provider::FloatProvider;
+use crate::provider::{FloatProvider, HeightProvider, IntProvider, VerticalAnchor};
 
 /// How far a chunk's carvers reach: a carving started up to eight chunks away can reach this one.
 pub const CARVER_REACH: i32 = 8;
@@ -165,6 +165,153 @@ pub fn carve_ellipsoid(
     }
 }
 
+/// One carver's configuration, as the pack writes it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarverConfig {
+    /// How often this carver starts in a chunk.
+    pub probability: f32,
+    /// How many carves it makes when it starts.
+    pub count: IntProvider,
+    /// Where a carve may start vertically.
+    pub y: HeightProvider,
+    /// The tunnel's thickness.
+    pub thickness: FloatProvider,
+    /// Whether the weird thickness rule applies.
+    pub weird_thickness_bias: bool,
+    /// The horizontal radius multiplier.
+    pub horizontal: FloatProvider,
+    /// The vertical radius multiplier.
+    pub vertical: FloatProvider,
+    /// The start vertical radius multiplier, which the pack may leave out, in which case it is one.
+    pub start_vertical: FloatProvider,
+    /// How far above the floor a tunnel stops.
+    pub floor: FloatProvider,
+    /// The room vertical radius multiplier.
+    pub room_vertical: FloatProvider,
+}
+
+fn number(value: &ds_json::Value, name: &str) -> Result<f64, String> {
+    value
+        .get(name)
+        .and_then(ds_json::Value::as_f64)
+        .ok_or_else(|| format!("{name} is not a number"))
+}
+
+fn integer(value: &ds_json::Value, name: &str) -> Result<i32, String> {
+    value
+        .get(name)
+        .and_then(ds_json::Value::as_i64)
+        .map(|n| n as i32)
+        .ok_or_else(|| format!("{name} is not a number"))
+}
+
+/// Read a float provider.
+pub fn parse_float_provider(value: &ds_json::Value) -> Result<FloatProvider, String> {
+    let kind = value
+        .get("type")
+        .and_then(ds_json::Value::as_str)
+        .ok_or_else(|| "a float provider has no type".to_owned())?;
+    match kind {
+        "minecraft:constant" => {
+            let constant = number(value, "value")? as f32;
+            Ok(FloatProvider::Uniform {
+                min: constant,
+                max: constant,
+            })
+        }
+        "minecraft:uniform" => Ok(FloatProvider::Uniform {
+            min: number(value, "min_inclusive")? as f32,
+            max: number(value, "max_exclusive")? as f32,
+        }),
+        "minecraft:trapezoid" => Ok(FloatProvider::Trapezoid {
+            min: number(value, "min")? as f32,
+            max: number(value, "max")? as f32,
+            plateau: number(value, "plateau")? as f32,
+        }),
+        other => Err(format!("{other} is a float provider this does not read")),
+    }
+}
+
+/// Read an integer provider.
+pub fn parse_int_provider(value: &ds_json::Value) -> Result<IntProvider, String> {
+    let kind = value
+        .get("type")
+        .and_then(ds_json::Value::as_str)
+        .ok_or_else(|| "an int provider has no type".to_owned())?;
+    let min = integer(value, "min_inclusive")?;
+    let max = integer(value, "max_inclusive")?;
+    match kind {
+        "minecraft:uniform" => Ok(IntProvider::Uniform { min, max }),
+        "minecraft:biased_to_bottom" => Ok(IntProvider::BiasedToBottom { min, max }),
+        "minecraft:very_biased_to_bottom" => Ok(IntProvider::VeryBiasedToBottom { min, max }),
+        other => Err(format!("{other} is an int provider this does not read")),
+    }
+}
+
+fn parse_anchor(value: &ds_json::Value) -> Result<VerticalAnchor, String> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| "an anchor is not an object".to_owned())?;
+    let (kind, body) = object
+        .iter()
+        .next()
+        .ok_or_else(|| "an anchor names no kind".to_owned())?;
+    let height = body
+        .as_i64()
+        .ok_or_else(|| format!("{kind} is not a number"))? as i32;
+    match kind.as_str() {
+        "absolute" => Ok(VerticalAnchor::Absolute(height)),
+        "above_bottom" => Ok(VerticalAnchor::AboveBottom(height)),
+        "below_top" => Ok(VerticalAnchor::BelowTop(height)),
+        other => Err(format!("{other} is not an anchor")),
+    }
+}
+
+/// Read a height provider, which the pack writes as a uniform range of anchors.
+pub fn parse_height_provider(value: &ds_json::Value) -> Result<HeightProvider, String> {
+    let min = value
+        .get("min_inclusive")
+        .ok_or_else(|| "a height provider has no minimum".to_owned())?;
+    let max = value
+        .get("max_inclusive")
+        .ok_or_else(|| "a height provider has no maximum".to_owned())?;
+    Ok(HeightProvider {
+        min: parse_anchor(min)?,
+        max: parse_anchor(max)?,
+    })
+}
+
+/// Read one carver's configuration.
+pub fn parse_config(value: &ds_json::Value) -> Result<CarverConfig, String> {
+    let field = |name: &str| {
+        value
+            .get(name)
+            .ok_or_else(|| format!("a carver has no {name}"))
+    };
+    let one = FloatProvider::Uniform {
+        min: 1.0,
+        max: 1.0,
+    };
+    Ok(CarverConfig {
+        probability: number(value, "probability")? as f32,
+        count: parse_int_provider(field("count")?)?,
+        y: parse_height_provider(field("y")?)?,
+        thickness: parse_float_provider(field("thickness")?)?,
+        weird_thickness_bias: value
+            .get("weird_thickness_bias")
+            .and_then(ds_json::Value::as_bool)
+            .unwrap_or(false),
+        horizontal: parse_float_provider(field("horizontal_radius_multiplier")?)?,
+        vertical: parse_float_provider(field("vertical_radius_multiplier")?)?,
+        start_vertical: match value.get("start_vertical_radius_multiplier") {
+            Some(provider) => parse_float_provider(provider)?,
+            None => one,
+        },
+        floor: parse_float_provider(field("floor_level")?)?,
+        room_vertical: parse_float_provider(field("room_vertical_radius_multiplier")?)?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,6 +330,34 @@ mod tests {
         fn max_y(&self) -> i32 {
             319
         }
+    }
+
+    /// The cave carver's configuration as the pack writes it, with the fields that matter.
+    #[test]
+    fn the_cave_carver_config_reads() {
+        let text = r#"{"type":"minecraft:cave","count":{"type":"minecraft:very_biased_to_bottom","max_inclusive":14,"min_inclusive":0},"floor_level":{"type":"minecraft:uniform","max_exclusive":-0.4,"min_inclusive":-1.0},"horizontal_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":1.4,"min_inclusive":0.7},"probability":0.15,"room_vertical_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":0.9,"min_inclusive":0.1},"thickness":{"type":"minecraft:trapezoid","max":3.0,"min":0.0,"plateau":1.0},"vertical_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":1.3,"min_inclusive":0.8},"weird_thickness_bias":true,"y":{"type":"minecraft:uniform","max_inclusive":{"absolute":180},"min_inclusive":{"above_bottom":8}}}"#;
+        let config = parse_config(&ds_json::parse(text).expect("valid json")).expect("a config");
+        assert!((config.probability - 0.15).abs() < 1e-6);
+        assert_eq!(config.count, IntProvider::VeryBiasedToBottom { min: 0, max: 14 });
+        assert!(config.weird_thickness_bias);
+        assert_eq!(
+            config.start_vertical,
+            FloatProvider::Uniform {
+                min: 1.0,
+                max: 1.0
+            },
+            "the pack leaves it out, so it is one"
+        );
+        assert_eq!(config.y.min, VerticalAnchor::AboveBottom(8));
+        assert_eq!(config.y.max, VerticalAnchor::Absolute(180));
+        assert_eq!(
+            config.thickness,
+            FloatProvider::Trapezoid {
+                min: 0.0,
+                max: 3.0,
+                plateau: 1.0
+            }
+        );
     }
 
     #[test]
