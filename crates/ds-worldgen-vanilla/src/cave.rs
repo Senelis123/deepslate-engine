@@ -107,8 +107,8 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
     let mut random = LegacyRandom::new(seed);
     let split = max_steps / 2 + random.next_int_bounded(max_steps / 4);
     let steep = random.next_int_bounded(6) == 0;
-    let mut wiggle_y = 0.0_f32;
-    let mut wiggle_x = 0.0_f32;
+    let mut pitch_drift = 0.0_f32;
+    let mut yaw_drift = 0.0_f32;
     while step < max_steps {
         let size = 1.5
             + f64::from(trig::sin(
@@ -119,12 +119,12 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
         y += f64::from(trig::sin(f64::from(pitch)));
         z += f64::from(trig::sin(f64::from(yaw)) * cos_pitch);
         pitch *= if steep { 0.92 } else { 0.7 };
-        pitch += wiggle_y * 0.1;
-        yaw += wiggle_x * 0.1;
+        pitch += pitch_drift * 0.1;
+        yaw += yaw_drift * 0.1;
         let wobble_y = (random.next_float() - random.next_float()) * random.next_float();
         let wobble_x = (random.next_float() - random.next_float()) * random.next_float();
-        wiggle_y = wiggle_y * 0.9 + wobble_y * 2.0;
-        wiggle_x = wiggle_x * 0.75 + wobble_x * 4.0;
+        pitch_drift = pitch_drift * 0.9 + wobble_y * 2.0;
+        yaw_drift = yaw_drift * 0.75 + wobble_x * 4.0;
         if step == split && thickness > 1.0 {
             let left = random.next_float() * 0.5 + 0.5;
             let left_seed = random.next_long();
