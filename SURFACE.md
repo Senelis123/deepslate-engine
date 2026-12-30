@@ -80,12 +80,22 @@ surfaceSecondary(x, z) = surfaceSecondaryNoise.get(x, 0, z)
 Both are sampled at height zero and scaled by the noise settings' own scales, and the depth carries a per-column
 random jitter of up to a quarter block that only matters because it is truncated to an int.
 
+## How a rule is run
+
+A rule is not interpreted per block. It **compiles** once against the context into a `RuleEvaluator`, whose whole
+interface is `tryApply(x, y, z)` returning a block state or nothing, and the generator walks the column asking
+that evaluator at each position until it answers. The rule classes are one per type in the table above:
+`SequenceRule`, `ConditionRule`, `BlockRule`, `BandlandsRule`, `OreVeinRule`.
+
+That shape is why the pack can be a graph: the compilation step is where a named reference is resolved, and it
+happens once per chunk rather than once per block.
+
 ## What is not
 
-Running it. What is still unread: the loop that walks the column and asks the rule at each position (which
-method applies it, in which order, and how the first rule that places a block ends the column), how
-`stoneDepthAbove` and `stoneDepthBelow` are counted, and how `minSurfaceLevel` is sampled. Each of those is a
-short read of the same jar; the context above is the half that had to be understood first.
+Running it. What is still unread: which method walks the column and in what order it visits positions, how
+`stoneDepthAbove` and `stoneDepthBelow` are counted, how `minSurfaceLevel` is sampled, and the evaluator's own
+details for the steep, hole, vertical-gradient and banding tests. The context above and the compile-then-evaluate
+shape are the half that had to be understood first.
 
 The check when it is done is the same as everywhere else in this repository: a chunk the game generated, block
 by block, against ours. Four such chunks are already produced by `scripts/fetch-vanilla-fixtures.sh --world`,
