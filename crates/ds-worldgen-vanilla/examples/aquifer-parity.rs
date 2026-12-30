@@ -1,0 +1,327 @@
+//! Compare the fluid our aquifer picks against the fluid in a generated world.
+//!
+//! Usage: cargo run --release -p ds-worldgen-vanilla --example aquifer-parity -- \
+//!            <pack>/data/minecraft/worldgen <region file> <world seed> [chunks]
+//!
+//! The density decides where rock is; the aquifer decides what fills the space the density leaves. This walks a
+//! generated chunk block by block and asks our aquifer the same question the game asked its own: given the
+//! density here, is this block rock, water, lava or air.
+//!
+//! The comparison is per class, because the three classes fail differently. A block we call solid where the game
+//! has water is a cave the carvers dug and we have not; a block we call water where the game has rock is an
+//! aquifer cell that reaches further than the game's. Neither is a density error, and reporting one number over
+//! all of them would hide both.
+//!
+//! The aquifer is rebuilt per chunk, as the game builds one per chunk, so its cell cache starts empty each time.
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use ds_chunk::decode_chunk as decode_sections;
+use ds_nbt::Tag;
+use ds_worldgen_vanilla::aquifer::{
+    Aquifer, Fluid, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y,
+};
+use ds_worldgen_vanilla::compile::{compile, eval};
+use ds_worldgen_vanilla::{
+    DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Solid,
+    Fluid,
+    Air,
+}
+
+fn kind_of(name: &str) -> Kind {
+    if matches!(
+        name,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    ) {
+        Kind::Air
+    } else if matches!(name, "minecraft:water" | "minecraft:lava") {
+        Kind::Fluid
+    } else {
+        Kind::Solid
+    }
+}
+
+fn coordinate(root: &Tag, key: &str) -> i32 {
+    match root.get(key) {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    }
+}
+
+/// One node of the aquifer's configuration, which the settings file keeps beside the router.
+fn node(aquifers: &ds_json::Value, key: &str) -> ds_json::Value {
+    aquifers
+        .get(key)
+        .unwrap_or_else(|| panic!("the settings name the aquifer's {key}"))
+        .clone()
+}
+
+fn index(kind: Kind) -> usize {
+    match kind {
+        Kind::Solid => 0,
+        Kind::Fluid => 1,
+        Kind::Air => 2,
+    }
+}
+
+#[allow(clippy::too_many_lines)]
+fn main() {
+    let mut arguments = std::env::args().skip(1);
+    let (Some(pack), Some(region)) = (arguments.next(), arguments.next()) else {
+        eprintln!(
+            "usage: aquifer-parity <pack>/data/minecraft/worldgen <region file> <seed> [chunks]"
+        );
+        return;
+    };
+    let world_seed: i64 = arguments
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    let limit: usize = arguments
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1);
+    let pack = PathBuf::from(pack);
+    let definitions = load_noise_definitions(&pack.join("noise")).expect("noise definitions");
+    let noises = NoiseSet::from_definitions(world_seed, &definitions);
+    let functions = DensityFunctions::load(&pack.join("density_function")).expect("functions");
+    let settings =
+        load_noise_settings(&pack.join("noise_settings/overworld.json")).expect("settings");
+    let density =
+        compile(&settings.router["final_density"], &functions, &noises).expect("final density");
+    let aquifers = &settings
+        .document
+        .get("aquifers")
+        .expect("the settings name the aquifer's noises");
+    let barrier = compile(&node(aquifers, "barrier"), &functions, &noises).expect("barrier noise");
+    let floodedness = compile(
+        &node(aquifers, "fluid_level_floodedness"),
+        &functions,
+        &noises,
+    )
+    .expect("floodedness noise");
+    let spread =
+        compile(&node(aquifers, "fluid_level_spread"), &functions, &noises).expect("spread noise");
+    let lava = compile(&node(aquifers, "lava"), &functions, &noises).expect("lava noise");
+    let exclusion =
+        compile(&node(aquifers, "exclusion"), &functions, &noises).expect("exclusion function");
+    let surface =
+        compile(&node(aquifers, "surface_level"), &functions, &noises).expect("surface level");
+
+    let floodedness = |x: i32, y: i32, z: i32| {
+        eval(
+            &floodedness,
+            f64::from(x),
+            f64::from(y),
+            f64::from(z),
+            &noises,
+        )
+    };
+    let spread =
+        |x: i32, y: i32, z: i32| eval(&spread, f64::from(x), f64::from(y), f64::from(z), &noises);
+    let barrier =
+        |x: i32, y: i32, z: i32| eval(&barrier, f64::from(x), f64::from(y), f64::from(z), &noises);
+    let lava =
+        |x: i32, y: i32, z: i32| eval(&lava, f64::from(x), f64::from(y), f64::from(z), &noises);
+    let exclusion = |x: i32, y: i32, z: i32| {
+        eval(
+            &exclusion,
+            f64::from(x),
+            f64::from(y),
+            f64::from(z),
+            &noises,
+        )
+    };
+    let factory = noises
+        .world()
+        .expect("a world seed")
+        .source("minecraft:aquifer");
+    let at = |x: i32, y: i32, z: i32| factory.at(x, y, z);
+
+    let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
+        eval(&surface, f64::from(x), 0.0, f64::from(z), &noises).floor() as i32
+    });
+
+    let bytes = std::fs::read(&region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let started = Instant::now();
+    let mut chunks = 0_usize;
+    let mut totals = [0_usize; 3];
+    let mut agreeing = [0_usize; 3];
+    let mut matrix = [[0_usize; 3]; 3];
+    let mut open_total = 0_usize;
+    let mut open_agree = 0_usize;
+    let mut open_fluid_total = 0_usize;
+    let mut open_fluid_agree = 0_usize;
+    let mut open_air_total = 0_usize;
+    let mut open_air_agree = 0_usize;
+    let mut lava_right = 0_usize;
+    let mut lava_wrong = 0_usize;
+    let mut fluid_right = 0_usize;
+    let mut fluid_wrong = 0_usize;
+    let mut printed = 0_usize;
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        if sections
+            .iter()
+            .all(|section| section.is_uniform() && section.palette[0].name == "minecraft:air")
+        {
+            continue;
+        }
+        let chunk_x = coordinate(&root, "xPos");
+        let chunk_z = coordinate(&root, "zPos");
+        // The game takes the highest surface over the box its own cells cover, which reaches one cell past the
+        // chunk on the west and south and a cell and a half past on the east and north.
+        let highest = levels.max_in(
+            chunk_x * 16 - 16,
+            chunk_z * 16 - 16,
+            chunk_x * 16 + 25,
+            chunk_z * 16 + 25,
+        );
+        let skip = skip_sampling_above_y(highest);
+        let mut aquifer = Aquifer::new(
+            &mut levels,
+            GlobalFluid::overworld(settings.sea_level),
+            skip,
+            &floodedness,
+            &spread,
+            &barrier,
+            &lava,
+            &exclusion,
+            &at,
+        );
+        for section in &sections {
+            for local_y in 0..16 {
+                let y = i32::from(section.y) * 16 + local_y;
+                for z in 0..16_i32 {
+                    for x in 0..16_i32 {
+                        let block_x = chunk_x * 16 + x;
+                        let block_z = chunk_z * 16 + z;
+                        let value = eval(
+                            &density,
+                            f64::from(block_x),
+                            f64::from(y),
+                            f64::from(block_z),
+                            &noises,
+                        );
+                        let substance = aquifer.substance(block_x, y, block_z, value);
+                        let ours = match substance {
+                            Substance::Solid => Kind::Solid,
+                            Substance::Water | Substance::Lava => Kind::Fluid,
+                            Substance::Air => Kind::Air,
+                        };
+                        let name = section.name_at(x, local_y, z);
+                        let expected = kind_of(name);
+                        totals[index(expected)] += 1;
+                        matrix[index(expected)][index(ours)] += 1;
+                        if ours == expected {
+                            agreeing[index(expected)] += 1;
+                        } else if printed < 8 {
+                            printed += 1;
+                            println!(
+                                "difference {block_x} {y} {block_z} game {name} ours {substance:?}"
+                            );
+                        }
+                        // The aquifer's own decisions, separated from everything the carvers do: only blocks
+                        // where the density already agrees that there is no rock, so a difference here is the
+                        // aquifer's and not a cave we have not dug.
+                        if value <= 0.0 && expected != Kind::Solid {
+                            open_total += 1;
+                            if ours == expected {
+                                open_agree += 1;
+                            }
+                            if expected == Kind::Fluid {
+                                open_fluid_total += 1;
+                                if ours == Kind::Fluid {
+                                    open_fluid_agree += 1;
+                                }
+                            } else {
+                                open_air_total += 1;
+                                if ours == Kind::Air {
+                                    open_air_agree += 1;
+                                }
+                            }
+                        }
+                        if expected == Kind::Fluid {
+                            if name == "minecraft:lava" {
+                                if substance == Substance::Lava {
+                                    lava_right += 1;
+                                } else {
+                                    lava_wrong += 1;
+                                }
+                            } else if substance == Substance::Water {
+                                fluid_right += 1;
+                            } else {
+                                fluid_wrong += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        chunks += 1;
+        if chunks >= limit {
+            break;
+        }
+    }
+    println!("chunks compared: {chunks}");
+    for (row, label) in ["solid", "fluid", "air"].iter().enumerate() {
+        let total = totals[row];
+        if total > 0 {
+            println!(
+                "game {label}: {} of {total} blocks agree ({:.2}%)",
+                agreeing[row],
+                agreeing[row] as f64 * 100.0 / total as f64
+            );
+            println!(
+                "  we said solid {} fluid {} air {}",
+                matrix[row][0], matrix[row][1], matrix[row][2]
+            );
+        }
+    }
+    if open_total > 0 {
+        println!(
+            "where the density already agrees there is no rock: {open_agree} of {open_total} match ({:.2}%)",
+            open_agree as f64 * 100.0 / open_total as f64
+        );
+        if open_fluid_total > 0 {
+            println!(
+                "  of those, the game has fluid: {open_fluid_agree} of {open_fluid_total} we agree ({:.2}%)",
+                open_fluid_agree as f64 * 100.0 / open_fluid_total as f64
+            );
+        }
+        if open_air_total > 0 {
+            println!(
+                "  of those, the game has air: {open_air_agree} of {open_air_total} we agree ({:.2}%)",
+                open_air_agree as f64 * 100.0 / open_air_total as f64
+            );
+        }
+    }
+    let fluid_total = fluid_right + fluid_wrong;
+    if fluid_total > 0 {
+        println!(
+            "game water: {fluid_right} of {fluid_total} we call water ({:.2}%)",
+            fluid_right as f64 * 100.0 / fluid_total as f64
+        );
+    }
+    let lava_total = lava_right + lava_wrong;
+    if lava_total > 0 {
+        println!(
+            "game lava: {lava_right} of {lava_total} we call lava ({:.2}%)",
+            lava_right as f64 * 100.0 / lava_total as f64
+        );
+    }
+    let _ = Fluid::Water;
+    println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+}

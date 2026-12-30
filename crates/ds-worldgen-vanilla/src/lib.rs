@@ -426,6 +426,15 @@ pub struct NoiseSet {
 }
 
 impl NoiseSet {
+    /// The world's noise source, which is what a positional factory is forked from.
+    ///
+    /// The aquifer's cells draw their centres from a stream keyed on their own coordinates, and that stream is
+    /// the world seed's fork for the aquifer's own name, so the grid is the same in every chunk of a world.
+    #[must_use]
+    pub fn world(&self) -> Option<&ds_noise::seed::WorldNoise> {
+        self.world.as_ref()
+    }
+
     /// Build every noise a pack defines, from a world seed.
     #[must_use]
     pub fn from_definitions(world_seed: i64, definitions: &[NoiseDefinition]) -> Self {

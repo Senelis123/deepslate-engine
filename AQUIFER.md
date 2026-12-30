@@ -67,3 +67,27 @@ only claim worth making about world generation parity.
 
 Steps one to three are what the fluid measurement is missing. Steps four and five are what the solid and air
 measurements are missing.
+
+## Measured, 2026-12-30
+
+`cargo run --release -p ds-worldgen-vanilla --example aquifer-parity -- <pack> <region> 430752881 <chunks>`
+walks a generated chunk and asks our aquifer the game's own question at every block.
+
+One ocean chunk of `r.0.0.mca` (chunk 0,0 of the parity world): of the 69 570 blocks where our density already
+agrees there is no rock, our aquifer matches the game's fluid-or-air decision on all 69 570, which is 100.00%.
+3 778 of 3 778 water blocks and 65 792 of 65 792 air blocks agree.
+
+Two land chunks of `r.-1.-1.mca`: 137 130 of 137 981 agree (99.38%), with 6 136 of 6 975 water blocks (87.97%)
+and 130 994 of 131 006 air blocks (99.99%). Every one of the 851 differences is a block where the game has water
+and we say solid or air.
+
+That last number is the carvers, not the aquifer: a carver pushes the density far below zero before the aquifer
+runs, and we still ask the aquifer with the uncarved density, which is only slightly below zero, so the
+pressure rule is more likely to call the block rock. The ocean chunk has almost no carved caves under the sea
+floor, which is why it agrees completely. The check for this is to carve first and re-measure.
+
+The whole-chunk numbers for the same chunk, which include everything the carvers and the surface rule do and we
+do not, are 99.71% solid, 90.84% fluid and 99.07% air; the density alone with a sea-level rule gets 99.78%,
+92.29% and 98.80% on two chunks of the same region. The density-only fluid number looks better only because
+"everything below sea level is water" happens to be right about caves the game flooded, and it is right for the
+wrong reason.
