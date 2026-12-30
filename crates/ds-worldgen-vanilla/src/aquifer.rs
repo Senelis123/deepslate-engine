@@ -255,6 +255,455 @@ pub fn cell_centre(
     )
 }
 
+/// The thirteen columns, in cells, where the aquifer samples the surface around a block.
+///
+/// The centre comes first, and it is the one that decides whether the block is far enough above the ground to
+/// answer with the world's own fluid. The rest are the near neighbours, and the set is not symmetric: the game
+/// samples the west and south more than the east and north, which is a quirk of how it was written rather than a
+/// decision, and copying it is what makes a column at the edge of a cave match.
+pub const SURFACE_SAMPLING_OFFSETS: [(i32, i32); 13] = [
+    (0, 0),
+    (-2, -1),
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-3, 0),
+    (-2, 0),
+    (-1, 0),
+    (1, 0),
+    (-2, 1),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+];
+
+/// The similarity at which two cells are close enough that the block between them may still change.
+///
+/// It is the similarity of a cell one hundred blocks away against one hundred and forty-four away, which is a
+/// squared distance of twelve in each direction: the point where a cave's water is allowed to meet its air.
+pub const FLOWING_UPDATE_SIMILARITY: f64 = -0.76;
+
+/// A cell's place on the aquifer grid: sixteen blocks apart horizontally, twelve vertically.
+type Cell = (i32, i32, i32);
+
+/// What a block turns out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Substance {
+    /// Rock, which the density already decided.
+    Solid,
+    /// Nothing.
+    Air,
+    /// Water.
+    Water,
+    /// Lava.
+    Lava,
+}
+
+impl Substance {
+    fn of(fluid: Option<Fluid>) -> Self {
+        match fluid {
+            None => Substance::Air,
+            Some(Fluid::Water) => Substance::Water,
+            Some(Fluid::Lava) => Substance::Lava,
+        }
+    }
+}
+
+/// A column's surface level, sampled on the four-block grid the game caches it on.
+///
+/// The surface is the preliminary estimate the terrain shape makes before anything is carved, which is the same
+/// estimate the density pipeline uses to place the ground. Sampling it on a four-block grid is the game's own
+/// shortcut and it is visible: two columns in the same four-block cell share a level even when the density
+/// would give them different ones.
+pub struct SurfaceLevels<F: FnMut(i32, i32) -> i32> {
+    sample: F,
+    cache: std::collections::HashMap<(i32, i32), i32>,
+}
+
+impl<F: FnMut(i32, i32) -> i32> std::fmt::Debug for SurfaceLevels<F> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SurfaceLevels")
+            .field("columns", &self.cache.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<F: FnMut(i32, i32) -> i32> SurfaceLevels<F> {
+    /// Build a surface sampler from a function of a column, which is the preliminary surface evaluated at y=0.
+    pub fn new(sample: F) -> Self {
+        SurfaceLevels {
+            sample,
+            cache: std::collections::HashMap::new(),
+        }
+    }
+
+    /// The surface level of the column, snapped to the four-block grid.
+    pub fn level(&mut self, x: i32, z: i32) -> i32 {
+        let key = ((x >> 2) << 2, (z >> 2) << 2);
+        if let Some(level) = self.cache.get(&key) {
+            return *level;
+        }
+        let level = (self.sample)(key.0, key.1);
+        self.cache.insert(key, level);
+        level
+    }
+
+    /// The highest surface level anywhere in a box, which is what sets how high the aquifer may stop sampling.
+    pub fn max_in(&mut self, x0: i32, z0: i32, x1: i32, z1: i32) -> i32 {
+        let mut highest = i32::MIN;
+        let mut x = (x0 >> 2) << 2;
+        while x <= x1 {
+            let mut z = (z0 >> 2) << 2;
+            while z <= z1 {
+                highest = highest.max(self.level(x, z));
+                z += 4;
+            }
+            x += 4;
+        }
+        highest
+    }
+
+    /// Forget every column, which is what a new chunk needs.
+    pub fn clear(&mut self) {
+        self.cache.clear();
+    }
+}
+
+/// The height above which the aquifer stops sampling, from the highest surface it will look at.
+///
+/// Above this height a block takes the world's own fluid without asking the aquifer, and the value is a cell
+/// boundary a little above the highest ground so that the two answers never disagree.
+#[must_use]
+pub fn skip_sampling_above_y(highest_surface: i32) -> i32 {
+    let adjusted = adjust_surface_level(highest_surface) + 12;
+    grid::block_y(grid::of_y(adjusted) - 1) + 10
+}
+
+/// The aquifer: a grid of cells, each with a fluid level, and the rule that picks the fluid for a block.
+///
+/// The cells are sixteen blocks apart horizontally and twelve vertically, which is what makes the pockets they
+/// describe larger than a block and smaller than a cave system. Each cell's centre is a random point inside it,
+/// drawn from a stream keyed on the cell's own coordinates, so the grid is the same everywhere in the world.
+pub struct Aquifer<'a, F: FnMut(i32, i32) -> i32> {
+    /// The surface levels the cells are decided from.
+    pub surface: &'a mut SurfaceLevels<F>,
+    /// The fluid of a world with no aquifer at all, which is what sits above the highest ground.
+    pub global: GlobalFluid,
+    /// The height above which the world's own fluid answers without sampling.
+    pub skip_sampling_above_y: i32,
+    /// How wet this part of the world is.
+    pub floodedness: &'a dyn Fn(i32, i32, i32) -> f64,
+    /// How far a cell's fluid level may wander from the surface above it.
+    pub spread: &'a dyn Fn(i32, i32, i32) -> f64,
+    /// The noise that keeps water and air from meeting in a straight line.
+    pub barrier: &'a dyn Fn(i32, i32, i32) -> f64,
+    /// Where the lava pockets are.
+    pub lava: &'a dyn Fn(i32, i32, i32) -> f64,
+    /// Where aquifers are switched off altogether, which is the deep dark.
+    pub exclusion: &'a dyn Fn(i32, i32, i32) -> f64,
+    /// The stream a cell draws its centre from, keyed on the cell's own block coordinates.
+    pub at: &'a dyn Fn(i32, i32, i32) -> ds_noise::xoroshiro::Xoroshiro,
+    cells: std::collections::HashMap<(i32, i32, i32), FluidStatus>,
+    schedule_fluid_update: bool,
+}
+
+impl<F: FnMut(i32, i32) -> i32> std::fmt::Debug for Aquifer<'_, F> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Aquifer")
+            .field("global", &self.global)
+            .field("skip_sampling_above_y", &self.skip_sampling_above_y)
+            .field("cells", &self.cells.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
+    /// Build an aquifer over a surface sampler.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        surface: &'a mut SurfaceLevels<F>,
+        global: GlobalFluid,
+        skip_sampling_above_y: i32,
+        floodedness: &'a dyn Fn(i32, i32, i32) -> f64,
+        spread: &'a dyn Fn(i32, i32, i32) -> f64,
+        barrier: &'a dyn Fn(i32, i32, i32) -> f64,
+        lava: &'a dyn Fn(i32, i32, i32) -> f64,
+        exclusion: &'a dyn Fn(i32, i32, i32) -> f64,
+        at: &'a dyn Fn(i32, i32, i32) -> ds_noise::xoroshiro::Xoroshiro,
+    ) -> Self {
+        Aquifer {
+            surface,
+            global,
+            skip_sampling_above_y,
+            floodedness,
+            spread,
+            barrier,
+            lava,
+            exclusion,
+            at,
+            cells: std::collections::HashMap::new(),
+            schedule_fluid_update: false,
+        }
+    }
+
+    /// Whether the block just placed should be marked for a fluid update once the chunk is live.
+    ///
+    /// This does not change the terrain; it is what the game records so that water next to a cave flows into it
+    /// on the first tick. Carried so the answer can be compared against the game's own.
+    #[must_use]
+    pub fn schedule_fluid_update(&self) -> bool {
+        self.schedule_fluid_update
+    }
+
+    /// Forget every cell, which is what a new chunk needs.
+    pub fn clear(&mut self) {
+        self.cells.clear();
+        self.surface.clear();
+    }
+
+    /// The status of one cell, drawn from its centre and the surface above it.
+    fn cell(&mut self, cell_x: i32, cell_y: i32, cell_z: i32) -> FluidStatus {
+        if let Some(status) = self.cells.get(&(cell_x, cell_y, cell_z)) {
+            return *status;
+        }
+        let (draw_x, draw_y, draw_z) = self.centre_draws(cell_x, cell_y, cell_z);
+        let (x, y, z) = cell_centre(cell_x, cell_y, cell_z, draw_x, draw_y, draw_z);
+        let status = self.fluid_at(x, y, z);
+        self.cells.insert((cell_x, cell_y, cell_z), status);
+        status
+    }
+
+    /// The three draws a cell's random source makes for its centre.
+    fn centre_draws(&self, cell_x: i32, cell_y: i32, cell_z: i32) -> (i32, i32, i32) {
+        let mut random = (self.at)(
+            grid::block_x(cell_x),
+            grid::block_y(cell_y),
+            grid::block_z(cell_z),
+        );
+        (
+            random.next_int(10) as i32,
+            random.next_int(9) as i32,
+            random.next_int(10) as i32,
+        )
+    }
+
+    /// The fluid a block holds, which is the whole of the aquifer's decision.
+    pub fn fluid_at(&mut self, x: i32, y: i32, z: i32) -> FluidStatus {
+        let global = self.global.at(y);
+        let mut lowest = i32::MAX;
+        let ceiling = y + 12;
+        let floor = y - 12;
+        let mut has_fluid = false;
+        for (offset_x, offset_z) in SURFACE_SAMPLING_OFFSETS {
+            let column_x = x + (offset_x << 4);
+            let column_z = z + (offset_z << 4);
+            let surface = self.surface.level(column_x, column_z);
+            let adjusted = adjust_surface_level(surface);
+            let centre = offset_x == 0 && offset_z == 0;
+            if centre && floor > adjusted {
+                return global;
+            }
+            let above = ceiling > adjusted;
+            if above || centre {
+                let sampled = self.global.at(adjusted);
+                if sampled.at(adjusted).is_some() {
+                    if centre {
+                        has_fluid = true;
+                    }
+                    if above {
+                        return sampled;
+                    }
+                }
+            }
+            lowest = lowest.min(surface);
+        }
+        let level = self.level_for(x, y, z, global, lowest, has_fluid);
+        FluidStatus {
+            level,
+            fluid: self.fluid_type_for(x, y, z, global, level),
+        }
+    }
+
+    /// The level a cell's fluid settles at.
+    fn level_for(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        global: FluidStatus,
+        lowest: i32,
+        has_fluid: bool,
+    ) -> i32 {
+        let (wet, damp) = if (self.exclusion)(x, y, z) > 0.0 {
+            (-1.0, -1.0)
+        } else {
+            fluid_level(y, lowest, (self.floodedness)(x, y, z), has_fluid)
+        };
+        if wet > 0.0 {
+            return global.level;
+        }
+        if damp > 0.0 {
+            return randomized_fluid_level(y, lowest, (self.spread)(x, y, z));
+        }
+        NO_FLUID
+    }
+
+    /// Whether a cell that would be water is lava instead.
+    fn fluid_type_for(&self, x: i32, y: i32, z: i32, global: FluidStatus, level: i32) -> Fluid {
+        let mut fluid = global.fluid;
+        if level <= -10 && level != NO_FLUID && fluid != Fluid::Lava {
+            let lava = (self.lava)(x.div_euclid(64), y.div_euclid(40), z.div_euclid(64));
+            if lava.abs() > 0.3 {
+                fluid = Fluid::Lava;
+            }
+        }
+        fluid
+    }
+
+    /// The four cells nearest a block, and how far it is from each, which is what picks the fluid.
+    ///
+    /// The search covers two cells either side horizontally and one above and below, and it keeps the four
+    /// closest by squared distance from the block to each cell's centre. Ties go to the cell found first, which
+    /// is why the order of the loop matters.
+    fn nearest_cells(&mut self, x: i32, y: i32, z: i32) -> ([i32; 4], [Option<Cell>; 4]) {
+        let first_cell_x = grid::of_x(x - 5);
+        let first_cell_y = grid::of_y(y + 1);
+        let first_cell_z = grid::of_z(z - 5);
+        let mut nearest = [i32::MAX; 4];
+        let mut slots: [Option<Cell>; 4] = [None; 4];
+        for step_x in 0..=1 {
+            for step_y in -1..=1 {
+                for step_z in 0..=1 {
+                    let cell_x = first_cell_x + step_x;
+                    let cell_y = first_cell_y + step_y;
+                    let cell_z = first_cell_z + step_z;
+                    let (centre_x, centre_y, centre_z) = self.centre(cell_x, cell_y, cell_z);
+                    let dx = centre_x - x;
+                    let dy = centre_y - y;
+                    let dz = centre_z - z;
+                    let distance = dx * dx + dy * dy + dz * dz;
+                    if nearest[0] >= distance {
+                        nearest.copy_within(0..3, 1);
+                        slots.copy_within(0..3, 1);
+                        nearest[0] = distance;
+                        slots[0] = Some((cell_x, cell_y, cell_z));
+                    } else if nearest[1] >= distance {
+                        nearest.copy_within(1..3, 2);
+                        slots.copy_within(1..3, 2);
+                        nearest[1] = distance;
+                        slots[1] = Some((cell_x, cell_y, cell_z));
+                    } else if nearest[2] >= distance {
+                        nearest[2] = nearest[3];
+                        slots[2] = slots[3];
+                        nearest[2] = distance;
+                        slots[2] = Some((cell_x, cell_y, cell_z));
+                    } else if nearest[3] >= distance {
+                        nearest[3] = distance;
+                        slots[3] = Some((cell_x, cell_y, cell_z));
+                    }
+                }
+            }
+        }
+        (nearest, slots)
+    }
+
+    /// What a block is, given the density the terrain shape produced at it.
+    pub fn substance(&mut self, x: i32, y: i32, z: i32, density: f64) -> Substance {
+        if density > 0.0 {
+            self.schedule_fluid_update = false;
+            return Substance::Solid;
+        }
+        let global = self.global.at(y);
+        if y > self.skip_sampling_above_y {
+            self.schedule_fluid_update = false;
+            return Substance::of(global.at(y));
+        }
+        if global.at(y) == Some(Fluid::Lava) {
+            self.schedule_fluid_update = false;
+            return Substance::Lava;
+        }
+        let (nearest, slots) = self.nearest_cells(x, y, z);
+        let first = self.cell_of(slots[0]);
+        let second = self.cell_of(slots[1]);
+        let similarity_first = similarity(nearest[0], nearest[1]);
+        let result = Substance::of(first.at(y));
+        if similarity_first <= 0.0 {
+            self.schedule_fluid_update =
+                similarity_first >= FLOWING_UPDATE_SIMILARITY && first != second;
+            return result;
+        }
+        if first.at(y) == Some(Fluid::Water) && self.global.at(y - 1).at(y - 1) == Some(Fluid::Lava)
+        {
+            self.schedule_fluid_update = true;
+            return result;
+        }
+        let pressure = similarity_first * self.pressure_at(x, y, z, first, second);
+        if density + pressure > 0.0 {
+            self.schedule_fluid_update = false;
+            return Substance::Solid;
+        }
+        let third = self.cell_of(slots[2]);
+        let similarity_third = similarity(nearest[0], nearest[2]);
+        if similarity_third > 0.0 {
+            let pressure =
+                similarity_first * similarity_third * self.pressure_at(x, y, z, first, third);
+            if density + pressure > 0.0 {
+                self.schedule_fluid_update = false;
+                return Substance::Solid;
+            }
+        }
+        let similarity_second_third = similarity(nearest[1], nearest[2]);
+        if similarity_second_third > 0.0 {
+            let pressure = similarity_first
+                * similarity_second_third
+                * self.pressure_at(x, y, z, second, third);
+            if density + pressure > 0.0 {
+                self.schedule_fluid_update = false;
+                return Substance::Solid;
+            }
+        }
+        let fourth = self.cell_of(slots[3]);
+        if first != second
+            || (similarity_second_third >= FLOWING_UPDATE_SIMILARITY && second != third)
+            || (similarity_third >= FLOWING_UPDATE_SIMILARITY && first != third)
+        {
+            self.schedule_fluid_update = true;
+        } else {
+            self.schedule_fluid_update = similarity_third >= FLOWING_UPDATE_SIMILARITY
+                && similarity(nearest[0], nearest[3]) >= FLOWING_UPDATE_SIMILARITY
+                && first != fourth;
+        }
+        result
+    }
+
+    /// The status of the cell in a slot, which the selection always fills.
+    fn cell_of(&mut self, slot: Option<Cell>) -> FluidStatus {
+        match slot {
+            Some((cell_x, cell_y, cell_z)) => self.cell(cell_x, cell_y, cell_z),
+            None => FluidStatus {
+                level: NO_FLUID,
+                fluid: Fluid::Water,
+            },
+        }
+    }
+
+    /// A cell's centre, which the selection needs before it can weigh anything.
+    fn centre(&mut self, cell_x: i32, cell_y: i32, cell_z: i32) -> (i32, i32, i32) {
+        if let Some(status) = self.cells.get(&(cell_x, cell_y, cell_z)) {
+            let _ = status;
+        }
+        let (draw_x, draw_y, draw_z) = self.centre_draws(cell_x, cell_y, cell_z);
+        cell_centre(cell_x, cell_y, cell_z, draw_x, draw_y, draw_z)
+    }
+
+    /// The pressure a pair of cells puts on a block at this position.
+    fn pressure_at(&self, x: i32, y: i32, z: i32, first: FluidStatus, second: FluidStatus) -> f64 {
+        pressure(y, first, second, || (self.barrier)(x, y, z))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

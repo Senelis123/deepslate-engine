@@ -56,7 +56,28 @@ pub struct NoiseSource {
     high: u64,
 }
 
+/// The seed a positional factory gives a position, which is the game's own mixing of the three coordinates.
+#[must_use]
+pub fn positional_seed(x: i32, y: i32, z: i32) -> i64 {
+    let mixed = i64::from(x.wrapping_mul(3_129_871)) ^ (i64::from(z) * 116_129_781) ^ i64::from(y);
+    (mixed
+        .wrapping_mul(mixed)
+        .wrapping_mul(42_317_861)
+        .wrapping_add(mixed.wrapping_mul(11)))
+        >> 16
+}
+
 impl NoiseSource {
+    /// The stream a position draws from, which is what places an aquifer cell's centre.
+    ///
+    /// The first fork of the source is the positional factory's own pair; a position then mixes its three
+    /// coordinates and XORs the result into the first of them.
+    #[must_use]
+    pub fn at(&self, x: i32, y: i32, z: i32) -> Xoroshiro {
+        let (factory, _) = self.forks();
+        Xoroshiro::new((positional_seed(x, y, z) as u64) ^ factory.0, factory.1)
+    }
+
     /// The two forks the octaves are built from, in the order the game draws them.
     ///
     /// A fork is two longs off the stream, so the second fork continues where the first stopped: they are not
