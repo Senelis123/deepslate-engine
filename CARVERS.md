@@ -16,23 +16,35 @@ floor is water and the same cave above it is air: the carver makes the hole, the
 
 ## The driver
 
-`NoiseBasedChunkGenerator.generateCarvingMask` is the whole of it:
+`NoiseBasedChunkGenerator.generateCarvingMask` is the whole of it, and this is its bytecode in prose:
 
 ```
+mask = new CarvingMask(minY = max(anchor.minY, level.minY) + 1,
+                       maxY = min(anchor.maxY, level.maxY) - 7)
 for dx in -8..=8, dz in -8..=8:
     source = chunk + (dx, dz)
-    carvers = the carvers of the biomes of `source`
-    for index, carver in carvers:
+    biome = the biome at quart(source.minBlockX, 0, source.minBlockZ)
+    index = 0
+    for carver in that biome's carvers:
         random.setLargeFeatureSeed(worldSeed + index, source.x, source.z)
         if carver.isStartChunk(random):
-            carver.carve(anchors, random, thisChunk, source, mask)
+            carver.carve(anchorContext, random, thisChunk.getPos(), source, mask)
+        index += 1
+mask = blender.getCarvingFilter()(mask)
 ```
+
+The mask is a column-major bit set: a block at local `x, y, z` sits at
+`(y - minY) + (z + (x << 4)) * height`, with `height` the mask's own span. That layout is the reason a carved
+column is contiguous in memory, and it is worth copying rather than inventing.
 
 Three things there are easy to get wrong and all three are decided:
 
 - the seed is the world seed **plus the carver's index in its chunk's list**, not the carver's name;
 - `isStartChunk` is `nextFloat() <= probability`, on a legacy random source;
-- the carvers are the *source* chunk's biomes, and they carve into *this* chunk.
+- the carvers are the *source* chunk's biomes, and they carve into *this* chunk;
+- the biome is resolved at the source chunk's **minimum** corner in quart coordinates and at quart height 0, not
+  at its middle, which is the one detail a plausible guess gets wrong;
+- the mask's own vertical span is the anchor's, shrunk by one at the bottom and by seven at the top.
 
 `setLargeFeatureSeed(seed, x, z)` sets the seed, draws two longs, and mixes `(x * first) ^ (z * second) ^ seed`
 before setting it again. The floats this produces are compared against the game's own in
