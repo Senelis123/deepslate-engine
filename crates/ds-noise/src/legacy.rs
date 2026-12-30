@@ -62,6 +62,37 @@ impl LegacyRandom {
         (high + low) as f64 * DOUBLE_MULTIPLIER
     }
 
+    /// Set the generator's state from a seed, mixed the way construction mixes it.
+    pub fn set_seed(&mut self, seed: i64) {
+        self.seed = ((seed as u64) ^ SEED_MIX) & MASK;
+    }
+
+    /// The next 64 bits, as the game's `nextLong`: two 32-bit draws, high first.
+    pub fn next_long(&mut self) -> i64 {
+        let high = i64::from(self.next(32));
+        let low = i64::from(self.next(32));
+        (high << 32).wrapping_add(low)
+    }
+
+    /// A value in `[0, 1)` from 24 bits, as the game's `nextFloat`.
+    pub fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 * (1.0 / 16_777_216.0)
+    }
+
+    /// The seed a large feature uses in a chunk, which is what decides whether a carver starts there.
+    ///
+    /// The seed is set, two longs are drawn, and the chunk's coordinates are mixed with them and with the seed
+    /// again. Every carver of a chunk is asked with this seed plus its own index, so the carvers do not all start
+    /// in the same chunks.
+    pub fn set_large_feature_seed(&mut self, seed: i64, chunk_x: i32, chunk_z: i32) {
+        self.set_seed(seed);
+        let first = self.next_long();
+        let second = self.next_long();
+        let mixed =
+            i64::from(chunk_x).wrapping_mul(first) ^ i64::from(chunk_z).wrapping_mul(second) ^ seed;
+        self.set_seed(mixed);
+    }
+
     /// Draw and discard `count` values, which is what the game does before building the End's island noise.
     pub fn consume_count(&mut self, count: u32) {
         for _ in 0..count {
@@ -73,6 +104,23 @@ impl LegacyRandom {
 #[cfg(test)]
 mod tests {
     use super::LegacyRandom;
+
+    #[test]
+    fn the_large_feature_float_is_the_games() {
+        // The game's own values, seed 430752881, for four chunks and the first three carver indices.
+        let seed = 430_752_881_i64;
+        let cases: [(i32, i32, i64, f32); 4] = [
+            (0, 0, 0, 0.166_888_12),
+            (-1, -1, 0, 0.807_065_67),
+            (5, -7, 2, 0.058_705_032),
+            (-21, -21, 1, 0.774_628_2),
+        ];
+        for (chunk_x, chunk_z, index, expected) in cases {
+            let mut random = LegacyRandom::new(0);
+            random.set_large_feature_seed(seed.wrapping_add(index), chunk_x, chunk_z);
+            assert_eq!(random.next_float(), expected, "{chunk_x} {chunk_z} {index}");
+        }
+    }
 
     #[test]
     fn the_legacy_generator_is_java_util_random() {
