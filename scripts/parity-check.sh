@@ -72,7 +72,9 @@ for name in sorted(settings["noise_router"]):
 PY
 
 echo "--- asking the game"
-"$java" -cp "$classpath:$work/classes" DensityParity "$seed" "$names" 2>/dev/null \
+# Run from the scratch directory: the game's classes write a log of their output, and that log is the game's,
+# so it belongs beside the scratch classes and not in the repository.
+( cd "$work" && "$java" -cp "$classpath:$work/classes" DensityParity "$seed" "$names" 2>/dev/null ) \
     | sed 's/.*\[STDOUT\]: //' > "$work/game.txt"
 
 echo "--- asking ours"

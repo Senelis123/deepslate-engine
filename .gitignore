@@ -8,3 +8,8 @@ fixtures/vanilla-26.4.1/packets.json
 fixtures/vanilla-26.4.1/blocks.json
 fixtures/vanilla-26.4.1/blocks-index.json
 fixtures/vanilla-26.4.1/chunk_*.nbt.gz
+
+# Logs from running the game's own classes as an oracle. They are the game's computed output, so they are not
+# redistributed here: the oracle writes them into its scratch directory, and this line is the backstop for a
+# run started from the wrong place.
+logs/
