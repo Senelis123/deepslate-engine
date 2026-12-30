@@ -80,9 +80,20 @@ Both comparisons are now exact. Four land chunks over two regions of the parity 
 131 006 of 131 006 air in the first pair, and 7 105 of 7 105 fluid and 131 584 of 131 584 air in the second.
 Where our density agrees there is no rock, our fluid-or-air decision agrees on all 138 689 and 138 689 blocks.
 
-The ocean chunk at (0,0) of `r.0.0.mca` matches on all 69 570 blocks where the density agrees, and differs on
-617 blocks the game has as air and we have as rock: those are carved caves, and carvers are the one stage of
-generation this engine still does not have. The six lava blocks in that chunk are the same story.
+Across twelve chunks - four each in `r.-1.-1.mca`, `r.-1.0.mca` and `r.0.0.mca` - the blocks where our density
+agrees there is no rock number 832 648, and our aquifer matches the game's decision on every one of them.
+
+The whole-chunk numbers are what the rest of generation does and this engine does not:
+
+| region    | chunks | solid    | fluid   | air     |
+|-----------|--------|----------|---------|---------|
+| `r.-1.-1` | 4      | 100.00%  | 100.00% | 100.00% |
+| `r.-1.0`  | 4      | 99.96%   | 98.47%  | 99.88%  |
+| `r.0.0`   | 4      | 99.65%   | 92.10%  | 98.87%  |
+
+Every difference in the bottom two rows is a block the game has as air or water and we have as rock: a carved
+cave. Carvers are the one stage of generation standing between this engine and a block-for-block match on those
+chunks, and they are the next piece of work.
 
 ### What the comparison found, which reading the code did not
 
