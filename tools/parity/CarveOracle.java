@@ -22,8 +22,9 @@ import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.carver.CaveWorldCarver;
+import net.minecraft.world.level.levelgen.carver.WorldCarver;
 
-public final class CarveOracle {
+public final class CarveStarts {
     private static void single(String[] args) throws Exception {
         long seed = Long.parseLong(args[1]);
         int index = Integer.parseInt(args[2]);
@@ -55,8 +56,9 @@ public final class CarveOracle {
         boolean starts = carver.isStartChunk(random);
         System.out.println("starts " + starts);
         if (starts) {
+            // The first ChunkPos is the one the carve clips to, the second is the source the start is drawn in.
             carver.carve(new VerticalAnchor.Context(-64, 384, 63), random,
-                new ChunkPos(sourceX, sourceZ), new ChunkPos(targetX, targetZ), sink);
+                new ChunkPos(targetX, targetZ), new ChunkPos(sourceX, sourceZ), sink);
         }
         List<String> sorted = new ArrayList<>(blocks);
         sorted.sort(null);
@@ -79,6 +81,62 @@ public final class CarveOracle {
     public static void main(String[] args) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        if (args[0].equals("walk")) {
+            long seed = Long.parseLong(args[1]);
+            double x = Double.parseDouble(args[2]);
+            double y = Double.parseDouble(args[3]);
+            double z = Double.parseDouble(args[4]);
+            double horizontal = Double.parseDouble(args[5]);
+            double vertical = Double.parseDouble(args[6]);
+            float thickness = Float.parseFloat(args[7]);
+            float yaw = Float.parseFloat(args[8]);
+            float pitch = Float.parseFloat(args[9]);
+            int steps = Integer.parseInt(args[10]);
+            double startVertical = Double.parseDouble(args[11]);
+            Path out = Path.of(args[12]);
+            CaveWorldCarver carver = new CaveWorldCarver(
+                4.0f,
+                net.minecraft.world.level.levelgen.heightproviders.ConstantHeight.of(VerticalAnchor.absolute(30)),
+                net.minecraft.util.valueproviders.ConstantInt.of(steps),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                false,
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f));
+            Set<String> blocks = new LinkedHashSet<>();
+            CarverOutput sink = new CarverOutput() {
+                public void carve(int bx, int by, int bz) {
+                    blocks.add(bx + " " + by + " " + bz);
+                }
+
+                public int minY() {
+                    return -64;
+                }
+
+                public int maxY() {
+                    return 319;
+                }
+            };
+            WorldCarver.CarveSkipChecker checker = (dx, dy, dz, height) -> false;
+            java.lang.reflect.Method tunnel = CaveWorldCarver.class.getDeclaredMethod(
+                "createTunnel",
+                ChunkPos.class, long.class, double.class, double.class, double.class, double.class,
+                double.class, float.class, float.class, float.class, int.class, int.class, double.class,
+                CarverOutput.class, WorldCarver.CarveSkipChecker.class);
+            tunnel.setAccessible(true);
+            tunnel.invoke(carver, new ChunkPos((int) Math.floor(x / 16.0), (int) Math.floor(z / 16.0)), seed, x, y, z, horizontal, vertical, thickness, yaw,
+                pitch, 0, steps, startVertical, sink, checker);
+            List<String> sorted = new ArrayList<>(blocks);
+            sorted.sort(null);
+            Files.write(out, sorted);
+            System.out.println("blocks " + blocks.size());
+            for (String line : sorted.subList(0, Math.min(3, sorted.size()))) {
+                System.out.println("first " + line);
+            }
+            return;
+        }
         if (args[0].equals("draws")) {
             long seed = Long.parseLong(args[1]);
             int index = Integer.parseInt(args[2]);
@@ -162,7 +220,7 @@ public final class CarveOracle {
                         continue;
                     }
                     int before = blocks.size();
-                    carvers[index].carve(context, random, source, new ChunkPos(targetX, targetZ), out);
+                    carvers[index].carve(context, random, new ChunkPos(targetX, targetZ), source, out);
                     if (starts.size() < 12 && blocks.size() > before) {
                         starts.add(index + " " + source.x() + " " + source.z());
                     }
