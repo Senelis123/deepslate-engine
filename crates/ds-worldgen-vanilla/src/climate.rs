@@ -144,6 +144,87 @@ pub fn find_brute_force(points: &[ParameterPoint], target: &TargetPoint) -> Opti
     best
 }
 
+/// One entry of a dumped parameter list: a biome and the ranges that choose it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BiomeEntry {
+    /// The biome's id, as the game names it.
+    pub biome: String,
+    /// The point that decides it.
+    pub point: ParameterPoint,
+}
+
+/// Read a parameter list dumped by `tools/parity/BiomeParameters.java`.
+///
+/// The dump is game data and is generated from the server jar, so it is read from a path the caller supplies and
+/// never shipped with this engine.
+pub fn load_parameter_list(path: &std::path::Path) -> Result<Vec<BiomeEntry>, String> {
+    let text = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let document = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
+    let points = document
+        .get("points")
+        .and_then(ds_json::Value::as_array)
+        .ok_or_else(|| "the dump has no points".to_owned())?;
+    let mut entries = Vec::with_capacity(points.len());
+    for point in points {
+        let biome = point
+            .get("biome")
+            .and_then(ds_json::Value::as_str)
+            .ok_or_else(|| "a point has no biome".to_owned())?
+            .to_owned();
+        let range = |key: &str| -> Result<Parameter, String> {
+            let pair = point
+                .get(key)
+                .and_then(ds_json::Value::as_array)
+                .ok_or_else(|| format!("a point has no {key}"))?;
+            if pair.len() != 2 {
+                return Err(format!("{key} is not a pair"));
+            }
+            let low = pair[0]
+                .as_f64()
+                .ok_or_else(|| format!("{key} has no min"))? as i64;
+            let high = pair[1]
+                .as_f64()
+                .ok_or_else(|| format!("{key} has no max"))? as i64;
+            Ok(Parameter::new(low, high))
+        };
+        let offset = point
+            .get("offset")
+            .and_then(ds_json::Value::as_f64)
+            .ok_or_else(|| "a point has no offset".to_owned())? as i64;
+        entries.push(BiomeEntry {
+            biome,
+            point: ParameterPoint {
+                temperature: range("temperature")?,
+                humidity: range("humidity")?,
+                continentalness: range("continentalness")?,
+                erosion: range("erosion")?,
+                depth: range("depth")?,
+                weirdness: range("weirdness")?,
+                offset,
+            },
+        });
+    }
+    Ok(entries)
+}
+
+/// The biome nearest a target, by the game's fitness.
+#[must_use]
+pub fn nearest_biome<'a>(
+    entries: &'a [BiomeEntry],
+    target: &TargetPoint,
+) -> Option<&'a BiomeEntry> {
+    let mut best: Option<&BiomeEntry> = None;
+    let mut best_fitness = i64::MAX;
+    for entry in entries {
+        let fitness = entry.point.fitness(target);
+        if fitness < best_fitness {
+            best_fitness = fitness;
+            best = Some(entry);
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
