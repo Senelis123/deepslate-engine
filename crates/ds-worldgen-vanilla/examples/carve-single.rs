@@ -223,7 +223,7 @@ fn main() {
                 if geometry.weird_thickness_bias && random.next_int_bounded(10) == 0 {
                     thickness *= 1.0 + random.next_float() * random.next_float() * 3.0;
                 }
-                let steps = 64 - random.next_int_bounded(16);
+                let steps = 112 - random.next_int_bounded(28);
                 let seed = random.next_long();
                 println!(
                     "tunnel yaw {yaw} pitch {pitch} thickness {thickness} steps {steps} seed {seed}"
