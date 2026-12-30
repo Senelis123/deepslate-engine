@@ -194,6 +194,19 @@ the vanilla generator: density functions, surface rules, carvers, feature placem
 each against the differential harness. Confusing the stand-in with parity would be exactly the mistake
 this project is built to avoid, so the tracker keeps them as separate entries.
 
+**Where the vanilla generator actually stands (30 Dec).** The pieces are written and each is measured against
+the game's own output, but they are not yet assembled into a shipped generator: the only place they run together
+is `examples/aquifer-parity.rs`, which builds a chunk's blocks to compare them with a generated one.
+
+- Density, the aquifer and the surface rule agree with the game on 99.42% of the blocks of four fixture chunks
+  (390,934 of 393,216).
+- Carving is exact, not approximate: one source chunk's carve matches the game block for block in all six chunks
+  it reaches (`1440`, `509`, `552`, `589`, `691`, `743` on both sides), and a whole chunk's mask equals the union
+  of the game's own carve from the sources that start there (`515` for chunk `(1, 0)`).
+- What is missing is the assembly: a library function that produces a `Chunk` (blocks, biomes, heightmaps) from
+  those stages, and a decision about where the carvers' neighbourhood sits in the stage graph. Until that exists,
+  every parity number above is a measurement of the parts rather than of the engine.
+
 Its measurements, in the order they happened:
 
 - first version, block-major storage and a branch per block: 36 us a chunk serial, 24 us on two cores;
