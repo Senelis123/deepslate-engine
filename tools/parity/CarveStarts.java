@@ -22,6 +22,7 @@ import net.minecraft.world.level.chunk.CarverOutput;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.carver.CanyonWorldCarver;
 import net.minecraft.world.level.levelgen.carver.CaveWorldCarver;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.carver.WorldCarver;
@@ -134,6 +135,51 @@ public final class CarveStarts {
             for (String line : sorted.subList(0, Math.min(3, sorted.size()))) {
                 System.out.println("first " + line);
             }
+            return;
+        }
+        if (args[0].equals("canyon")) {
+            // The game's own canyon carve for one source chunk into one target chunk, dumped block by block, the
+            // same way the cave modes do it.
+            long seed = Long.parseLong(args[1]);
+            int sourceX = Integer.parseInt(args[2]);
+            int sourceZ = Integer.parseInt(args[3]);
+            int targetX = Integer.parseInt(args[4]);
+            int targetZ = Integer.parseInt(args[5]);
+            Path out = Path.of(args[6]);
+            Path pack = Path.of(args[7]);
+            JsonObject json = JsonParser.parseString(Files.readString(pack.resolve("carver/canyon.json")))
+                .getAsJsonObject();
+            json.remove("type");
+            CanyonWorldCarver canyon = CanyonWorldCarver.MAP_CODEC
+                .codec()
+                .parse(JsonOps.INSTANCE, json)
+                .getOrThrow(error -> new IllegalStateException(error));
+            Set<String> blocks = new LinkedHashSet<>();
+            CarverOutput sink = new CarverOutput() {
+                public void carve(int bx, int by, int bz) {
+                    blocks.add(bx + " " + by + " " + bz);
+                }
+
+                public int minY() {
+                    return -64;
+                }
+
+                public int maxY() {
+                    return 319;
+                }
+            };
+            WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+            random.setLargeFeatureSeed(seed, sourceX, sourceZ);
+            boolean starts = canyon.isStartChunk(random);
+            System.out.println("starts " + starts);
+            if (starts) {
+                canyon.carve(new VerticalAnchor.Context(-64, 384, 63), random,
+                    new ChunkPos(targetX, targetZ), new ChunkPos(sourceX, sourceZ), sink);
+            }
+            List<String> sorted = new ArrayList<>(blocks);
+            sorted.sort(null);
+            Files.write(out, sorted);
+            System.out.println("blocks " + blocks.size());
             return;
         }
         if (args[0].equals("logdraws")) {

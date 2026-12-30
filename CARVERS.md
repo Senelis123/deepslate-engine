@@ -104,6 +104,21 @@ matches block for block - `343` of `343` blocks for the tunnel the fixture seed 
 and `654` of `654` for another - compared through `tools/parity/CarveOracle.java` (mode `walk`) against
 `examples/carve-single.rs` with `DS_WALK=1`.
 
+Two things decide how much a shape removes, and both were wrong for most of a day:
+
+- **The skip test is two questions in one call.** The game's `shouldSkip(dx, dy, dz, floor)` answers *below the
+  floor* and *outside the ellipsoid* together. Testing only the floor carves the full column inside the
+  ellipsoid's footprint, which is a cylinder: our room was 1,440 blocks against the game's 964, and its layers
+  were 144 blocks each instead of 80, 112, 124, 144, 144, 124, 112, 80, 44. The checker is passed in, not built
+  in, because a walk compared against the game's `createTunnel` passes one that never skips.
+- **A tunnel's step budget is 112, not 64.** The game doubles the carver's range, takes one off and only then
+  converts to blocks (`SectionPos.sectionToBlockCoord(getRange() * 2 - 1)`). With 64 every tunnel stopped about
+  half way, which looked like a shape error in the neighbouring chunks and was a length error.
+
+With both fixed, one source chunk's carve matches the game block for block in every chunk it reaches: source
+`(3, 2)` gives `1440`, `509`, `552`, `589`, `691` and `743` blocks in the six chunks around it, and the game gives
+the same six numbers, with no block different in any of them.
+
 `ds_worldgen_vanilla::carving` is the driver and the mask: `CarvingMask` with the game's column-major layout and
 the rule that a shape reaching outside the chunk or the span is dropped rather than clamped, `carve` with the
 per-carve draws in the game's order, and `generate_carving_mask` with the neighbourhood loop.
