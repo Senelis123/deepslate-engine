@@ -52,12 +52,40 @@ bandlands, ore vein, or a named condition), anchors, and named references. `surf
 directory and prints the counts above; it fails loudly on a rule or a condition it cannot read, which is how the
 table above was checked against an independent count.
 
+## The context a rule is evaluated in
+
+The game builds one context per column and moves it down the column. In 26.4.1 the classes are named for
+materials rather than surfaces - `MaterialSystem`, `MaterialRuleContext`, `MaterialRules`, with the rules in
+`material/rule/` and the conditions in `material/condition/` - which is why a search for `SurfaceSystem` finds
+nothing. `MaterialRuleContext` holds, per position:
+
+| field | where it comes from |
+| ----- | ------------------- |
+| `surfaceDepth` | `MaterialSystem.getSurfaceDepth(x, z)` |
+| `surfaceSecondary` | `MaterialSystem.getSurfaceSecondary(x, z)` |
+| `minSurfaceLevel` | the preliminary surface function, sampled per column |
+| `biome` | the biome at the column |
+| `blockY`, `waterHeight` | the position, and the sea level |
+| `stoneDepthAbove`, `stoneDepthBelow` | how much stone is left above and below, which is what the carvers changed |
+| `surfaceGradientX`, `surfaceGradientZ` | the slope of the surface depth across the column, for the steep test |
+
+The two noise formulas, read from the bytecode rather than remembered:
+
+```
+surfaceDepth(x, z)     = (int) (surfaceNoise.get(x, 0, z) * 2.75 + 3.0
+                                + noiseRandom.at(x, 0, z).nextDouble() * 0.25)
+surfaceSecondary(x, z) = surfaceSecondaryNoise.get(x, 0, z)
+```
+
+Both are sampled at height zero and scaled by the noise settings' own scales, and the depth carries a per-column
+random jitter of up to a quarter block that only matters because it is truncated to an int.
+
 ## What is not
 
-Running it. A rule needs a context the game builds per position: the surface depth of the column, the secondary
-noise, the minimum surface level, the biome, and the stone depth the carvers left. That context is what the
-conditions above are tests of, and it is the next piece - together with the order the game applies the rule in
-(one pass over the column, top down, with the first rule that places a block winning).
+Running it. What is still unread: the loop that walks the column and asks the rule at each position (which
+method applies it, in which order, and how the first rule that places a block ends the column), how
+`stoneDepthAbove` and `stoneDepthBelow` are counted, and how `minSurfaceLevel` is sampled. Each of those is a
+short read of the same jar; the context above is the half that had to be understood first.
 
 The check when it is done is the same as everywhere else in this repository: a chunk the game generated, block
 by block, against ours. Four such chunks are already produced by `scripts/fetch-vanilla-fixtures.sh --world`,
