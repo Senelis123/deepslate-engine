@@ -81,10 +81,16 @@ Two land chunks of `r.-1.-1.mca`: 137 130 of 137 981 agree (99.38%), with 6 136 
 and 130 994 of 131 006 air blocks (99.99%). Every one of the 851 differences is a block where the game has water
 and we say solid or air.
 
-That last number is the carvers, not the aquifer: a carver pushes the density far below zero before the aquifer
-runs, and we still ask the aquifer with the uncarved density, which is only slightly below zero, so the
-pressure rule is more likely to call the block rock. The ocean chunk has almost no carved caves under the sea
-floor, which is why it agrees completely. The check for this is to carve first and re-measure.
+The first reading of that last number was that it was the carvers: a carver pushes the density far below zero
+before the aquifer runs, and we ask the aquifer with the uncarved density, which is only slightly below zero, so
+the pressure rule would be more likely to call the block rock. **The measurement says no.** Of the 696 blocks
+the game floods and we call rock, not one has an air neighbour in the game's own chunk. They are not cave
+interiors. They are enclosed water pockets, which is exactly what an aquifer cell produces, so the difference is
+in our cells or in the pressure rule, not in the missing carvers.
+
+What that leaves to check, in order: whether our cell statuses and levels match the game's at the same
+coordinates, then whether the four cells we pick are the ones the game picks. Both are direct comparisons
+against the game's own aquifer, the same way the density functions were checked, and neither needs carvers.
 
 The whole-chunk numbers for the same chunk, which include everything the carvers and the surface rule do and we
 do not, are 99.71% solid, 90.84% fluid and 99.07% air; the density alone with a sea-level rule gets 99.78%,

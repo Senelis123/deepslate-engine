@@ -161,6 +161,8 @@ fn main() {
     let mut open_fluid_agree = 0_usize;
     let mut open_air_total = 0_usize;
     let mut open_air_agree = 0_usize;
+    let mut wall_total = 0_usize;
+    let mut wall_open = 0_usize;
     let mut lava_right = 0_usize;
     let mut lava_wrong = 0_usize;
     let mut fluid_right = 0_usize;
@@ -241,7 +243,30 @@ fn main() {
                             if ours == expected {
                                 open_agree += 1;
                             }
-                            if expected == Kind::Fluid {
+                            // A block the game flooded and we call rock: is it inside a cave, or a wall? If it has
+                        // an air neighbour the carvers opened it and the aquifer filled it, which is what the
+                        // pressure rule should have done had it seen the carved density.
+                        if expected == Kind::Fluid && substance == Substance::Solid && local_y > 0 && local_y < 15 {
+                            wall_total += 1;
+                            let mut open = false;
+                            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                                let nx = x + dx;
+                                let nz = z + dz;
+                                if (0..16).contains(&nx) && (0..16).contains(&nz) {
+                                    let neighbour = section.name_at(nx, local_y, nz);
+                                    if kind_of(neighbour) == Kind::Air {
+                                        open = true;
+                                    }
+                                }
+                            }
+                            if kind_of(section.name_at(x, local_y + 1, z)) == Kind::Air {
+                                open = true;
+                            }
+                            if open {
+                                wall_open += 1;
+                            }
+                        }
+                        if expected == Kind::Fluid {
                                 open_fluid_total += 1;
                                 if ours == Kind::Fluid {
                                     open_fluid_agree += 1;
@@ -251,6 +276,29 @@ fn main() {
                                 if ours == Kind::Air {
                                     open_air_agree += 1;
                                 }
+                            }
+                        }
+                        // A block the game flooded and we call rock: is it inside a cave, or a wall? If it has
+                        // an air neighbour the carvers opened it and the aquifer filled it, which is what the
+                        // pressure rule should have done had it seen the carved density.
+                        if expected == Kind::Fluid && substance == Substance::Solid && local_y > 0 && local_y < 15 {
+                            wall_total += 1;
+                            let mut open = false;
+                            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                                let nx = x + dx;
+                                let nz = z + dz;
+                                if (0..16).contains(&nx) && (0..16).contains(&nz) {
+                                    let neighbour = section.name_at(nx, local_y, nz);
+                                    if kind_of(neighbour) == Kind::Air {
+                                        open = true;
+                                    }
+                                }
+                            }
+                            if kind_of(section.name_at(x, local_y + 1, z)) == Kind::Air {
+                                open = true;
+                            }
+                            if open {
+                                wall_open += 1;
                             }
                         }
                         if expected == Kind::Fluid {
@@ -307,6 +355,12 @@ fn main() {
                 open_air_agree as f64 * 100.0 / open_air_total as f64
             );
         }
+    }
+    if wall_total > 0 {
+        println!(
+            "of the {wall_total} blocks the game flooded and we call rock, {wall_open} touch air in the game's chunk ({:.1}%)",
+            wall_open as f64 * 100.0 / wall_total as f64
+        );
     }
     let fluid_total = fluid_right + fluid_wrong;
     if fluid_total > 0 {
