@@ -11,6 +11,11 @@
 //! The comparison is against the topmost *solid* block in the generated chunk, not against the chunk's stored
 //! heightmap: that one counts water, so an ocean column reads as sea level and every such column would look
 //! sixteen blocks out.
+//!
+//! What is left over after the density matches is not density. Where our crossing sits above the chunk's top
+//! solid block, the blocks between are water: the game carved a cave through the sea floor and the aquifer
+//! filled it. Carvers, the surface rule and the aquifer are separate stages of generation and none of them is
+//! in this engine yet.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -66,6 +71,11 @@ fn main() {
     let mut total = 0.0_f64;
     let mut worst = 0.0_f64;
     let mut exact = 0_usize;
+    let mut printed = 0_usize;
+    let mut above_total = 0.0_f64;
+    let mut above_count = 0_usize;
+    let mut below_total = 0.0_f64;
+    let mut below_count = 0_usize;
     'outer: for chunk in &raw {
         let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
             continue;
@@ -88,7 +98,9 @@ fn main() {
                 let mut surface = bottom;
                 let mut y = top;
                 while y >= bottom {
-                    if eval(&density, world_x, y, world_z, &noises) > 0.0 {
+                    // The game decides this on a single-precision value: the density is a float all the way
+                    // through, and the sign at the crossing is what the terrain is made of.
+                    if (eval(&density, world_x, y, world_z, &noises) as f32) > 0.0 {
                         surface = y;
                         break;
                     }
@@ -99,24 +111,42 @@ fn main() {
                 'search: for section in sections.iter().rev() {
                     for local_y in (0..16).rev() {
                         let name = section.name_at(x, local_y, z);
-                        if !matches!(
-                            name,
-                            "minecraft:air"
-                                | "minecraft:cave_air"
-                                | "minecraft:void_air"
-                                | "minecraft:water"
-                                | "minecraft:lava"
-                        ) {
+                        // Everything that is not solid ground. The ocean's decorations matter here: a
+                        // seagrass or a kelp plant sits on the floor and would otherwise read as the surface,
+                        // which is a whole column's difference for a block that is not ground at all.
+                        let decoration = name.contains("seagrass")
+                            || name.contains("kelp")
+                            || name.contains("bubble_column")
+                            || name.contains("coral_fan")
+                            || name.contains("pickle");
+                        if !decoration
+                            && !matches!(
+                                name,
+                                "minecraft:air"
+                                    | "minecraft:cave_air"
+                                    | "minecraft:void_air"
+                                    | "minecraft:water"
+                                    | "minecraft:lava"
+                            )
+                        {
                             vanilla = f64::from(i32::from(section.y) * 16 + local_y);
                             break 'search;
                         }
                     }
                 }
-                if compared < 5 {
-                    println!("column {world_x} {world_z} ours {surface} vanilla {vanilla}");
-                }
                 let difference = (surface - vanilla).abs();
+                if difference >= 0.5 && printed < 8 {
+                    printed += 1;
+                    println!("mismatch {world_x} {world_z} ours {surface} vanilla {vanilla}");
+                }
                 total += difference;
+                if vanilla > f64::from(settings.sea_level) {
+                    above_total += difference;
+                    above_count += 1;
+                } else {
+                    below_total += difference;
+                    below_count += 1;
+                }
                 worst = worst.max(difference);
                 if difference < 0.5 {
                     exact += 1;
@@ -135,5 +165,17 @@ fn main() {
     );
     println!("worst difference: {worst:.2} blocks");
     println!("exact columns: {exact} of {compared}");
+    if above_count > 0 {
+        println!(
+            "above sea level: {:.2} blocks mean over {above_count} columns",
+            above_total / above_count as f64
+        );
+    }
+    if below_count > 0 {
+        println!(
+            "at or below sea level: {:.2} blocks mean over {below_count} columns",
+            below_total / below_count as f64
+        );
+    }
     println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
 }

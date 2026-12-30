@@ -594,6 +594,18 @@ to match as well, not just the seeds, and each is checkable the same way - chang
 comparison, and see whether the gap closes. A derivation that is nearly right looks exactly like a derivation
 that is wrong, and the only way to tell them apart is the number.
 
-The values themselves are not vanilla's, and the reason is stated in one place rather than implied: the noise
-seeds are ours. What works today is the plumbing - the pack is read, the graph is resolved, the fields are
-sampled, the splines interpolate - and what is missing is one derivation, which is the next piece of work.
+That derivation is done, and it is checked against the game rather than argued: every step of the seed chain,
+the field arithmetic, the octave stack and the blended noise the old terrain generator is built from are
+compared with the game's own classes, invoked from the server jar as an oracle, and they agree to the last bit.
+The status of the parity line is therefore no longer "the seeds are ours". It is:
+
+- **matched, measured**: the overworld's climate and ridge fields, its depth, its surface level over a whole
+  region column for column, its base terrain, its sloped cheese and its final density. Of the 55 named density
+  functions the pack defines, 52 agree with the game exactly at every test point; the three that do not are the
+  End's, which need `minecraft:end_outer_islands`.
+- **not implemented**: carvers, the surface rule, the aquifer and structure placement. Walking `final_density`
+  down each column and comparing the top solid block with a generated chunk leaves 0.58 blocks of mean
+  difference, and where the two disagree the blocks between are water: the game carved a cave through the sea
+  floor and the aquifer filled it. That residual is those stages, not the density.
+- **not claimed**: a generated chunk that matches the game block for block. That needs the three stages above,
+  and it is the next piece of work rather than something the density result stands in for.
