@@ -206,6 +206,9 @@ fn main() {
     let mut missed_y_max = i32::MIN;
     let mut missed_total = 0_usize;
     let mut missed_in_mask = 0_usize;
+    // A slab histogram of where our carving lands against where the game's caves are.
+    let mut carved_slabs = [0_usize; 25];
+    let mut missed_slabs = [0_usize; 25];
     for chunk in &raw {
         let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
             continue;
@@ -272,6 +275,7 @@ fn main() {
                         let carved = !carvers.is_empty() && mask.contains(x, y, z);
                         if carved {
                             mask_y_min = mask_y_min.min(y);
+                            carved_slabs[((y + 64) / 16).clamp(0, 24) as usize] += 1;
                             mask_y_max = mask_y_max.max(y);
                             if kind_of(section.name_at(x, local_y, z)) == Kind::Air {
                                 mask_agree += 1;
@@ -290,6 +294,7 @@ fn main() {
                         let expected = kind_of(name);
                         if expected == Kind::Air && ours == Kind::Solid {
                             missed_total += 1;
+                            missed_slabs[((y + 64) / 16).clamp(0, 24) as usize] += 1;
                             missed_y_min = missed_y_min.min(y);
                             missed_y_max = missed_y_max.max(y);
                             if carved {
@@ -470,5 +475,11 @@ fn main() {
     println!("our carved blocks span y {mask_y_min}..={mask_y_max}");
     println!("caves we call rock: {missed_total}, y {missed_y_min}..={missed_y_max}");
     println!("  of those, inside our mask: {missed_in_mask}");
+    for slab in 0..25 {
+        if carved_slabs[slab] > 0 || missed_slabs[slab] > 0 {
+            let y = slab as i32 * 16 - 64;
+            println!("slab y {y}: ours {} game {}", carved_slabs[slab], missed_slabs[slab]);
+        }
+    }
     println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
 }
