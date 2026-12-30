@@ -478,7 +478,10 @@ fn main() {
     for slab in 0..25 {
         if carved_slabs[slab] > 0 || missed_slabs[slab] > 0 {
             let y = slab as i32 * 16 - 64;
-            println!("slab y {y}: ours {} game {}", carved_slabs[slab], missed_slabs[slab]);
+            println!(
+                "slab y {y}: ours {} game {}",
+                carved_slabs[slab], missed_slabs[slab]
+            );
         }
     }
     println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
