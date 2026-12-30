@@ -23,6 +23,7 @@ use ds_worldgen_vanilla::aquifer::{
     Aquifer, Fluid, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y,
 };
 use ds_worldgen_vanilla::carver::parse_config;
+use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::carving::{
     CarveStats, CarverGeometry, CarvingMask, generate_carving_mask,
 };
@@ -98,6 +99,9 @@ fn main() {
     let carver_ids: Vec<String> = arguments
         .next()
         .map_or_default(|value| value.split(',').map(str::to_owned).collect());
+    // A dumped overworld parameter list. With it, each source chunk's carvers come from that chunk's own biome,
+    // which is what the game does; without it every source chunk gets the list above, which is an approximation.
+    let parameters_path: Option<PathBuf> = arguments.next().map(PathBuf::from);
     let pack = PathBuf::from(pack);
     let definitions = load_noise_definitions(&pack.join("noise")).expect("noise definitions");
     let noises = NoiseSet::from_definitions(world_seed, &definitions);
@@ -170,6 +174,69 @@ fn main() {
         min_y: -64,
         max_y: 320,
     };
+    // The carvers a source chunk starts come from the biome at that chunk's corner, sampled in quart coordinates
+    // (the game asks for quart x, zero, quart z, which is the chunk's minimum block column at height zero), and
+    // the order of that biome's carver list is part of the seed.
+    let parameters = parameters_path.as_ref().map(|path| {
+        load_parameter_list(path).expect("the parameter list")
+    });
+    let axes = [
+        "temperature",
+        "vegetation",
+        "continents",
+        "erosion",
+        "depth",
+        "ridges",
+    ]
+    .map(|name| {
+        compile(&settings.router[name], &functions, &noises)
+            .unwrap_or_else(|error| panic!("{name} does not compile: {error:?}"))
+    });
+    let mut biome_carvers: std::collections::BTreeMap<String, Vec<(f32, CarverGeometry)>> =
+        std::collections::BTreeMap::new();
+    if parameters.is_some() {
+        for entry in std::fs::read_dir(pack.join("biome")).expect("a biome directory") {
+            let path = entry.expect("a biome file").path();
+            let name = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or_default()
+                .to_owned();
+            let text = std::fs::read_to_string(&path).expect("a biome file");
+            let value = ds_json::parse(&text).expect("valid json");
+            let Some(list) = value.get("carvers").and_then(ds_json::Value::as_array) else {
+                continue;
+            };
+            let mut carvers_here = Vec::new();
+            for id in list {
+                let Some(id) = id.as_str() else { continue };
+                let carver_name = id.rsplit(':').next().unwrap_or(id);
+                let carver_path = pack.join("carver").join(format!("{carver_name}.json"));
+                let Ok(carver_text) = std::fs::read_to_string(&carver_path) else {
+                    continue;
+                };
+                let carver_value = ds_json::parse(&carver_text).expect("valid json");
+                // A canyon does not parse as a cave and is not carved here. It still takes its slot in the list,
+                // because the index in the biome's carver list is part of the seed, so it goes in with a
+                // probability of zero: the draw happens and nothing is carved.
+                match parse_config(&carver_value) {
+                    Ok(config) => carvers_here.push((config.probability, CarverGeometry::from(&config))),
+                    Err(_) => {
+                        let placeholder = parse_config(
+                            &ds_json::parse(
+                                &std::fs::read_to_string(pack.join("carver/cave.json"))
+                                    .expect("a carver config"),
+                            )
+                            .expect("valid json"),
+                        )
+                        .expect("a readable carver config");
+                        carvers_here.push((0.0, CarverGeometry::from(&placeholder)));
+                    }
+                }
+            }
+            biome_carvers.insert(name, carvers_here);
+        }
+    }
     let dump_dir: Option<PathBuf> = arguments.next().map(PathBuf::from);
     for (probability, geometry) in &carvers {
         println!(
@@ -246,7 +313,27 @@ fn main() {
                 -64,
                 320,
                 &anchor,
-                |_, _| carvers.clone(),
+                |source_x, source_z| match parameters.as_ref() {
+                    None => carvers.clone(),
+                    Some(entries) => {
+                        let x = f64::from(source_x * 16);
+                        let z = f64::from(source_z * 16);
+                        let mut values = [0_i64; 6];
+                        for (index, axis) in axes.iter().enumerate() {
+                            values[index] = quantize(eval(axis, x, 0.0, z, &noises) as f32);
+                        }
+                        let target = TargetPoint::new(
+                            values[0], values[1], values[2], values[3], values[4], values[5],
+                        );
+                        nearest_biome(entries, &target)
+                            .and_then(|entry| {
+                                biome_carvers
+                                    .get(entry.biome.rsplit(':').next().unwrap_or(&entry.biome))
+                                    .cloned()
+                            })
+                            .unwrap_or_default()
+                    }
+                },
             )
         };
         mask_total += mask.count();
