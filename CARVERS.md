@@ -94,6 +94,13 @@ lists are identical to the block - 235, 309, 204, and two walks that remove noth
 this code both agree on. Those counts are in `cave`'s tests, so a change that breaks the walk fails there
 rather than in a comparison someone has to remember to run.
 
+One thing is open, and it is written down here rather than left in a head: a forked walk whose parent's
+`start_vertical_radius_multiplier` is not 1 carves three blocks more than the game, at the far `x` edge of the
+chunk. Everything else matches to the block, including forked walks whose multiplier is 1. Reproduce with
+`CarverBlocks 7 8 30 8 2.0 24 0.8` against `cave-blocks 7 8 30 8 2.0 24 0.8`: the game removes 258 blocks and
+this code removes 261, the extra three at `x = 15, y = 26, z = 8..10`. The fork's children take a start vertical
+multiplier of 1 from the call, which is where to look first.
+
 What is still missing is the driver around the walk: which chunks carve which, in what order, and how the
 resulting mask is applied to the chunk. That is `generateCarvingMask`, and it is the next piece.
 

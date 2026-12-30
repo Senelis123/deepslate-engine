@@ -4,7 +4,7 @@
 // does not touch the carver instance except to recurse, so no level, chunk or generator is needed: a recording
 // CarverOutput and a skip checker that never skips are enough to get every block the game would remove.
 //
-// Usage: java -cp "<libraries>:<server jar>:<classes>" CarverBlocks <seed> <x> <y> <z> <thickness> <maxSteps>
+// Usage: java -cp "<libraries>:<server jar>:<classes>" CarverBlocks <seed> <x> <y> <z> <thickness> <maxSteps> [startVertical]
 
 import java.lang.reflect.Method;
 import net.minecraft.util.valueproviders.ConstantFloat;
@@ -27,6 +27,7 @@ public final class CarverBlocks {
         double z = Double.parseDouble(args[3]);
         float thickness = Float.parseFloat(args[4]);
         int maxSteps = Integer.parseInt(args[5]);
+        double startVertical = args.length > 6 ? Double.parseDouble(args[6]) : 1.0;
 
         CaveWorldCarver carver = new CaveWorldCarver(
                 0.15f,
@@ -76,6 +77,6 @@ public final class CarverBlocks {
                 CarverOutput.class,
                 WorldCarver.CarveSkipChecker.class);
         tunnel.setAccessible(true);
-        tunnel.invoke(carver, new ChunkPos(0, 0), seed, x, y, z, 1.0, 1.0, thickness, 0.5f, 0.0f, 0, maxSteps, 1.0, out, checker);
+        tunnel.invoke(carver, new ChunkPos(0, 0), seed, x, y, z, 1.0, 1.0, thickness, 0.5f, 0.0f, 0, maxSteps, startVertical, out, checker);
     }
 }

@@ -77,6 +77,9 @@ pub struct TunnelStart {
     pub horizontal: f32,
     /// The configuration's vertical radius multiplier.
     pub vertical: f32,
+    /// The configuration's start vertical radius multiplier, which the game scales the vertical radius by as
+    /// well. A port that leaves it out carves a tunnel of the right width and the wrong height.
+    pub start_vertical: f32,
     /// The tunnel's thickness.
     pub thickness: f32,
     /// Which way it sets off.
@@ -98,6 +101,7 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
         mut z,
         horizontal,
         vertical,
+        start_vertical,
         thickness,
         mut yaw,
         mut pitch,
@@ -126,28 +130,30 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
         pitch_drift = pitch_drift * 0.9 + wobble_y * 2.0;
         yaw_drift = yaw_drift * 0.75 + wobble_x * 4.0;
         if step == split && thickness > 1.0 {
-            let left = random.next_float() * 0.5 + 0.5;
             let left_seed = random.next_long();
+            let left = random.next_float() * 0.5 + 0.5;
             let left_start = TunnelStart {
                 seed: left_seed,
                 x,
                 y,
                 z,
                 thickness: left,
+                start_vertical: 1.0,
                 yaw: yaw - std::f32::consts::FRAC_PI_2,
                 pitch: pitch / 3.0,
                 from_step: step,
                 ..*start
             };
             create_tunnel(&left_start, sink);
-            let right = random.next_float() * 0.5 + 0.5;
             let right_seed = random.next_long();
+            let right = random.next_float() * 0.5 + 0.5;
             let right_start = TunnelStart {
                 seed: right_seed,
                 x,
                 y,
                 z,
                 thickness: right,
+                start_vertical: 1.0,
                 yaw: yaw + std::f32::consts::FRAC_PI_2,
                 pitch: pitch / 3.0,
                 from_step: step,
@@ -168,7 +174,7 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
             y,
             z,
             radius_xz: size * f64::from(horizontal),
-            radius_y: size * f64::from(vertical),
+            radius_y: size * f64::from(start_vertical) * f64::from(vertical),
         });
         step += 1;
     }
@@ -236,6 +242,7 @@ mod tests {
             z,
             horizontal: 1.0,
             vertical: 1.0,
+            start_vertical: 1.0,
             thickness,
             yaw: 0.5,
             pitch: 0.0,
@@ -281,6 +288,7 @@ mod tests {
             z: 8.0,
             horizontal: 1.4,
             vertical: 0.7,
+            start_vertical: 1.0,
             thickness: 1.0,
             yaw: 0.5,
             pitch: 0.0,
@@ -368,6 +376,7 @@ mod tests {
                 z,
                 horizontal: 1.0,
                 vertical: 1.0,
+                start_vertical: 1.0,
                 thickness,
                 yaw: 0.5,
                 pitch: 0.0,

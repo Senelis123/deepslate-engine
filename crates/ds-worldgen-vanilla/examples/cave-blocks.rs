@@ -47,8 +47,8 @@ impl WalkSink for Printer {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     assert!(
-        args.len() == 6,
-        "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps>"
+        args.len() >= 6,
+        "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps> [startVertical]"
     );
     let seed: i64 = args[0].parse().expect("seed");
     let x: f64 = args[1].parse().expect("x");
@@ -56,6 +56,10 @@ fn main() {
     let z: f64 = args[3].parse().expect("z");
     let thickness: f32 = args[4].parse().expect("thickness");
     let max_steps: i32 = args[5].parse().expect("max steps");
+    let start_vertical: f32 = match args.get(6) {
+        Some(value) => value.parse().expect("start vertical"),
+        None => 1.0,
+    };
     let start = TunnelStart {
         seed,
         x,
@@ -63,6 +67,7 @@ fn main() {
         z,
         horizontal: 1.0,
         vertical: 1.0,
+        start_vertical,
         thickness,
         yaw: 0.5,
         pitch: 0.0,
