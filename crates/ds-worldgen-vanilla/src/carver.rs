@@ -309,6 +309,22 @@ pub fn parse_config(value: &ds_json::Value) -> Result<CarverConfig, String> {
     })
 }
 
+/// The carvers a biome lists, in the order it lists them, which is the order the seed depends on.
+pub fn parse_biome_carvers(value: &ds_json::Value) -> Result<Vec<String>, String> {
+    let items = value
+        .get("carvers")
+        .and_then(ds_json::Value::as_array)
+        .ok_or_else(|| "a biome has no carvers".to_owned())?;
+    items
+        .iter()
+        .map(|item| {
+            item.as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| "a carver list holds something that is not a string".to_owned())
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +346,21 @@ mod tests {
     }
 
     /// The cave carver's configuration as the pack writes it, with the fields that matter.
+    #[test]
+    fn a_biome_lists_its_carvers_in_order() {
+        let text = r#"{"carvers":["minecraft:cave","minecraft:cave_extra_underground","minecraft:canyon"]}"#;
+        let carvers =
+            parse_biome_carvers(&ds_json::parse(text).expect("valid json")).expect("a list");
+        assert_eq!(
+            carvers,
+            vec![
+                "minecraft:cave".to_owned(),
+                "minecraft:cave_extra_underground".to_owned(),
+                "minecraft:canyon".to_owned()
+            ]
+        );
+    }
+
     #[test]
     fn the_cave_carver_config_reads() {
         let text = r#"{"type":"minecraft:cave","count":{"type":"minecraft:very_biased_to_bottom","max_inclusive":14,"min_inclusive":0},"floor_level":{"type":"minecraft:uniform","max_exclusive":-0.4,"min_inclusive":-1.0},"horizontal_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":1.4,"min_inclusive":0.7},"probability":0.15,"room_vertical_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":0.9,"min_inclusive":0.1},"thickness":{"type":"minecraft:trapezoid","max":3.0,"min":0.0,"plateau":1.0},"vertical_radius_multiplier":{"type":"minecraft:uniform","max_exclusive":1.3,"min_inclusive":0.8},"weird_thickness_bias":true,"y":{"type":"minecraft:uniform","max_inclusive":{"absolute":180},"min_inclusive":{"above_bottom":8}}}"#;

@@ -329,6 +329,22 @@ pub fn generate_carving_mask(
     (mask, stats)
 }
 
+impl From<&crate::carver::CarverConfig> for CarverGeometry {
+    fn from(config: &crate::carver::CarverConfig) -> Self {
+        Self {
+            count: config.count,
+            height: config.y,
+            thickness: config.thickness,
+            weird_thickness_bias: config.weird_thickness_bias,
+            horizontal: config.horizontal,
+            vertical: config.vertical,
+            start_vertical: config.start_vertical,
+            floor: config.floor,
+            room_vertical: config.room_vertical,
+        }
+    }
+}
+
 #[cfg(test)]
 mod driver_tests {
     use super::*;
