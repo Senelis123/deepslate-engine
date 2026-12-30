@@ -16,12 +16,12 @@ const LENGTH: usize = 65_536;
 /// A quarter turn in table entries, which is how the game turns a sine into a cosine.
 const QUARTER: f64 = 16_384.0;
 
-fn table() -> &'static [f32; LENGTH] {
-    static TABLE: OnceLock<Box<[f32; LENGTH]>> = OnceLock::new();
+fn table() -> &'static [f32] {
+    static TABLE: OnceLock<Vec<f32>> = OnceLock::new();
     TABLE.get_or_init(|| {
-        let mut values = Box::new([0.0_f32; LENGTH]);
-        for (index, value) in values.iter_mut().enumerate() {
-            *value = ((index as f64) * std::f64::consts::PI * 2.0 / LENGTH as f64).sin() as f32;
+        let mut values = Vec::with_capacity(LENGTH);
+        for index in 0..LENGTH {
+            values.push((index as f64 * std::f64::consts::PI * 2.0 / LENGTH as f64).sin() as f32);
         }
         values
     })
