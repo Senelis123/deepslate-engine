@@ -18,6 +18,7 @@ pub mod climate;
 pub mod compile;
 pub mod density;
 pub mod provider;
+pub mod surface;
 pub mod trig;
 
 use std::collections::{BTreeMap, BTreeSet};
