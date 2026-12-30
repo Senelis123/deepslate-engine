@@ -161,8 +161,15 @@ fn main() {
             for _ in 0..tunnels {
                 let yaw = random.next_float() * std::f32::consts::TAU;
                 let pitch = (random.next_float() - 0.5) / 4.0;
-                let thickness = geometry.thickness.sample(&mut random);
-                println!("tunnel yaw {yaw} pitch {pitch} thickness {thickness}");
+                // The game's getThickness asks nextInt(10) whenever the weird bias is on, before it maybe
+                // draws two more floats; leaving that draw out shifts every value after it.
+                let mut thickness = geometry.thickness.sample(&mut random);
+                if geometry.weird_thickness_bias && random.next_int_bounded(10) == 0 {
+                    thickness *= 1.0 + random.next_float() * random.next_float() * 3.0;
+                }
+                let steps = 64 - random.next_int_bounded(16);
+                let seed = random.next_long();
+                println!("tunnel yaw {yaw} pitch {pitch} thickness {thickness} steps {steps} seed {seed}");
             }
         }
         return;
