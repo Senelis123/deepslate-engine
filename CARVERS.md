@@ -103,10 +103,17 @@ the twenty-three ellipsoids that walk produces, taken on its own, matches the ga
 block (`tools/parity/EllipsoidOne.java` against `cave-blocks one ...`). So the shapes are right and the
 difference is in which tunnels the walk produces - one tunnel too many, somewhere after the fork.
 
-`ds_worldgen_vanilla::carving::CarvingMask` is the mask itself, with the game's column-major layout and the
-rule that a shape reaching outside the chunk or the span is dropped rather than clamped. What is still missing
-is the driver around it: which chunks carve which, in what order, and how the mask lands on the chunk. That is
-`generateCarvingMask`, and it is the next piece.
+`ds_worldgen_vanilla::carving` is the driver and the mask: `CarvingMask` with the game's column-major layout and
+the rule that a shape reaching outside the chunk or the span is dropped rather than clamped, `carve` with the
+per-carve draws in the game's order, and `generate_carving_mask` with the neighbourhood loop.
+
+Two things it does not do yet, both written here rather than left to be discovered:
+
+- **rooms are not implemented.** One start in four is a room rather than a tunnel, and the room draws its own
+  thickness and its own vertical radius. Those starts are counted (`CarveStats::rooms_skipped`) and skipped, so a
+  mask from this code is missing roughly a quarter of the cave starts rather than being quietly wrong.
+- the driver is not yet compared against the game's own carving mask, because that needs a generator to ask. Its
+  parts are compared (the start draw, the walk, the ellipsoid, the mask layout); the loop around them is not.
 
 ## How it will be checked
 

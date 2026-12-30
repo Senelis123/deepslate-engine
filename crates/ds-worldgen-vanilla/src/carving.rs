@@ -10,7 +10,11 @@
 //! from the bottom and seven in from the top. Carving outside the span is dropped rather than clamped, which is
 //! what the game's bit set does too, because a shape that reaches past the span has nothing to remove there.
 
-use crate::carver::CarveOutput;
+use ds_noise::legacy::LegacyRandom;
+
+use crate::carver::{CarveOutput, carve_ellipsoid};
+use crate::cave::{Tunnel, TunnelStart, WalkSink, can_reach, carve_start, create_tunnel};
+use crate::provider::{AnchorContext, FloatProvider, HeightProvider, IntProvider};
 
 /// Which blocks of one chunk a carving removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,5 +142,241 @@ mod tests {
         mask.set(0, 320, 0);
         assert_eq!(mask.count(), 0);
         assert!(!mask.contains(-1, 0, 0));
+    }
+}
+
+/// What one carver's configuration says about the tunnels it makes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarverGeometry {
+    /// How many tunnels this carver starts in a chunk.
+    pub count: IntProvider,
+    /// Where a tunnel may start vertically.
+    pub height: HeightProvider,
+    /// The tunnel's thickness.
+    pub thickness: FloatProvider,
+    /// Whether the thickness is biased by the weird rule: one draw in ten, scaled by up to four.
+    pub weird_thickness_bias: bool,
+    /// The horizontal radius multiplier.
+    pub horizontal: FloatProvider,
+    /// The vertical radius multiplier.
+    pub vertical: FloatProvider,
+    /// The start vertical radius multiplier.
+    pub start_vertical: FloatProvider,
+    /// How far above the floor a tunnel stops.
+    pub floor: FloatProvider,
+}
+
+/// How far a carver reaches, in chunks. The game's own default, which the cave carver does not override.
+pub const RANGE: i32 = 4;
+
+/// What a carver did in a chunk.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CarveStats {
+    /// How many tunnels walked.
+    pub tunnels: u32,
+    /// How many starts were rooms, which are not implemented yet and are skipped.
+    pub rooms_skipped: u32,
+}
+
+/// One carver's carve in one chunk: every tunnel it starts, walked into `mask`.
+///
+/// The draws are the game's, in the game's order: how many tunnels, then per tunnel its position, its three
+/// radius multipliers, its floor, the room-or-tunnel draw, and then the walk's own four draws. Rooms are not
+/// implemented; a start that would be a room is counted and skipped, which is a known gap rather than a silent
+/// difference.
+#[allow(clippy::too_many_arguments)]
+pub fn carve(
+    random: &mut LegacyRandom,
+    this_chunk: (i32, i32),
+    source_chunk: (i32, i32),
+    context: &AnchorContext,
+    geometry: &CarverGeometry,
+    mask: &mut CarvingMask,
+    stats: &mut CarveStats,
+) {
+    let steps_limit = (RANGE * 2 - 1) * 16;
+    let count = geometry.count.sample(random);
+    for _ in 0..count {
+        let x = f64::from(source_chunk.0 * 16 + random.next_int_bounded(16));
+        let y = f64::from(geometry.height.sample(random, context));
+        let z = f64::from(source_chunk.1 * 16 + random.next_int_bounded(16));
+        let horizontal = geometry.horizontal.sample(random);
+        let vertical = geometry.vertical.sample(random);
+        let start_vertical = geometry.start_vertical.sample(random);
+        let _floor = geometry.floor.sample(random);
+        if random.next_int_bounded(4) == 0 {
+            stats.rooms_skipped += 1;
+            continue;
+        }
+        let start = carve_start(random, steps_limit, |r| {
+            let thickness = geometry.thickness.sample(r);
+            if geometry.weird_thickness_bias && r.next_int_bounded(10) == 0 {
+                thickness * (1.0 + r.next_float() * r.next_float() * 3.0)
+            } else {
+                thickness
+            }
+        });
+        let mut sink = MaskSink {
+            chunk: this_chunk,
+            mask,
+        };
+        create_tunnel(
+            &TunnelStart {
+                seed: start.seed,
+                x,
+                y,
+                z,
+                horizontal,
+                vertical,
+                start_vertical,
+                thickness: start.thickness,
+                yaw: start.yaw,
+                pitch: start.pitch,
+                from_step: 0,
+                max_steps: start.steps,
+            },
+            &mut sink,
+        );
+        stats.tunnels += 1;
+    }
+}
+
+/// A walk that writes into one chunk's mask.
+struct MaskSink<'a> {
+    chunk: (i32, i32),
+    mask: &'a mut CarvingMask,
+}
+
+impl WalkSink for MaskSink<'_> {
+    fn reaches(&mut self, x: f64, z: f64, step: i32, max_steps: i32, thickness: f32) -> bool {
+        can_reach(self.chunk.0, self.chunk.1, x, z, step, max_steps, thickness)
+    }
+
+    fn carve(&mut self, tunnel: &Tunnel) {
+        carve_ellipsoid(
+            self.chunk.0,
+            self.chunk.1,
+            tunnel.x,
+            tunnel.y,
+            tunnel.z,
+            tunnel.radius_xz,
+            tunnel.radius_y,
+            self.mask,
+            |_, _, _, _| false,
+        );
+    }
+}
+
+/// Build the mask for one chunk from every carver its neighbourhood starts.
+///
+/// The neighbourhood is the eight chunks around it in each direction, and the carvers are the ones the *source*
+/// chunk's biome lists, resolved at that chunk's minimum corner in quart coordinates and at quart height zero.
+/// `carvers_at` answers that question for a source chunk; it returns each carver's probability and geometry in
+/// the biome's own order, because the index in that list is part of the seed.
+pub fn generate_carving_mask(
+    world_seed: i64,
+    chunk: (i32, i32),
+    min_y: i32,
+    max_y: i32,
+    context: &AnchorContext,
+    mut carvers_at: impl FnMut(i32, i32) -> Vec<(f32, CarverGeometry)>,
+) -> (CarvingMask, CarveStats) {
+    let mut mask = CarvingMask::new(min_y, max_y);
+    let mut stats = CarveStats::default();
+    let mut random = LegacyRandom::new(0);
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            let source = (chunk.0 + dx, chunk.1 + dz);
+            for (index, (probability, geometry)) in carvers_at(source.0, source.1).iter().enumerate() {
+                random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
+                if random.next_float() > *probability {
+                    continue;
+                }
+                carve(
+                    &mut random,
+                    chunk,
+                    source,
+                    context,
+                    geometry,
+                    &mut mask,
+                    &mut stats,
+                );
+            }
+        }
+    }
+    (mask, stats)
+}
+
+#[cfg(test)]
+mod driver_tests {
+    use super::*;
+    fn geometry() -> CarverGeometry {
+        CarverGeometry {
+            count: IntProvider::Uniform { min: 1, max: 3 },
+            height: HeightProvider {
+                min: crate::provider::VerticalAnchor::Absolute(20),
+                max: crate::provider::VerticalAnchor::Absolute(40),
+            },
+            thickness: FloatProvider::Uniform { min: 0.7, max: 1.4 },
+            weird_thickness_bias: false,
+            horizontal: FloatProvider::Uniform { min: 1.0, max: 1.0 },
+            vertical: FloatProvider::Uniform { min: 1.0, max: 1.0 },
+            start_vertical: FloatProvider::Uniform { min: 1.0, max: 1.0 },
+            floor: FloatProvider::Uniform { min: 0.0, max: 0.0 },
+        }
+    }
+
+    fn context() -> AnchorContext {
+        AnchorContext {
+            min_y: -64,
+            max_y: 320,
+        }
+    }
+
+    /// The same seed, the same chunk and the same carvers carve the same blocks.
+    #[test]
+    fn the_mask_is_deterministic() {
+        let one = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
+            vec![(0.15, geometry())]
+        });
+        let two = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
+            vec![(0.15, geometry())]
+        });
+        assert_eq!(one.0, two.0);
+        assert!(one.1.tunnels > 0, "a carver with probability 0.15 starts somewhere");
+    }
+
+    /// Everything the mask holds is inside the chunk and inside the span it was built with.
+    #[test]
+    fn nothing_is_carved_outside_the_span() {
+        let (mask, _) = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
+            vec![(1.0, geometry())]
+        });
+        assert!(mask.count() > 0);
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in -64..320 {
+                    if mask.contains(x, y, z) {
+                        assert!(y >= mask.min_y() && y < mask.max_y());
+                    }
+                }
+            }
+        }
+        assert!(!mask.contains(0, -64, 0));
+        assert!(!mask.contains(0, 313, 0));
+    }
+
+    /// The index in the biome's carver list is part of the seed, so swapping two carvers changes the mask.
+    #[test]
+    fn the_carver_index_is_part_of_the_seed() {
+        let mut other = geometry();
+        other.thickness = FloatProvider::Uniform { min: 1.4, max: 1.4 };
+        let one = generate_carving_mask(1, (0, 0), -63, 313, &context(), |_, _| {
+            vec![(0.5, geometry()), (0.5, other)]
+        });
+        let two = generate_carving_mask(1, (0, 0), -63, 313, &context(), |_, _| {
+            vec![(0.5, other), (0.5, geometry())]
+        });
+        assert_ne!(one.0, two.0);
     }
 }
