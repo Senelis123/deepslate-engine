@@ -211,6 +211,7 @@ fn main() {
     }
     blocks.sort();
     println!("blocks {}", blocks.len());
+    println!("rooms {} tunnels {}", stats.rooms, stats.tunnels);
     for block in blocks.iter().take(5) {
         println!("first {block}");
     }
