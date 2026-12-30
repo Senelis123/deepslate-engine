@@ -19,15 +19,14 @@ use std::time::Instant;
 
 use ds_chunk::decode_chunk as decode_sections;
 use ds_nbt::Tag;
-use ds_worldgen_vanilla::aquifer::{
-    Aquifer, Fluid, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y,
-};
+use ds_worldgen_vanilla::aquifer::{Fluid, Substance};
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::carving::{
     CarveStats, CarverGeometry, CarvingMask, carve, generate_carving_mask,
 };
 use ds_worldgen_vanilla::compile::{compile, eval};
+use ds_worldgen_vanilla::generate::VanillaStages;
 use ds_worldgen_vanilla::provider::AnchorContext;
 use ds_worldgen_vanilla::{
     DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
@@ -61,13 +60,6 @@ fn coordinate(root: &Tag, key: &str) -> i32 {
 }
 
 /// One node of the aquifer's configuration, which the settings file keeps beside the router.
-fn node(aquifers: &ds_json::Value, key: &str) -> ds_json::Value {
-    aquifers
-        .get(key)
-        .unwrap_or_else(|| panic!("the settings name the aquifer's {key}"))
-        .clone()
-}
-
 fn index(kind: Kind) -> usize {
     match kind {
         Kind::Solid => 0,
@@ -108,57 +100,11 @@ fn main() {
     let functions = DensityFunctions::load(&pack.join("density_function")).expect("functions");
     let settings =
         load_noise_settings(&pack.join("noise_settings/overworld.json")).expect("settings");
+    // One assembled generator, so the comparison measures the engine's own stages rather than a second copy of
+    // them living in this file.
+    let stages = VanillaStages::load(&pack, world_seed).expect("the vanilla stages");
     let density =
         compile(&settings.router["final_density"], &functions, &noises).expect("final density");
-    let aquifers = &settings
-        .document
-        .get("aquifers")
-        .expect("the settings name the aquifer's noises");
-    let barrier = compile(&node(aquifers, "barrier"), &functions, &noises).expect("barrier noise");
-    let floodedness = compile(
-        &node(aquifers, "fluid_level_floodedness"),
-        &functions,
-        &noises,
-    )
-    .expect("floodedness noise");
-    let spread =
-        compile(&node(aquifers, "fluid_level_spread"), &functions, &noises).expect("spread noise");
-    let lava = compile(&node(aquifers, "lava"), &functions, &noises).expect("lava noise");
-    let exclusion =
-        compile(&node(aquifers, "exclusion"), &functions, &noises).expect("exclusion function");
-    let surface =
-        compile(&node(aquifers, "surface_level"), &functions, &noises).expect("surface level");
-
-    let floodedness = |x: i32, y: i32, z: i32| {
-        eval(
-            &floodedness,
-            f64::from(x),
-            f64::from(y),
-            f64::from(z),
-            &noises,
-        )
-    };
-    let spread =
-        |x: i32, y: i32, z: i32| eval(&spread, f64::from(x), f64::from(y), f64::from(z), &noises);
-    let barrier =
-        |x: i32, y: i32, z: i32| eval(&barrier, f64::from(x), f64::from(y), f64::from(z), &noises);
-    let lava =
-        |x: i32, y: i32, z: i32| eval(&lava, f64::from(x), f64::from(y), f64::from(z), &noises);
-    let exclusion = |x: i32, y: i32, z: i32| {
-        eval(
-            &exclusion,
-            f64::from(x),
-            f64::from(y),
-            f64::from(z),
-            &noises,
-        )
-    };
-    let factory = noises
-        .world()
-        .expect("a world seed")
-        .source("minecraft:aquifer");
-    let at = |x: i32, y: i32, z: i32| factory.at(x, y, z);
-
     let carvers: Vec<(f32, CarverGeometry)> = carver_ids
         .iter()
         .map(|id| {
@@ -245,10 +191,6 @@ fn main() {
             geometry.height.max.resolve(&anchor)
         );
     }
-
-    let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
-        eval(&surface, f64::from(x), 0.0, f64::from(z), &noises).floor() as i32
-    });
 
     let bytes = std::fs::read(&region).expect("the region file");
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
@@ -417,26 +359,11 @@ fn main() {
             );
         }
         let chunk_z = coordinate(&root, "zPos");
-        // The game takes the highest surface over the box its own cells cover, which reaches one cell past the
-        // chunk on the west and south and a cell and a half past on the east and north.
-        let highest = levels.max_in(
-            chunk_x * 16 - 16,
-            chunk_z * 16 - 16,
-            chunk_x * 16 + 25,
-            chunk_z * 16 + 25,
+        let substances = stages.substances(
+            (chunk_x, chunk_z_for_mask),
+            if carvers.is_empty() { None } else { Some(&mask) },
         );
-        let skip = skip_sampling_above_y(highest);
-        let mut aquifer = Aquifer::new(
-            &mut levels,
-            GlobalFluid::overworld(settings.sea_level),
-            skip,
-            &floodedness,
-            &spread,
-            &barrier,
-            &lava,
-            &exclusion,
-            &at,
-        );
+        let span = usize::try_from(stages.max_y() - stages.min_y()).expect("a positive span");
         for section in &sections {
             for local_y in 0..16 {
                 let y = i32::from(section.y) * 16 + local_y;
@@ -444,13 +371,6 @@ fn main() {
                     for x in 0..16_i32 {
                         let block_x = chunk_x * 16 + x;
                         let block_z = chunk_z * 16 + z;
-                        let value = eval(
-                            &density,
-                            f64::from(block_x),
-                            f64::from(y),
-                            f64::from(block_z),
-                            &noises,
-                        );
                         let carved = !carvers.is_empty() && mask.contains(x, y, z);
                         if carved {
                             mask_y_min = mask_y_min.min(y);
@@ -462,8 +382,9 @@ fn main() {
                                 mask_disagree += 1;
                             }
                         }
-                        let density_here = if carved { 0.0 } else { value };
-                        let substance = aquifer.substance(block_x, y, block_z, density_here);
+                        let column = (z * 16 + x) as usize;
+                        let height = usize::try_from(y - stages.min_y()).expect("inside the span");
+                        let substance = substances[column * span + height];
                         let ours = match substance {
                             Substance::Solid => Kind::Solid,
                             Substance::Water | Substance::Lava => Kind::Fluid,
@@ -496,6 +417,16 @@ fn main() {
                         // The aquifer's own decisions, separated from everything the carvers do: only blocks
                         // where the density already agrees that there is no rock, so a difference here is the
                         // aquifer's and not a cave we have not dug.
+                        // This is the one place the comparison still asks the density function directly,
+                        // because the question is about the density itself rather than about what the generator
+                        // did with it.
+                        let value = eval(
+                            &density,
+                            f64::from(block_x),
+                            f64::from(y),
+                            f64::from(block_z),
+                            &noises,
+                        );
                         if value <= 0.0 && expected != Kind::Solid {
                             open_total += 1;
                             if ours == expected {
