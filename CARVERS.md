@@ -46,12 +46,14 @@ before setting it again. The floats this produces are compared against the game'
 2. **`WorldCarver.carveEllipsoid`**, the shared ellipsoid walk. Done, and it carves the game's own blocks in the
    game's own order: the vertical loop runs downwards, and the vertical centre sits half a block below the height
    where the horizontal ones sit half a block above.
-3. **`CaveWorldCarver.carve`**: the tunnel walk. Ported, **not yet matching**: asked to carve the same chunk with
-   the same configuration and the same seed, our walk carves 821 blocks where the game carves 114, over the same
-   extent. The number of ellipsoids is therefore wrong by about seven, so one of the loop bounds or the reach
-   test is misread rather than the geometry being slightly off. The port was written and pulled back out until it
-   matches, so what is in the tree is the pieces that are verified: the distributions, the ellipsoid walk, the
-   thickness and the trig. The rest of the walk's shape is described below and was read from the bytecode. It picks a starting point from `y`, a thickness from
+3. **`CaveWorldCarver.carve`**: the tunnel walk. Ported and **not yet matching**, and the port is out of the tree
+   until it does. Asked to walk one tunnel with fixed parameters, the game carves 142 blocks and the port carves
+   89; the first ellipsoid is identical, block for block, and the two diverge at the second. So the loop bounds,
+   the geometry and the ellipsoid are right and something in the per-step arithmetic is not: the yaw and pitch
+   wander is where to look, not the walk's structure.
+
+   What is in the tree is the pieces that are verified: the distributions, the ellipsoid walk, the thickness, the
+   trig, and the start draw. It picks a starting point from `y`, a thickness from
    `thickness` and `weird_thickness_bias`, a count from `count`, then walks each tunnel in steps of 0.7 blocks
    with a horizontal and vertical radius that wander, occasionally opening a room (`createRoom`) and occasionally
    splitting. `shouldSkip` decides which ellipsoid blocks are left alone.
