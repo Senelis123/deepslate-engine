@@ -14,6 +14,7 @@ use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
 use ds_worldgen_vanilla::provider::AnchorContext;
 
 struct RecordingSink<'a> {
+    chunk: (i32, i32),
     mask: &'a mut CarvingMask,
 }
 
@@ -24,8 +25,8 @@ impl WalkSink for RecordingSink<'_> {
 
     fn carve(&mut self, tunnel: &Tunnel) {
         ds_worldgen_vanilla::carver::carve_ellipsoid(
-            0,
-            0,
+            self.chunk.0,
+            self.chunk.1,
             tunnel.x,
             tunnel.y,
             tunnel.z,
@@ -53,20 +54,36 @@ fn main() {
             .get(7)
             .and_then(|value| value.parse().ok())
             .unwrap_or(1.0);
+        let number = |index: usize, fallback: f32| -> f32 {
+            arguments
+                .get(index)
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(fallback)
+        };
+        let horizontal = number(8, 1.0);
+        let vertical = number(9, 1.0);
+        let yaw = number(10, 0.5);
+        let pitch = number(11, 0.0);
         let mut mask = CarvingMask::new(-64, 320);
-        let mut sink = RecordingSink { mask: &mut mask };
+        let mut sink = RecordingSink {
+            chunk: (
+                (start.0 / 16.0).floor() as i32,
+                (start.2 / 16.0).floor() as i32,
+            ),
+            mask: &mut mask,
+        };
         create_tunnel(
             &TunnelStart {
                 seed,
                 x: start.0,
                 y: start.1,
                 z: start.2,
-                horizontal: 1.0,
-                vertical: 1.0,
+                horizontal,
+                vertical,
                 start_vertical,
                 thickness,
-                yaw: 0.5,
-                pitch: 0.0,
+                yaw,
+                pitch,
                 from_step: 0,
                 max_steps,
             },
