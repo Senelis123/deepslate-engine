@@ -1,0 +1,76 @@
+//! The blocks our cave walk removes, printed the way the game's own carver prints them.
+//!
+//! Compare with `tools/parity/CarverBlocks.java`: same parameters, same lines, and a diff that is either empty
+//! or a list of the blocks the two disagree about.
+
+use ds_worldgen_vanilla::carver::{carve_ellipsoid, CarveOutput};
+use ds_worldgen_vanilla::cave::{create_tunnel, Tunnel, TunnelStart, WalkSink};
+
+struct Printer {
+    blocks: Vec<(i32, i32, i32)>,
+}
+
+impl CarveOutput for Printer {
+    fn carve(&mut self, x: i32, y: i32, z: i32) {
+        self.blocks.push((x, y, z));
+    }
+
+    fn min_y(&self) -> i32 {
+        -64
+    }
+
+    fn max_y(&self) -> i32 {
+        320
+    }
+}
+
+impl WalkSink for Printer {
+    fn reaches(&mut self, _x: f64, _z: f64, _step: i32, _max: i32, _t: f32) -> bool {
+        true
+    }
+
+    fn carve(&mut self, tunnel: &Tunnel) {
+        carve_ellipsoid(
+            0,
+            0,
+            tunnel.x,
+            tunnel.y,
+            tunnel.z,
+            tunnel.radius_xz,
+            tunnel.radius_y,
+            self,
+            |_, _, _, _| false,
+        );
+    }
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    assert!(args.len() == 6, "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps>");
+    let seed: i64 = args[0].parse().expect("seed");
+    let x: f64 = args[1].parse().expect("x");
+    let y: f64 = args[2].parse().expect("y");
+    let z: f64 = args[3].parse().expect("z");
+    let thickness: f32 = args[4].parse().expect("thickness");
+    let max_steps: i32 = args[5].parse().expect("max steps");
+    let start = TunnelStart {
+        seed,
+        x,
+        y,
+        z,
+        horizontal: 1.0,
+        vertical: 1.0,
+        thickness,
+        yaw: 0.5,
+        pitch: 0.0,
+        from_step: 0,
+        max_steps,
+    };
+    let mut printer = Printer { blocks: Vec::new() };
+    create_tunnel(&start, &mut printer);
+    printer.blocks.sort_unstable();
+    printer.blocks.dedup();
+    for (bx, by, bz) in &printer.blocks {
+        println!("block {bx} {by} {bz}");
+    }
+}

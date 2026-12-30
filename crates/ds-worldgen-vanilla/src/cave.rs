@@ -307,6 +307,85 @@ mod tests {
         );
     }
 
+    /// The blocks the game's own carver removes for the same walk, counted from
+    /// `tools/parity/CarverBlocks.java`. A walk is only the game's if it removes the same set, and a set that
+    /// differs by one block is a float that differs by one ulp or a draw that comes one step early.
+    #[test]
+    fn the_walk_carves_what_the_game_carves() {
+        use crate::carver::{carve_ellipsoid, CarveOutput};
+
+        struct Counter {
+            blocks: std::collections::BTreeSet<(i32, i32, i32)>,
+        }
+
+        impl CarveOutput for Counter {
+            fn carve(&mut self, x: i32, y: i32, z: i32) {
+                self.blocks.insert((x, y, z));
+            }
+
+            fn min_y(&self) -> i32 {
+                -64
+            }
+
+            fn max_y(&self) -> i32 {
+                320
+            }
+        }
+
+        impl WalkSink for Counter {
+            fn reaches(&mut self, _x: f64, _z: f64, _step: i32, _max: i32, _t: f32) -> bool {
+                true
+            }
+
+            fn carve(&mut self, tunnel: &Tunnel) {
+                carve_ellipsoid(
+                    0,
+                    0,
+                    tunnel.x,
+                    tunnel.y,
+                    tunnel.z,
+                    tunnel.radius_xz,
+                    tunnel.radius_y,
+                    self,
+                    |_, _, _, _| false,
+                );
+            }
+        }
+
+        // seed, x, y, z, thickness, steps, blocks the game removes
+        let cases: [(i64, f64, f64, f64, f32, i32, usize); 5] = [
+            (42, 8.0, 30.0, 8.0, 1.0, 20, 235),
+            (7, 8.0, 30.0, 8.0, 2.0, 24, 309),
+            (12345, -40.0, 20.0, -40.0, 1.3, 16, 0),
+            (999, 100.0, 15.0, -60.0, 0.8, 32, 0),
+            (42, 8.0, 30.0, 8.0, 1.0, 40, 204),
+        ];
+        for (seed, x, y, z, thickness, max_steps, expected) in cases {
+            let start = TunnelStart {
+                seed,
+                x,
+                y,
+                z,
+                horizontal: 1.0,
+                vertical: 1.0,
+                thickness,
+                yaw: 0.5,
+                pitch: 0.0,
+                from_step: 0,
+                max_steps,
+            };
+            let mut counter = Counter {
+                blocks: std::collections::BTreeSet::new(),
+            };
+            create_tunnel(&start, &mut counter);
+            assert_eq!(
+                counter.blocks.len(),
+                expected,
+                "seed {seed} at {x},{y},{z} with thickness {thickness} over {max_steps} steps"
+            );
+        }
+    }
+
     #[test]
     fn a_walk_that_cannot_reach_stops() {
         let recorder = walk(42, 8000.0, 30.0, 8000.0, 1.0, 20);

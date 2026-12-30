@@ -74,8 +74,16 @@ a hundred-step walk and moves the last ellipsoid by a block. `ds_worldgen_vanill
 returns the game's own values.
 
 `ds_worldgen_vanilla::cave` is that description in code: the walk, the fork, the reach test and the four draws
-a carve makes before its walk starts. What it does not have yet is the comparison that would make it a claim:
-the game's own carver, asked to carve a chunk, printing every block it removes, diffed against ours.
+a carve makes before its walk starts. It is checked against the game rather than argued, and the check is
+`tools/parity/CarverBlocks.java`: the walk does not touch the carver instance except to recurse, so a recording
+`CarverOutput` and a skip checker that never skips are enough to make the game print every block it removes,
+with no level or chunk generator needed. Five parameter sets, one of them thick enough to fork, and the two
+lists are identical to the block - 235, 309, 204, and two walks that remove nothing at all, which the game and
+this code both agree on. Those counts are in `cave`'s tests, so a change that breaks the walk fails there
+rather than in a comparison someone has to remember to run.
+
+What is still missing is the driver around the walk: which chunks carve which, in what order, and how the
+resulting mask is applied to the chunk. That is `generateCarvingMask`, and it is the next piece.
 
 ## How it will be checked
 
