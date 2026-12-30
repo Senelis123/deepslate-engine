@@ -349,7 +349,7 @@ mod tests {
             FloatProvider::Trapezoid {
                 min: 0.0,
                 max: 3.0,
-                plateau: 1.0
+                plateau: 1.0,
             }
         );
     }
