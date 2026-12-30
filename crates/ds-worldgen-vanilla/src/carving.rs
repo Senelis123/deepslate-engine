@@ -12,7 +12,7 @@
 
 use ds_noise::legacy::LegacyRandom;
 
-use crate::carver::{CarveOutput, carve_ellipsoid};
+use crate::carver::{CarveOutput, carve_ellipsoid, skip_below_floor};
 use crate::cave::{Tunnel, TunnelStart, WalkSink, can_reach, carve_start, create_tunnel};
 use crate::provider::{AnchorContext, FloatProvider, HeightProvider, IntProvider};
 
@@ -228,7 +228,9 @@ pub fn carve(
                 size,
                 size * room_vertical,
                 mask,
-                |_, offset_y, _, _| offset_y < f64::from(floor_level),
+                |dx, dy, dz, _| {
+                    skip_below_floor(dx, dy, dz, f64::from(floor_level))
+                },
             );
             stats.rooms += 1;
             tunnels = 1 + random.next_int_bounded(4);
@@ -295,7 +297,7 @@ impl WalkSink for MaskSink<'_> {
             tunnel.radius_xz,
             tunnel.radius_y,
             self.mask,
-            |_, offset_y, _, _| offset_y < self.floor,
+            |dx, dy, dz, _| skip_below_floor(dx, dy, dz, self.floor),
         );
     }
 }

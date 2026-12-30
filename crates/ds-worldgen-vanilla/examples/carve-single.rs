@@ -70,7 +70,7 @@ fn main() {
             size,
             size * vertical,
             &mut mask,
-            |_, offset_y, _, _| offset_y < floor,
+            |dx, dy, dz, _| ds_worldgen_vanilla::carver::skip_below_floor(dx, dy, dz, floor),
         );
         let mut blocks: Vec<String> = Vec::new();
         for bx in 0..16 {

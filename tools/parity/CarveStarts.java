@@ -5,6 +5,7 @@
 //
 // Usage: java -cp "<libraries>:<server jar>:<classes>" CarveStarts <seed> <targetX> <targetZ> <packDir>
 
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -22,6 +23,7 @@ import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.carver.CaveWorldCarver;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.carver.WorldCarver;
 
 public final class CarveStarts {
@@ -116,7 +118,10 @@ public final class CarveStarts {
                     return 319;
                 }
             };
-            WorldCarver.CarveSkipChecker checker = (dx, dy, dz, height) -> dy < floor;
+            // The game's skip test is the floor and the ellipsoid in one call; a checker that tests only the
+            // floor carves a cylinder and looks right until it is compared against a real carve.
+            WorldCarver.CarveSkipChecker checker =
+                (dx, dy, dz, height) -> dy <= floor || dx * dx + dy * dy + dz * dz >= 1.0;
             java.lang.reflect.Method room = CaveWorldCarver.class.getDeclaredMethod(
                 "createRoom", ChunkPos.class, double.class, double.class, double.class, float.class,
                 double.class, CarverOutput.class, WorldCarver.CarveSkipChecker.class);
@@ -129,6 +134,47 @@ public final class CarveStarts {
             for (String line : sorted.subList(0, Math.min(3, sorted.size()))) {
                 System.out.println("first " + line);
             }
+            return;
+        }
+        if (args[0].equals("logdraws")) {
+            // The game's own draw sequence for one source chunk, logged as it happens. Everything else in this
+            // file reimplements the draws; this does not.
+            long seed = Long.parseLong(args[1]);
+            int index = Integer.parseInt(args[2]);
+            int sourceX = Integer.parseInt(args[3]);
+            int sourceZ = Integer.parseInt(args[4]);
+            Path pack = Path.of(args[5]);
+            CaveWorldCarver carver = index == 0
+                ? load(pack.resolve("carver/cave.json"))
+                : load(pack.resolve("carver/cave_extra_underground.json"));
+            WorldgenRandom real = new WorldgenRandom(new LegacyRandomSource(0L));
+            real.setLargeFeatureSeed(seed + index, sourceX, sourceZ);
+            RandomSource logged = (RandomSource) Proxy.newProxyInstance(
+                RandomSource.class.getClassLoader(),
+                new Class<?>[] {RandomSource.class},
+                (obj, method, margs) -> {
+                    Object result = method.invoke(real, margs);
+                    String name = method.getName();
+                    if (name.startsWith("next") || name.equals("consumeCount")) {
+                        String call = margs != null && margs.length > 0 ? name + "(" + margs[0] + ")" : name;
+                        System.out.println("draw " + call + " = " + result);
+                    }
+                    return result;
+                });
+            System.out.println("starts " + carver.isStartChunk(logged));
+            CarverOutput sink = new CarverOutput() {
+                public void carve(int bx, int by, int bz) {}
+
+                public int minY() {
+                    return -64;
+                }
+
+                public int maxY() {
+                    return 319;
+                }
+            };
+            carver.carve(new VerticalAnchor.Context(-64, 384, 63), logged,
+                new ChunkPos(sourceX, sourceZ), new ChunkPos(sourceX, sourceZ), sink);
             return;
         }
         if (args[0].equals("walk")) {
