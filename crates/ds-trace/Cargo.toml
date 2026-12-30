@@ -11,5 +11,8 @@ publish.workspace = true
 ds-nbt = { path = "../ds-nbt" }
 flate2 = "1"
 
+[dev-dependencies]
+serde_json = "1"
+
 [lints]
 workspace = true

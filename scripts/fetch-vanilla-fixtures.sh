@@ -6,8 +6,9 @@
 # downloaded from Mojang's own URL with its digest checked before use.
 #
 # Two stages, because they need different permissions:
-#   --reports   the data generator's reports (registries, packets, blocks). No game server is started and no
-#               EULA is involved: this is a data dump, not a server run.
+#   --reports   the data generator's reports (registries, packets, blocks) and the block index and node-type
+#               schema built from them. No game server is started and no EULA is involved: this is a data
+#               dump, not a server run.
 #   --world     a short server run that writes real chunks to a fixed-seed world. This starts the server, so
 #               it needs the EULA to be accepted. The script will not accept it for you: pass --accept-eula
 #               only if you, the person running this, accept Mojang's EULA.
@@ -66,7 +67,23 @@ if [ "$want_reports" -eq 1 ]; then
         fi
         cp "$found" "$fixtures/$report.json"
     done
-    echo "wrote registries.json, packets.json and blocks.json"
+    cargo run -q -p ds-trace --example build-blocks-index -- \
+        "$fixtures/blocks.json" "$fixtures/blocks-index.json"
+    echo "wrote registries.json, packets.json, blocks.json and blocks-index.json"
+
+    # The data pack's own files come out of the same jar: the schema the density test checks against is
+    # nothing but the set of node types those files use, so it is built from them rather than kept.
+    echo "--- the data pack's own worldgen files, for the node-type schema"
+    mkdir -p "$work/bundler" "$work/pack"
+    inner=$(unzip -Z1 "$jar" 'META-INF/versions/*/server-*.jar' 2>/dev/null | head -1 || true)
+    if [ -n "$inner" ]; then
+        unzip -o -q "$jar" "$inner" -d "$work/bundler"
+        unzip -o -q "$work/bundler/$inner" 'data/minecraft/worldgen/*' -d "$work/pack"
+    else
+        unzip -o -q "$jar" 'data/minecraft/worldgen/*' -d "$work/pack"
+    fi
+    cargo run -q -p ds-worldgen-vanilla --example build-density-schema -- \
+        "$work/pack/data/minecraft/worldgen" "$fixtures/density-function-schema.txt"
 fi
 
 if [ "$want_world" -eq 1 ]; then

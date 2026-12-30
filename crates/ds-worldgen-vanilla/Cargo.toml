@@ -15,6 +15,7 @@ ds-noise = { path = "../ds-noise" }
 workspace = true
 
 [dev-dependencies]
+serde_json = "1"
 ds-chunk = { path = "../ds-chunk" }
 ds-nbt = { path = "../ds-nbt" }
 ds-trace = { path = "../ds-trace" }

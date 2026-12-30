@@ -43,6 +43,58 @@ jobs:
       - name: Tests, with the nonzero-passed guard
         run: bash scripts/check-tests.sh
 
+  # The vanilla fixtures are the game's own output and are not in this repository (see LICENSE): this job
+  # downloads the official server jar from Mojang's own manifest, checks its published digest, and generates
+  # them here. The jar is used and thrown away; nothing is committed and nothing is redistributed.
+  #
+  # The world stage starts the game server, which needs Mojang's EULA accepted. The owner accepted it for
+  # this job on 2026-12-30 ("taip, visada leidžiu"); the acceptance is written by the fixture script into a
+  # throwaway working directory and applies to this job alone. No other job passes --accept-eula, and no
+  # eula.txt is ever committed.
+  vanilla-fixtures:
+    name: vanilla fixtures from the official jar
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the pinned toolchain
+        run: rustup show
+
+      - name: Java, the version the server asks for
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Cache the build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Download the official server jar and check its digest
+        run: |
+          set -euo pipefail
+          version=26.4.1
+          meta=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+                 | jq -r --arg v "$version" '.versions[] | select(.id == $v) | .url')
+          curl -fsSL "$meta" -o /tmp/version.json
+          curl -fsSL "$(jq -r '.downloads.server.url' /tmp/version.json)" -o /tmp/server.jar
+          echo "$(jq -r '.downloads.server.sha1' /tmp/version.json)  /tmp/server.jar" | sha1sum -c -
+
+      - name: Generate the fixtures
+        env:
+          MC_SERVER_JAR: /tmp/server.jar
+        run: bash scripts/fetch-vanilla-fixtures.sh --reports --world --accept-eula
+
+      - name: Tests, now with the data-gated ones included
+        run: bash scripts/check-tests.sh
+
   bench:
     name: benchmark report
     runs-on: ubuntu-latest
