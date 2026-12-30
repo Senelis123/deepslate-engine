@@ -21,6 +21,8 @@ jobs:
           repository: Senelis123/DirtMC
           ref: ${{ inputs.dirtmc_ref }}
       - uses: dtolnay/rust-toolchain@stable
+      - name: Install the wasm target the component tests build for
+        run: rustup target add wasm32-wasip3
       - name: Build
         run: cargo build --workspace --all-targets
       - name: Test
