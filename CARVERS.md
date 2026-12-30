@@ -46,13 +46,24 @@ before setting it again. The floats this produces are compared against the game'
 2. **`WorldCarver.carveEllipsoid`**, the shared ellipsoid walk. Done, and it carves the game's own blocks in the
    game's own order: the vertical loop runs downwards, and the vertical centre sits half a block below the height
    where the horizontal ones sit half a block above.
-3. **`CaveWorldCarver.carve`**: the tunnel walk. It picks a starting point from `y`, a thickness from
+3. **`CaveWorldCarver.carve`**: the tunnel walk. Ported, **not yet matching**: asked to carve the same chunk with
+   the same configuration and the same seed, our walk carves 821 blocks where the game carves 114, over the same
+   extent. The number of ellipsoids is therefore wrong by about seven, so one of the loop bounds or the reach
+   test is misread rather than the geometry being slightly off. The port is in the tree and uncommitted until it
+   matches. The rest of the walk's shape is described below and was read from the bytecode. It picks a starting point from `y`, a thickness from
    `thickness` and `weird_thickness_bias`, a count from `count`, then walks each tunnel in steps of 0.7 blocks
    with a horizontal and vertical radius that wander, occasionally opening a room (`createRoom`) and occasionally
    splitting. `shouldSkip` decides which ellipsoid blocks are left alone.
 4. **`CanyonWorldCarver.carve`**: a single long walk with a much larger vertical radius, its own shape provider.
 5. **The replaceable predicate**: what a carver may remove. The pack's carver files do not name it, so it is the
    game's default, and it has to be read from the class rather than guessed.
+
+## What the port needed that nothing else did
+
+`Mth.sin` and `Mth.cos` are not the library's. The game looks the angle up in a table of 65 536 floats, scaled by
+10430.378350470453 and rounded, and the difference from a real sine is up to a millionth - which accumulates along
+a hundred-step walk and moves the last ellipsoid by a block. `ds_worldgen_vanilla::trig` is that table, and it
+returns the game's own values.
 
 ## How it will be checked
 
