@@ -109,7 +109,9 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
         max_steps,
     } = *start;
     let mut random = LegacyRandom::new(seed);
-    let split = max_steps / 2 + random.next_int_bounded(max_steps / 4);
+    // The game draws the fork point as a draw over half the walk plus a quarter of it, not the other way
+    // round: nextInt(maxSteps / 2) + maxSteps / 4.
+    let split = random.next_int_bounded(max_steps / 2) + max_steps / 4;
     let is_steep = random.next_int_bounded(6) == 0;
     let mut pitch_drift = 0.0_f32;
     let mut yaw_drift = 0.0_f32;

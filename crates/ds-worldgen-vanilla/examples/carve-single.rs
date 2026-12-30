@@ -65,11 +65,18 @@ fn main() {
         let yaw = number(10, 0.5);
         let pitch = number(11, 0.0);
         let mut mask = CarvingMask::new(-64, 320);
+        let clip = (
+            arguments
+                .get(12)
+                .and_then(|value| value.parse().ok())
+                .unwrap_or((start.0 / 16.0).floor() as i32),
+            arguments
+                .get(13)
+                .and_then(|value| value.parse().ok())
+                .unwrap_or((start.2 / 16.0).floor() as i32),
+        );
         let mut sink = RecordingSink {
-            chunk: (
-                (start.0 / 16.0).floor() as i32,
-                (start.2 / 16.0).floor() as i32,
-            ),
+            chunk: clip,
             mask: &mut mask,
         };
         create_tunnel(
