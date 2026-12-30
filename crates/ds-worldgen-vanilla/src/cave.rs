@@ -106,7 +106,7 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
     } = *start;
     let mut random = LegacyRandom::new(seed);
     let split = max_steps / 2 + random.next_int_bounded(max_steps / 4);
-    let steep = random.next_int_bounded(6) == 0;
+    let is_steep = random.next_int_bounded(6) == 0;
     let mut pitch_drift = 0.0_f32;
     let mut yaw_drift = 0.0_f32;
     while step < max_steps {
@@ -118,7 +118,7 @@ pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
         x += f64::from(trig::cos(f64::from(yaw)) * cos_pitch);
         y += f64::from(trig::sin(f64::from(pitch)));
         z += f64::from(trig::sin(f64::from(yaw)) * cos_pitch);
-        pitch *= if steep { 0.92 } else { 0.7 };
+        pitch *= if is_steep { 0.92 } else { 0.7 };
         pitch += pitch_drift * 0.1;
         yaw += yaw_drift * 0.1;
         let wobble_y = (random.next_float() - random.next_float()) * random.next_float();
@@ -253,7 +253,8 @@ mod tests {
         let once = walk(42, 8.0, 30.0, 8.0, 1.0, 20);
         let twice = walk(42, 8.0, 30.0, 8.0, 1.0, 20);
         assert_eq!(once.tunnels, twice.tunnels);
-        assert!(!once.tunnels.is_empty());
+        let carved = once.tunnels.len();
+        assert!(carved > 0, "a walk of twenty steps carves something");
     }
 
     /// The size follows the sine of the step: the first ellipsoid is the base radius, the next is larger.
@@ -309,7 +310,8 @@ mod tests {
     #[test]
     fn a_walk_that_cannot_reach_stops() {
         let recorder = walk(42, 8000.0, 30.0, 8000.0, 1.0, 20);
-        assert!(recorder.tunnels.is_empty());
+        let carved = recorder.tunnels.len();
+        assert_eq!(carved, 0, "a walk that starts out of reach carves nothing");
         assert!(!can_reach(0, 0, 8000.0, 8000.0, 0, 20, 1.0));
         assert!(can_reach(0, 0, 8.0, 8.0, 0, 20, 1.0));
     }
