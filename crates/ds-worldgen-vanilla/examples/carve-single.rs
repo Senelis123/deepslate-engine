@@ -6,7 +6,11 @@
 //! This is a measurement harness, not shipped code: it mirrors the game's own argument names (x, y, z, yaw,
 //! pitch) and its modes make one long function, both of which the lints would otherwise rewrite into something
 //! that no longer lines up with the bytecode it is compared against.
-#![allow(clippy::many_single_char_names, clippy::similar_names, clippy::too_many_lines)]
+#![allow(
+    clippy::many_single_char_names,
+    clippy::similar_names,
+    clippy::too_many_lines
+)]
 
 //! Usage: carve-single <pack> <seed> <carverIndex> <sourceX> <sourceZ> <targetX> <targetZ> <outFile>
 
