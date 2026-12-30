@@ -49,8 +49,9 @@ before setting it again. The floats this produces are compared against the game'
 3. **`CaveWorldCarver.carve`**: the tunnel walk. Ported, **not yet matching**: asked to carve the same chunk with
    the same configuration and the same seed, our walk carves 821 blocks where the game carves 114, over the same
    extent. The number of ellipsoids is therefore wrong by about seven, so one of the loop bounds or the reach
-   test is misread rather than the geometry being slightly off. The port is in the tree and uncommitted until it
-   matches. The rest of the walk's shape is described below and was read from the bytecode. It picks a starting point from `y`, a thickness from
+   test is misread rather than the geometry being slightly off. The port was written and pulled back out until it
+   matches, so what is in the tree is the pieces that are verified: the distributions, the ellipsoid walk, the
+   thickness and the trig. The rest of the walk's shape is described below and was read from the bytecode. It picks a starting point from `y`, a thickness from
    `thickness` and `weird_thickness_bias`, a count from `count`, then walks each tunnel in steps of 0.7 blocks
    with a horizontal and vertical radius that wander, occasionally opening a room (`createRoom`) and occasionally
    splitting. `shouldSkip` decides which ellipsoid blocks are left alone.
