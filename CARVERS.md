@@ -117,6 +117,30 @@ What is not yet done: the driver is not compared against the game's own carving 
 generator to ask. Its parts are compared (the start draw, the walk, the ellipsoid, the room's ellipsoid, the mask
 layout); the loop around them is not.
 
+## The cave carver's own configuration
+
+`worldgen/carver/cave.json` in 26.4.1, read as it is written:
+
+| key | value |
+| --- | ----- |
+| `probability` | 0.15 |
+| `count` | `very_biased_to_bottom` 0..14 |
+| `y` | uniform, `above_bottom` 8 to `absolute` 180 |
+| `thickness` | trapezoid 0..3, plateau 1 |
+| `weird_thickness_bias` | true |
+| `horizontal_radius_multiplier` | uniform 0.7..1.4 |
+| `vertical_radius_multiplier` | uniform 0.8..1.3 |
+| `room_vertical_radius_multiplier` | uniform 0.1..0.9 |
+| `floor_level` | uniform -1.0..-0.4 |
+
+Two things follow from reading it rather than assuming it:
+
+- **there is no `start_vertical_radius_multiplier`**, so it takes the default of 1 and the three-block fork
+  difference written down above cannot happen on real data. It is still worth fixing, because a pack may set it.
+- `count` uses `very_biased_to_bottom`, which this code does not read yet: the jar has one `BiasedToBottomInt`
+  class and the data names two distributions, so which of them `very_biased_to_bottom` maps to is a question to
+  answer from the codec rather than from the name.
+
 ## How it will be checked
 
 The same way as everything else: `CarverOutput` can be a recorder instead of a chunk, so the game's own carver
