@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use ds_noise::legacy::LegacyRandom;
 use ds_worldgen_vanilla::carver::parse_config;
-use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
 use ds_worldgen_vanilla::carving::{CarveStats, CarverGeometry, CarvingMask, carve};
+use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
 use ds_worldgen_vanilla::provider::AnchorContext;
 
 struct RecordingSink<'a> {
