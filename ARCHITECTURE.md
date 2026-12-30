@@ -259,8 +259,10 @@ to air and we leave solid.
 
 **Biome source.** The multi-noise source is now the game's too: its parameter list is dumped from the server
 jar, its fitness is the game's own arithmetic, and its six climate axes are the router's functions sampled by
-this engine. It picks the same biome as the game on 2 816 positions - 1 280 spread over a two-thousand-block
-square at five heights, and the full 1 536-cell quart grid of a chunk - and on eighty random climate targets.
+this engine. It picks the same biome as the game on 4 176 comparisons: 1 280 positions spread over a
+two-thousand-block square at five heights on each of two world seeds, the full 1 536-cell quart grid of a chunk,
+and eighty random climate targets. The second seed's mix is not a corner of the space either - 255 plains, 241
+ocean, 134 forest, 77 deep dark and the rest.
 
 That leaves carvers and the surface rule, and both of them read the biome source, which is why it came first.
 Carvers are next, then the surface rule, then feature placement.
