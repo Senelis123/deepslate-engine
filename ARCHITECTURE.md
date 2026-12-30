@@ -242,6 +242,30 @@ Generation is a DAG of pure stages over a chunk with a declared input radius:
 biome -> noise/density -> surface rules -> carvers -> features -> structure starts -> light
 ```
 
+### 6.1 Where the vanilla generator actually stands
+
+Two of those stages are now the game's own, verified against the game rather than argued about.
+
+**Density.** All 55 named density functions match the game's registry at four fixed points on two world
+seeds. On a generated world, walking `final_density` down a column puts the terrain surface at the same
+block as the game on 256 of 256 columns in three land regions and 405 of 512 in an ocean region, where the
+residue is carvers and the aquifer.
+
+**Aquifer.** On twelve chunks across three regions of the parity world (seed 430752881), every block where
+our density agrees there is no rock - 832 648 of them - takes the same fluid, or none, as the game: 100.00%.
+Where a chunk has no carved caves, all three classes are exact, block for block. Where it has caves, the
+whole-chunk numbers fall to 99.65% solid and 92.10% fluid, and every difference is a block the game carved
+to air and we leave solid.
+
+That is what is left, and it is one stage, but it is not the next one. **Carvers and the surface rule both
+read the biome source**: carvers because a chunk is carved by the carvers its biomes list, and the surface
+rule because the material at a position is chosen by its biome's rule. So the next subsystem is the
+multi-noise biome source, and the two stages after it become ordinary work.
+
+What this section's numbers are not: they are one seed, twelve chunks, and a comparison of block classes
+(rock, fluid, air) rather than block identity. Grass against dirt, or stone against deepslate, is the
+surface rule and is not measured yet.
+
 Each stage declares how many chunks of neighbourhood it reads. That declaration is the proof of
 parallelism: two chunks can generate concurrently exactly when their declared neighbourhoods do not
 overlap, and the scheduler uses the declaration rather than a guess. Stages are pure functions of
