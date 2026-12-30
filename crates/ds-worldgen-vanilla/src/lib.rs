@@ -12,6 +12,7 @@
 
 pub mod aquifer;
 pub mod carver;
+pub mod provider;
 pub mod climate;
 pub mod compile;
 pub mod density;

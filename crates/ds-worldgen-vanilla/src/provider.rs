@@ -1,0 +1,193 @@
+//! The little distributions a carver's configuration is written in.
+//!
+//! A carver file does not hold numbers, it holds distributions: a thickness between zero and three that is
+//! likelier in the middle, a height between two anchors, a count biased to the bottom of its range. Each is one
+//! or two draws from the carver's random source, and each draw it makes moves every later draw along, so getting
+//! a distribution's shape right is as load-bearing as getting the seed right.
+
+use ds_noise::legacy::LegacyRandom;
+
+/// A distribution of floats.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FloatProvider {
+    /// Any value in the range, evenly.
+    Uniform {
+        /// The lowest value.
+        min: f32,
+        /// The highest value.
+        max: f32,
+    },
+    /// A value in the range, likelier towards the middle, with a flat top of `plateau` wide.
+    Trapezoid {
+        /// The lowest value.
+        min: f32,
+        /// The highest value.
+        max: f32,
+        /// How wide the flat top is.
+        plateau: f32,
+    },
+}
+
+impl FloatProvider {
+    /// Draw a value.
+    pub fn sample(&self, random: &mut LegacyRandom) -> f32 {
+        match *self {
+            FloatProvider::Uniform { min, max } => min + random.next_float() * (max - min),
+            FloatProvider::Trapezoid { min, max, plateau } => {
+                let range = max - min;
+                let half = (range - plateau) / 2.0;
+                let slope = range - half;
+                min + random.next_float() * slope + random.next_float() * half
+            }
+        }
+    }
+}
+
+/// A distribution of integers, with both ends included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IntProvider {
+    /// Any value in the range, evenly.
+    Uniform {
+        /// The lowest value.
+        min: i32,
+        /// The highest value.
+        max: i32,
+    },
+    /// A value in the range, likelier towards the bottom: two draws, the lower of the two.
+    BiasedToBottom {
+        /// The lowest value.
+        min: i32,
+        /// The highest value.
+        max: i32,
+    },
+}
+
+impl IntProvider {
+    /// Draw a value.
+    pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
+        match *self {
+            IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
+            IntProvider::BiasedToBottom { min, max } => {
+                let width = max - min + 1;
+                let inner = random.next_int_bounded(width);
+                min + random.next_int_bounded(inner + 1)
+            }
+        }
+    }
+}
+
+/// Where a height sits relative to the world rather than at a fixed level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerticalAnchor {
+    /// A fixed height.
+    Absolute(i32),
+    /// A height counted up from the bottom of the world.
+    AboveBottom(i32),
+    /// A height counted down from the top of the world.
+    BelowTop(i32),
+}
+
+/// The two heights a world's blocks live between, which anchors are resolved against.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnchorContext {
+    /// The lowest block of the world.
+    pub min_y: i32,
+    /// One past the highest block of the world.
+    pub max_y: i32,
+}
+
+impl VerticalAnchor {
+    /// The block height this anchor names.
+    #[must_use]
+    pub fn resolve(&self, context: &AnchorContext) -> i32 {
+        match *self {
+            VerticalAnchor::Absolute(height) => height,
+            VerticalAnchor::AboveBottom(offset) => context.min_y + offset,
+            VerticalAnchor::BelowTop(offset) => context.max_y - offset,
+        }
+    }
+}
+
+/// A distribution of heights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeightProvider {
+    /// The lowest height.
+    pub min: VerticalAnchor,
+    /// The highest height.
+    pub max: VerticalAnchor,
+}
+
+impl HeightProvider {
+    /// Draw a height, both ends included.
+    pub fn sample(&self, random: &mut LegacyRandom, context: &AnchorContext) -> i32 {
+        let min = self.min.resolve(context);
+        let max = self.max.resolve(context);
+        min + random.next_int_bounded(max - min + 1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_distributions_draw_the_games_values() {
+        // The cave's thickness and floor level and the canyon's thickness, then the cave's count, drawn in that
+        // order from one legacy source, as the game drew them.
+        let thickness = FloatProvider::Trapezoid {
+            min: 0.0,
+            max: 3.0,
+            plateau: 1.0,
+        };
+        let floor = FloatProvider::Uniform {
+            min: -1.0,
+            max: -0.4,
+        };
+        let canyon = FloatProvider::Trapezoid {
+            min: 0.0,
+            max: 6.0,
+            plateau: 2.0,
+        };
+        let count = IntProvider::BiasedToBottom { min: 0, max: 14 };
+        let cases: [(i64, f32, f32, f32, i32); 3] = [
+            (1, 1.562_229_5, -0.753_951_55, 2.045_188_7, 4),
+            (430_752_881, 1.099_161_4, -0.968_109_37, 1.979_388_6, 5),
+            (-952_993_783, 2.205_949_5, -0.561_013_1, 3.789_159_3, 1),
+        ];
+        for (seed, a, b, c, d) in cases {
+            let mut random = LegacyRandom::new(seed);
+            assert_eq!(thickness.sample(&mut random), a, "thickness {seed}");
+            assert_eq!(floor.sample(&mut random), b, "floor {seed}");
+            assert_eq!(canyon.sample(&mut random), c, "canyon {seed}");
+            assert_eq!(count.sample(&mut random), d, "count {seed}");
+        }
+    }
+
+    #[test]
+    fn an_anchor_counts_from_the_world_it_is_resolved_in() {
+        let context = AnchorContext {
+            min_y: -64,
+            max_y: 320,
+        };
+        assert_eq!(VerticalAnchor::Absolute(10).resolve(&context), 10);
+        assert_eq!(VerticalAnchor::AboveBottom(8).resolve(&context), -56);
+        assert_eq!(VerticalAnchor::BelowTop(0).resolve(&context), 320);
+    }
+
+    #[test]
+    fn a_height_provider_stays_between_its_anchors() {
+        let provider = HeightProvider {
+            min: VerticalAnchor::AboveBottom(8),
+            max: VerticalAnchor::Absolute(180),
+        };
+        let context = AnchorContext {
+            min_y: -64,
+            max_y: 320,
+        };
+        let mut random = LegacyRandom::new(7);
+        for _ in 0..64 {
+            let height = provider.sample(&mut random, &context);
+            assert!((-56..=180).contains(&height), "{height}");
+        }
+    }
+}
