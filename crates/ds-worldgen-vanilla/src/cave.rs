@@ -312,7 +312,7 @@ mod tests {
     /// differs by one block is a float that differs by one ulp or a draw that comes one step early.
     #[test]
     fn the_walk_carves_what_the_game_carves() {
-        use crate::carver::{carve_ellipsoid, CarveOutput};
+        use crate::carver::{CarveOutput, carve_ellipsoid};
 
         struct Counter {
             blocks: std::collections::BTreeSet<(i32, i32, i32)>,

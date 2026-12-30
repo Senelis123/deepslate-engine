@@ -3,8 +3,8 @@
 //! Compare with `tools/parity/CarverBlocks.java`: same parameters, same lines, and a diff that is either empty
 //! or a list of the blocks the two disagree about.
 
-use ds_worldgen_vanilla::carver::{carve_ellipsoid, CarveOutput};
-use ds_worldgen_vanilla::cave::{create_tunnel, Tunnel, TunnelStart, WalkSink};
+use ds_worldgen_vanilla::carver::{CarveOutput, carve_ellipsoid};
+use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
 
 struct Printer {
     blocks: Vec<(i32, i32, i32)>,
@@ -46,7 +46,10 @@ impl WalkSink for Printer {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    assert!(args.len() == 6, "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps>");
+    assert!(
+        args.len() == 6,
+        "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps>"
+    );
     let seed: i64 = args[0].parse().expect("seed");
     let x: f64 = args[1].parse().expect("x");
     let y: f64 = args[2].parse().expect("y");
