@@ -30,6 +30,12 @@ impl WalkSink for Printer {
     }
 
     fn carve(&mut self, tunnel: &Tunnel) {
+        if std::env::var("TUNNELS").is_ok() {
+            eprintln!(
+                "tunnel {} {} {} {} {}",
+                tunnel.x, tunnel.y, tunnel.z, tunnel.radius_xz, tunnel.radius_y
+            );
+        }
         carve_ellipsoid(
             0,
             0,
@@ -45,7 +51,23 @@ impl WalkSink for Printer {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("one") {
+        args.remove(0);
+        let x: f64 = args[0].parse().expect("x");
+        let y: f64 = args[1].parse().expect("y");
+        let z: f64 = args[2].parse().expect("z");
+        let radius_xz: f64 = args[3].parse().expect("radius xz");
+        let radius_y: f64 = args[4].parse().expect("radius y");
+        let mut printer = Printer { blocks: Vec::new() };
+        carve_ellipsoid(0, 0, x, y, z, radius_xz, radius_y, &mut printer, |_, _, _, _| false);
+        printer.blocks.sort_unstable();
+        printer.blocks.dedup();
+        for (bx, by, bz) in &printer.blocks {
+            println!("block {bx} {by} {bz}");
+        }
+        return;
+    }
     assert!(
         args.len() >= 6,
         "usage: cave-blocks <seed> <x> <y> <z> <thickness> <maxSteps> [startVertical]"

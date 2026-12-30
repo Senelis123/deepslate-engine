@@ -98,8 +98,10 @@ One thing is open, and it is written down here rather than left in a head: a for
 `start_vertical_radius_multiplier` is not 1 carves three blocks more than the game, at the far `x` edge of the
 chunk. Everything else matches to the block, including forked walks whose multiplier is 1. Reproduce with
 `CarverBlocks 7 8 30 8 2.0 24 0.8` against `cave-blocks 7 8 30 8 2.0 24 0.8`: the game removes 258 blocks and
-this code removes 261, the extra three at `x = 15, y = 26, z = 8..10`. The fork's children take a start vertical
-multiplier of 1 from the call, which is where to look first.
+this code removes 261, the extra three at `x = 15, y = 26, z = 8..10`. What is already ruled out: every one of
+the twenty-three ellipsoids that walk produces, taken on its own, matches the game's `carveEllipsoid` block for
+block (`tools/parity/EllipsoidOne.java` against `cave-blocks one ...`). So the shapes are right and the
+difference is in which tunnels the walk produces - one tunnel too many, somewhere after the fork.
 
 What is still missing is the driver around the walk: which chunks carve which, in what order, and how the
 resulting mask is applied to the chunk. That is `generateCarvingMask`, and it is the next piece.
