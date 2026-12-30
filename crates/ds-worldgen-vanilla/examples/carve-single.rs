@@ -176,7 +176,9 @@ fn main() {
                 }
                 let steps = 64 - random.next_int_bounded(16);
                 let seed = random.next_long();
-                println!("tunnel yaw {yaw} pitch {pitch} thickness {thickness} steps {steps} seed {seed}");
+                println!(
+                    "tunnel yaw {yaw} pitch {pitch} thickness {thickness} steps {steps} seed {seed}"
+                );
             }
         }
         return;
