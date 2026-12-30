@@ -14,6 +14,7 @@
 //! The cost is measured rather than assumed: `ds-bench` samples the stack, because the generator will call
 //! this tens of millions of times per second of play and the number belongs in the report.
 
+pub mod blended;
 pub mod md5;
 pub mod seed;
 pub mod vanilla;

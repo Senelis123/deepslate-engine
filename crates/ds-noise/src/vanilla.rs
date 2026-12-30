@@ -65,6 +65,8 @@ pub struct VanillaField {
     offset_x: f64,
     offset_y: f64,
     offset_z: f64,
+    /// When set, y is snapped to a grid this coarse before the interpolation, which is the game's smear.
+    fudge_y_scale: Option<f64>,
 }
 
 impl VanillaField {
@@ -87,7 +89,20 @@ impl VanillaField {
             offset_x,
             offset_y,
             offset_z,
+            fudge_y_scale: None,
         }
+    }
+
+    /// Build a field whose vertical interpolation is smeared onto a grid `fudge_y_scale` tall.
+    ///
+    /// The smear is not a smoothing pass: it snaps the position to the grid before interpolating, so the field
+    /// takes the same value across a slab of height `fudge_y_scale` and steps between slabs. The blended noise
+    /// the old terrain generator uses is built from these.
+    #[must_use]
+    pub fn new_smeared(random: &mut Xoroshiro, fudge_y_scale: f64) -> Self {
+        let mut field = VanillaField::new(random);
+        field.fudge_y_scale = Some(fudge_y_scale);
+        field
     }
 
     /// The offsets and the first entries of the lattice, for comparing against the game's own code.
@@ -108,6 +123,7 @@ impl VanillaField {
     /// The value at a point, in the game's own precision.
     #[must_use]
     pub fn get(&self, x: f64, y: f64, z: f64) -> f32 {
+        let raw_y = y;
         let x = wrap(x) + self.offset_x;
         let y = wrap(y) + self.offset_y;
         let z = wrap(z) + self.offset_z;
@@ -118,7 +134,23 @@ impl VanillaField {
         let iy = floor_y as i32;
         let iz = floor_z as i32;
         let fx = (x - floor_x) as f32;
-        let fy = (y - floor_y) as f32;
+        let fraction_y = y - floor_y;
+        // A smeared field snaps the position onto a grid for the gradients only: the interpolation still uses
+        // the true fraction. Using the snapped fraction for both turns the smear into a step function and puts
+        // the field somewhere the game's is not.
+        let fy = match self.fudge_y_scale {
+            None => fraction_y as f32,
+            Some(scale) => {
+                let within = if raw_y >= 0.0 && raw_y < fraction_y {
+                    raw_y
+                } else {
+                    fraction_y
+                };
+                let fudge = (within / scale + 1.000_000_011_686_097_4e-7).floor() * scale;
+                (fraction_y - fudge) as f32
+            }
+        };
+        let fy_weight = fraction_y as f32;
         let fz = (z - floor_z) as f32;
 
         let p0 = self.permute(ix);
@@ -142,7 +174,7 @@ impl VanillaField {
         let v111 = corner(p11, 1_i32, fx - 1.0, fy - 1.0, fz - 1.0);
 
         let sx = smoothstep(fx);
-        let sy = smoothstep(fy);
+        let sy = smoothstep(fy_weight);
         let sz = smoothstep(fz);
         let x00 = lerp(sx, v000, v100);
         let x10 = lerp(sx, v010, v110);

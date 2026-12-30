@@ -411,6 +411,15 @@ pub fn summarise_resolved(
 #[derive(Debug, Clone, Default)]
 pub struct NoiseSet {
     noises: BTreeMap<String, ds_noise::seed::VanillaNoise>,
+    world: Option<ds_noise::seed::WorldNoise>,
+    /// The blended noise, built once and reused: it is three stacks of smeared fields, which is far too much
+    /// work to rebuild per sample and is a pure function of the world seed and its parameters.
+    blended: std::cell::RefCell<
+        Option<(
+            ds_noise::blended::BlendParameters,
+            ds_noise::blended::BlendedNoise,
+        )>,
+    >,
 }
 
 impl NoiseSet {
@@ -425,7 +434,42 @@ impl NoiseSet {
                 ds_noise::seed::VanillaNoise::new(&world, &definition.id, &definition.to_noise()),
             );
         }
-        NoiseSet { noises }
+        NoiseSet {
+            noises,
+            world: Some(world),
+            blended: std::cell::RefCell::new(None),
+        }
+    }
+
+    /// The blended noise's value at a point, built on first use for these parameters.
+    ///
+    /// This is the noise behind `minecraft:old_blended_noise`, which the overworld's base terrain is made of.
+    #[must_use]
+    pub fn blended_value(
+        &self,
+        parameters: ds_noise::blended::BlendParameters,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f32 {
+        let mut cache = self.blended.borrow_mut();
+        let rebuild = match cache.as_ref() {
+            Some((cached, _)) => *cached != parameters,
+            None => true,
+        };
+        if rebuild {
+            let Some(world) = self.world else {
+                return 0.0;
+            };
+            *cache = Some((
+                parameters,
+                ds_noise::blended::BlendedNoise::new(&world, parameters),
+            ));
+        }
+        match cache.as_ref() {
+            Some((_, noise)) => noise.at(x, y, z),
+            None => 0.0,
+        }
     }
 
     /// One field by id.

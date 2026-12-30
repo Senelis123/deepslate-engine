@@ -96,6 +96,14 @@ impl WorldNoise {
         (self.low, self.high)
     }
 
+    /// The stream a name draws from, which is what a noise that is not a `NormalNoise` (the blended noise) is
+    /// built from.
+    #[must_use]
+    pub fn stream(&self, name: &str) -> Xoroshiro {
+        let (low, high) = seed_from_name(name);
+        Xoroshiro::new(low ^ self.low, high ^ self.high)
+    }
+
     /// One field's stream, by its resource id.
     #[must_use]
     pub fn source(&self, name: &str) -> NoiseSource {

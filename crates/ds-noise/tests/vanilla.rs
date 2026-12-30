@@ -228,3 +228,30 @@ fn a_whole_noise_stack_matches_the_game_at_fixed_points() {
         assert_eq!(noise.at(x, y, z), expected, "at {x},{y},{z}");
     }
 }
+
+#[test]
+fn the_blended_noise_matches_the_game_at_fixed_points() {
+    // The game's own `BlendedNoise` for world seed 430752881 and the overworld's parameters, at the same four
+    // points the router comparison uses. These pin the three stacks' seeds and order, the amplitude and
+    // frequency ramp, and the smear: the smear snaps the position for the gradients only, while the
+    // interpolation keeps the true fraction, which is the detail that decides whether the field is the game's.
+    use ds_noise::blended::{BlendParameters, BlendedNoise};
+    use ds_noise::seed::WorldNoise;
+
+    let parameters = BlendParameters {
+        xz_scale: 0.25,
+        y_scale: 0.125,
+        xz_factor: 80.0,
+        y_factor: 160.0,
+        smear_scale_multiplier: 8.0,
+    };
+    let noise = BlendedNoise::new(&WorldNoise::new(430_752_881), parameters);
+    for ((x, y, z), expected) in [
+        ((0.0, 64.0, 0.0), -0.196_660_1_f32),
+        ((0.0, 0.0, 0.0), -0.066_312_67_f32),
+        ((16.0, 100.0, -32.0), -0.079_534_76_f32),
+        ((-100.0, 40.0, 250.0), 0.102_928_91_f32),
+    ] {
+        assert_eq!(noise.at(x, y, z), expected, "at {x},{y},{z}");
+    }
+}

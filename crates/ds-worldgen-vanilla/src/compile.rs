@@ -86,6 +86,8 @@ pub enum Node {
         input: Box<Node>,
         axes: [crate::density::UpscaleAxis; 3],
     },
+    BlendedNoise(ds_noise::blended::BlendParameters),
+    Beardifier,
     BlendAlpha,
     BlendOffset,
     BlendDensity(Box<Node>),
@@ -243,6 +245,19 @@ pub fn compile(
                 crate::density::UpscaleAxis::parse(node.get("z"))?,
             ],
         },
+        "minecraft:old_blended_noise" => {
+            let parameter = |name: &'static str| -> Result<f64, crate::density::EvalError> {
+                number(argument(node, name)?, name)
+            };
+            Node::BlendedNoise(ds_noise::blended::BlendParameters {
+                xz_scale: parameter("xz_scale")?,
+                y_scale: parameter("y_scale")?,
+                xz_factor: parameter("xz_factor")?,
+                y_factor: parameter("y_factor")?,
+                smear_scale_multiplier: parameter("smear_scale_multiplier")?,
+            })
+        }
+        "minecraft:beardifier" => Node::Beardifier,
         "minecraft:blend_alpha" => Node::BlendAlpha,
         "minecraft:blend_offset" => Node::BlendOffset,
         "minecraft:blend_density" => Node::BlendDensity(input()?),
@@ -479,8 +494,11 @@ pub fn eval(node: &Node, x: f64, y: f64, z: f64, noises: &NoiseSet) -> f64 {
             }
             total
         }
+        Node::BlendedNoise(parameters) => f64::from(noises.blended_value(*parameters, x, y, z)),
+        // Structures and features contribute this; a world without them has none, which is also the default
+        // blend offset for a world generated whole.
+        Node::Beardifier | Node::BlendOffset => 0.0,
         Node::BlendAlpha => 1.0,
-        Node::BlendOffset => 0.0,
         Node::BlendDensity(inner) => eval(inner, x, y, z, noises),
         Node::Noise {
             field,

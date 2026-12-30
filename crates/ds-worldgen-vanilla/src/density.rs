@@ -191,13 +191,34 @@ pub fn evaluate(node: &Value, context: &Context<'_>) -> Result<f64, EvalError> {
         "minecraft:noise" | "minecraft:shift_a" | "minecraft:shift_b" => {
             evaluate_noise(kind, node, context)
         }
+        "minecraft:old_blended_noise" => {
+            let Some(noises) = context.noises else {
+                return Err(EvalError::Unsupported(kind.to_owned()));
+            };
+            let parameter = |name: &'static str| -> Result<f64, EvalError> {
+                number(argument(node, name)?, name)
+            };
+            let parameters = ds_noise::blended::BlendParameters {
+                xz_scale: parameter("xz_scale")?,
+                y_scale: parameter("y_scale")?,
+                xz_factor: parameter("xz_factor")?,
+                y_factor: parameter("y_factor")?,
+                smear_scale_multiplier: parameter("smear_scale_multiplier")?,
+            };
+            Ok(f64::from(noises.blended_value(
+                parameters, context.x, context.y, context.z,
+            )))
+        }
         "minecraft:upscale" => evaluate_upscale(node, context),
         // Blending softens the seam against terrain an older version generated. A world generated whole has
         // nothing to blend with, which is what these defaults describe: alpha 1 (no blending), density
         // unchanged, offset zero. An upgraded save needs the real blend state and would get these wrong.
         "minecraft:blend_alpha" => Ok(1.0),
         "minecraft:blend_density" => evaluate(argument(node, "input")?, context),
-        "minecraft:blend_offset" => Ok(0.0),
+        // The blend offset is zero for a world generated whole, and the beardifier, which is the terrain
+        // adjustment structures and features ask for, is zero for a world with no structure pieces in play:
+        // every chunk this engine generates today is both.
+        "minecraft:blend_offset" | "minecraft:beardifier" => Ok(0.0),
         "minecraft:spline" => evaluate_spline(argument(node, "spline")?, context),
         "minecraft:find_top_surface" => {
             // The column is walked from the top down in whole cells, and the first cell whose density is
