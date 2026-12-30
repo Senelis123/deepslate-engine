@@ -4,7 +4,7 @@
 //! or a list of the blocks the two disagree about.
 
 use ds_worldgen_vanilla::carver::{CarveOutput, carve_ellipsoid};
-use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
+use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, can_reach, create_tunnel};
 
 struct Printer {
     blocks: Vec<(i32, i32, i32)>,
@@ -25,8 +25,8 @@ impl CarveOutput for Printer {
 }
 
 impl WalkSink for Printer {
-    fn reaches(&mut self, _x: f64, _z: f64, _step: i32, _max: i32, _t: f32) -> bool {
-        true
+    fn reaches(&mut self, x: f64, z: f64, step: i32, max_steps: i32, thickness: f32) -> bool {
+        can_reach(0, 0, x, z, step, max_steps, thickness)
     }
 
     fn carve(&mut self, tunnel: &Tunnel) {
