@@ -109,18 +109,19 @@ pub fn parse_anchor(value: &Value) -> Result<VerticalAnchor, String> {
     let object = value
         .as_object()
         .ok_or_else(|| "an anchor is not an object".to_owned())?;
-    for (kind, body) in object {
-        let height = body
-            .as_i64()
-            .ok_or_else(|| format!("{kind} is not a number"))? as i32;
-        return match kind.as_str() {
-            "absolute" => Ok(VerticalAnchor::Absolute(height)),
-            "above_bottom" => Ok(VerticalAnchor::AboveBottom(height)),
-            "below_top" => Ok(VerticalAnchor::BelowTop(height)),
-            other => Err(format!("{other} is not an anchor")),
-        };
+    let (kind, body) = object
+        .iter()
+        .next()
+        .ok_or_else(|| "an anchor names no kind".to_owned())?;
+    let height = body
+        .as_i64()
+        .ok_or_else(|| format!("{kind} is not a number"))? as i32;
+    match kind.as_str() {
+        "absolute" => Ok(VerticalAnchor::Absolute(height)),
+        "above_bottom" => Ok(VerticalAnchor::AboveBottom(height)),
+        "below_top" => Ok(VerticalAnchor::BelowTop(height)),
+        other => Err(format!("{other} is not an anchor")),
     }
-    Err("an anchor names no kind".to_owned())
 }
 
 /// Read a reference: a bare string is a named rule, an object is a rule written in place.
