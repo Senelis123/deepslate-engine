@@ -212,13 +212,7 @@ pub fn parse_float_provider(value: &ds_json::Value) -> Result<FloatProvider, Str
         .and_then(ds_json::Value::as_str)
         .ok_or_else(|| "a float provider has no type".to_owned())?;
     match kind {
-        "minecraft:constant" => {
-            let constant = number(value, "value")? as f32;
-            Ok(FloatProvider::Uniform {
-                min: constant,
-                max: constant,
-            })
-        }
+        "minecraft:constant" => Ok(FloatProvider::Constant(number(value, "value")? as f32)),
         "minecraft:uniform" => Ok(FloatProvider::Uniform {
             min: number(value, "min_inclusive")? as f32,
             max: number(value, "max_exclusive")? as f32,
@@ -288,7 +282,7 @@ pub fn parse_config(value: &ds_json::Value) -> Result<CarverConfig, String> {
             .get(name)
             .ok_or_else(|| format!("a carver has no {name}"))
     };
-    let one = FloatProvider::Uniform { min: 1.0, max: 1.0 };
+    let one = FloatProvider::Constant(1.0);
     Ok(CarverConfig {
         probability: number(value, "probability")? as f32,
         count: parse_int_provider(field("count")?)?,

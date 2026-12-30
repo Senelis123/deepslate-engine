@@ -170,6 +170,7 @@ fn main() {
         min_y: -64,
         max_y: 320,
     };
+    let dump_dir: Option<PathBuf> = arguments.next().map(PathBuf::from);
     for (probability, geometry) in &carvers {
         println!(
             "carver probability {probability} height {}..={}",
@@ -249,6 +250,21 @@ fn main() {
             )
         };
         mask_total += mask.count();
+        if let Some(directory) = dump_dir.as_ref() {
+            let mut blocks: Vec<String> = Vec::new();
+            for x in 0..16_i32 {
+                for z in 0..16_i32 {
+                    for y in -64..320 {
+                        if mask.contains(x, y, z) {
+                            blocks.push(format!("{x} {y} {z}"));
+                        }
+                    }
+                }
+            }
+            blocks.sort();
+            let path = directory.join(format!("ours_{chunk_x}_{chunk_z_for_mask}.txt"));
+            std::fs::write(&path, blocks.join("\n") + "\n").expect("a dump file");
+        }
         if !carvers.is_empty() {
             println!(
                 "chunk {chunk_x} {chunk_z_for_mask} mask blocks {} from {} tunnels and {} rooms",

@@ -10,6 +10,9 @@ use ds_noise::legacy::LegacyRandom;
 /// A distribution of floats.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FloatProvider {
+    /// One value, always, and it costs no draw: the game's constant provider never touches the random source,
+    /// which is why a config that leaves a field out cannot be treated as a uniform range of one.
+    Constant(f32),
     /// Any value in the range, evenly.
     Uniform {
         /// The lowest value.
@@ -32,6 +35,7 @@ impl FloatProvider {
     /// Draw a value.
     pub fn sample(&self, random: &mut LegacyRandom) -> f32 {
         match *self {
+            FloatProvider::Constant(value) => value,
             FloatProvider::Uniform { min, max } => min + random.next_float() * (max - min),
             FloatProvider::Trapezoid { min, max, plateau } => {
                 let range = max - min;
@@ -142,6 +146,20 @@ impl HeightProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A constant costs no draw. The cave's start vertical multiplier is left out of the pack, so it is a
+    /// constant of one; reading that as a uniform range of one still returns one, but it eats a draw and every
+    /// value after it belongs to a different tunnel.
+    #[test]
+    fn a_constant_does_not_touch_the_random_source() {
+        let mut with_constant = LegacyRandom::new(7);
+        let mut without = LegacyRandom::new(7);
+        assert_eq!(
+            FloatProvider::Constant(1.0).sample(&mut with_constant),
+            1.0
+        );
+        assert_eq!(with_constant.next_float(), without.next_float());
+    }
 
     #[test]
     fn the_distributions_draw_the_games_values() {

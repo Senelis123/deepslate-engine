@@ -1,0 +1,110 @@
+//! One carver's carve for one source chunk, the way the driver makes it, dumped block by block.
+//!
+//! This exists to be compared with the game's own carve for the same source chunk and seed: the comparison the
+//! whole-chunk example cannot make, because there every source chunk's blocks land in the same mask.
+//!
+//! Usage: carve-single <pack> <seed> <carverIndex> <sourceX> <sourceZ> <targetX> <targetZ> <outFile>
+
+use std::path::PathBuf;
+
+use ds_worldgen_vanilla::carver::parse_config;
+use ds_worldgen_vanilla::carving::{CarveStats, CarverGeometry, CarvingMask, carve};
+use ds_noise::legacy::LegacyRandom;
+use ds_worldgen_vanilla::provider::AnchorContext;
+
+fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let pack = PathBuf::from(&arguments[0]);
+    let world_seed: i64 = arguments[1].parse().expect("a seed");
+    let index: usize = arguments[2].parse().expect("a carver index");
+    let source: (i32, i32) = (
+        arguments[3].parse().expect("a source x"),
+        arguments[4].parse().expect("a source z"),
+    );
+    let target: (i32, i32) = (
+        arguments[5].parse().expect("a target x"),
+        arguments[6].parse().expect("a target z"),
+    );
+    let out = PathBuf::from(&arguments[7]);
+
+    let names = ["cave", "cave_extra_underground"];
+    let name = names.get(index).copied().unwrap_or("cave");
+    let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+        .expect("a carver config");
+    let value = ds_json::parse(&text).expect("valid json");
+    let config = parse_config(&value).expect("a readable carver config");
+    let geometry = CarverGeometry::from(&config);
+
+    let anchor = AnchorContext {
+        min_y: -64,
+        max_y: 320,
+    };
+    if std::env::var("DS_DRAWS").is_ok() {
+        let mut random = LegacyRandom::new(0);
+        random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
+        let start_float = random.next_float();
+        println!("startFloat {start_float} probability {}", config.probability);
+        let count = geometry.count.sample(&mut random);
+        println!("count {count}");
+        for i in 0..count {
+            let x = source.0 * 16 + random.next_int_bounded(16);
+            let y = geometry.height.sample(&mut random, &anchor);
+            let z = source.1 * 16 + random.next_int_bounded(16);
+            let h = geometry.horizontal.sample(&mut random);
+            let v = geometry.vertical.sample(&mut random);
+            let sv = geometry.start_vertical.sample(&mut random);
+            let floor = geometry.floor.sample(&mut random);
+            let room = random.next_int_bounded(4);
+            println!("start {i} {x} {y} {z} {h} {v} {sv} {floor} room {room}");
+            let tunnels = if room == 0 {
+                let rv = geometry.room_vertical.sample(&mut random);
+                let rt = 1.0 + random.next_float() * 6.0;
+                println!("room numbers {rv} {rt}");
+                1 + random.next_int_bounded(4)
+            } else {
+                1
+            };
+            for _ in 0..tunnels {
+                let yaw = random.next_float() * std::f32::consts::TAU;
+                let pitch = (random.next_float() - 0.5) / 4.0;
+                let thickness = geometry.thickness.sample(&mut random);
+                println!("tunnel yaw {yaw} pitch {pitch} thickness {thickness}");
+            }
+        }
+        return;
+    }
+    let mut mask = CarvingMask::new(-63, 313);
+    let mut stats = CarveStats::default();
+    let mut random = LegacyRandom::new(0);
+    random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
+    let starts = random.next_float() <= config.probability;
+    println!("starts {starts}");
+    if starts {
+        carve(
+            &mut random,
+            target,
+            source,
+            &anchor,
+            &geometry,
+            &mut mask,
+            &mut stats,
+        );
+    }
+
+    let mut blocks: Vec<String> = Vec::new();
+    for x in 0..16 {
+        for z in 0..16 {
+            for y in -64..320 {
+                if mask.contains(x, y, z) {
+                    blocks.push(format!("{x} {y} {z}"));
+                }
+            }
+        }
+    }
+    blocks.sort();
+    println!("blocks {}", blocks.len());
+    for block in blocks.iter().take(5) {
+        println!("first {block}");
+    }
+    std::fs::write(out, blocks.join("\n") + "\n").expect("a dump file");
+}
