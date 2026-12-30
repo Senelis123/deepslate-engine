@@ -22,7 +22,10 @@ use ds_nbt::Tag;
 use ds_worldgen_vanilla::aquifer::{
     Aquifer, Fluid, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y,
 };
+use ds_worldgen_vanilla::carver::parse_config;
+use ds_worldgen_vanilla::carving::{CarveStats, CarvingMask, CarverGeometry, generate_carving_mask};
 use ds_worldgen_vanilla::compile::{compile, eval};
+use ds_worldgen_vanilla::provider::AnchorContext;
 use ds_worldgen_vanilla::{
     DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
 };
@@ -87,6 +90,13 @@ fn main() {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(1);
+    // An optional list of carver ids, which is what makes the comparison a carving one as well as a density
+    // one. The same list is used for every source chunk, which is exact where the chunks' biomes agree on their
+    // carvers and an approximation where they do not.
+    let carver_ids: Vec<String> = arguments
+        .next()
+        .map(|value| value.split(',').map(str::to_owned).collect())
+        .unwrap_or_default();
     let pack = PathBuf::from(pack);
     let definitions = load_noise_definitions(&pack.join("noise")).expect("noise definitions");
     let noises = NoiseSet::from_definitions(world_seed, &definitions);
@@ -144,6 +154,22 @@ fn main() {
         .source("minecraft:aquifer");
     let at = |x: i32, y: i32, z: i32| factory.at(x, y, z);
 
+    let carvers: Vec<(f32, CarverGeometry)> = carver_ids
+        .iter()
+        .map(|id| {
+            let name = id.rsplit(':').next().unwrap_or(id);
+            let path = pack.join("carver").join(format!("{name}.json"));
+            let text = std::fs::read_to_string(&path).expect("a carver config");
+            let value = ds_json::parse(&text).expect("valid json");
+            let config = parse_config(&value).expect("a readable carver config");
+            (config.probability, CarverGeometry::from(&config))
+        })
+        .collect();
+    let anchor = AnchorContext {
+        min_y: -64,
+        max_y: 320,
+    };
+
     let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
         eval(&surface, f64::from(x), 0.0, f64::from(z), &noises).floor() as i32
     });
@@ -182,6 +208,19 @@ fn main() {
             continue;
         }
         let chunk_x = coordinate(&root, "xPos");
+        let chunk_z_for_mask = coordinate(&root, "zPos");
+        let (mask, _stats): (CarvingMask, CarveStats) = if carvers.is_empty() {
+            (CarvingMask::new(0, 0), CarveStats::default())
+        } else {
+            generate_carving_mask(
+                world_seed,
+                (chunk_x, chunk_z_for_mask),
+                -63,
+                313,
+                &anchor,
+                |_, _| carvers.clone(),
+            )
+        };
         let chunk_z = coordinate(&root, "zPos");
         // The game takes the highest surface over the box its own cells cover, which reaches one cell past the
         // chunk on the west and south and a cell and a half past on the east and north.
@@ -217,7 +256,9 @@ fn main() {
                             f64::from(block_z),
                             &noises,
                         );
-                        let substance = aquifer.substance(block_x, y, block_z, value);
+                        let carved = !carvers.is_empty() && mask.contains(x, y, z);
+                        let density_here = if carved { 0.0 } else { value };
+                        let substance = aquifer.substance(block_x, y, block_z, density_here);
                         let ours = match substance {
                             Substance::Solid => Kind::Solid,
                             Substance::Water | Substance::Lava => Kind::Fluid,
