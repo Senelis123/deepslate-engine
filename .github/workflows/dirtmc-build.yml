@@ -1,0 +1,35 @@
+name: DirtMC build
+
+on:
+  workflow_dispatch:
+    inputs:
+      dirtmc_ref:
+        description: DirtMC commit to build
+        required: false
+        default: "a0f87edf26507daacf31122607f48199381fe364"
+        type: string
+
+jobs:
+  build-and-test:
+    name: Build and test the DirtMC merge
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out DirtMC
+        uses: actions/checkout@v4
+        with:
+          repository: Senelis123/DirtMC
+          ref: ${{ inputs.dirtmc_ref }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --workspace --all-targets
+      - name: Test
+        shell: bash
+        run: |
+          set -o pipefail
+          cargo test --workspace --no-fail-fast 2>&1 | tee /tmp/test.log
+      - name: Summarise the test count
+        if: always()
+        shell: bash
+        run: |
+          awk '/^test result:/ { for (i = 1; i <= NF; i++) if ($i == "passed;") total += $(i - 1) } END { printf "total passed: %d\n", total }' /tmp/test.log
