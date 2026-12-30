@@ -244,29 +244,33 @@ fn main() {
                                 open_agree += 1;
                             }
                             // A block the game flooded and we call rock: is it inside a cave, or a wall? If it has
-                        // an air neighbour the carvers opened it and the aquifer filled it, which is what the
-                        // pressure rule should have done had it seen the carved density.
-                        if expected == Kind::Fluid && substance == Substance::Solid && local_y > 0 && local_y < 15 {
-                            wall_total += 1;
-                            let mut open = false;
-                            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                                let nx = x + dx;
-                                let nz = z + dz;
-                                if (0..16).contains(&nx) && (0..16).contains(&nz) {
-                                    let neighbour = section.name_at(nx, local_y, nz);
-                                    if kind_of(neighbour) == Kind::Air {
-                                        open = true;
+                            // an air neighbour the carvers opened it and the aquifer filled it, which is what the
+                            // pressure rule should have done had it seen the carved density.
+                            if expected == Kind::Fluid
+                                && substance == Substance::Solid
+                                && local_y > 0
+                                && local_y < 15
+                            {
+                                wall_total += 1;
+                                let mut open = false;
+                                for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                                    let nx = x + dx;
+                                    let nz = z + dz;
+                                    if (0..16).contains(&nx) && (0..16).contains(&nz) {
+                                        let neighbour = section.name_at(nx, local_y, nz);
+                                        if kind_of(neighbour) == Kind::Air {
+                                            open = true;
+                                        }
                                     }
                                 }
+                                if kind_of(section.name_at(x, local_y + 1, z)) == Kind::Air {
+                                    open = true;
+                                }
+                                if open {
+                                    wall_open += 1;
+                                }
                             }
-                            if kind_of(section.name_at(x, local_y + 1, z)) == Kind::Air {
-                                open = true;
-                            }
-                            if open {
-                                wall_open += 1;
-                            }
-                        }
-                        if expected == Kind::Fluid {
+                            if expected == Kind::Fluid {
                                 open_fluid_total += 1;
                                 if ours == Kind::Fluid {
                                     open_fluid_agree += 1;
@@ -281,7 +285,11 @@ fn main() {
                         // A block the game flooded and we call rock: is it inside a cave, or a wall? If it has
                         // an air neighbour the carvers opened it and the aquifer filled it, which is what the
                         // pressure rule should have done had it seen the carved density.
-                        if expected == Kind::Fluid && substance == Substance::Solid && local_y > 0 && local_y < 15 {
+                        if expected == Kind::Fluid
+                            && substance == Substance::Solid
+                            && local_y > 0
+                            && local_y < 15
+                        {
                             wall_total += 1;
                             let mut open = false;
                             for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
