@@ -9,11 +9,85 @@ use std::path::PathBuf;
 
 use ds_noise::legacy::LegacyRandom;
 use ds_worldgen_vanilla::carver::parse_config;
+use ds_worldgen_vanilla::cave::{Tunnel, TunnelStart, WalkSink, create_tunnel};
 use ds_worldgen_vanilla::carving::{CarveStats, CarverGeometry, CarvingMask, carve};
 use ds_worldgen_vanilla::provider::AnchorContext;
 
+struct RecordingSink<'a> {
+    mask: &'a mut CarvingMask,
+}
+
+impl WalkSink for RecordingSink<'_> {
+    fn reaches(&mut self, _x: f64, _z: f64, _step: i32, _max_steps: i32, _thickness: f32) -> bool {
+        true
+    }
+
+    fn carve(&mut self, tunnel: &Tunnel) {
+        ds_worldgen_vanilla::carver::carve_ellipsoid(
+            0,
+            0,
+            tunnel.x,
+            tunnel.y,
+            tunnel.z,
+            tunnel.radius_xz,
+            tunnel.radius_y,
+            self.mask,
+            |_, _, _, _| false,
+        );
+    }
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if std::env::var("DS_WALK").is_ok() {
+        // The walk on its own, with the arguments CarverBlocks.java takes, so the two can be diffed directly.
+        let seed: i64 = arguments[1].parse().expect("a walk seed");
+        let start = (
+            arguments[2].parse::<f64>().expect("x"),
+            arguments[3].parse::<f64>().expect("y"),
+            arguments[4].parse::<f64>().expect("z"),
+        );
+        let thickness: f32 = arguments[5].parse().expect("thickness");
+        let max_steps: i32 = arguments[6].parse().expect("max steps");
+        let start_vertical: f32 = arguments
+            .get(7)
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(1.0);
+        let mut mask = CarvingMask::new(-64, 320);
+        let mut sink = RecordingSink { mask: &mut mask };
+        create_tunnel(
+            &TunnelStart {
+                seed,
+                x: start.0,
+                y: start.1,
+                z: start.2,
+                horizontal: 1.0,
+                vertical: 1.0,
+                start_vertical,
+                thickness,
+                yaw: 0.5,
+                pitch: 0.0,
+                from_step: 0,
+                max_steps,
+            },
+            &mut sink,
+        );
+        let mut blocks: Vec<String> = Vec::new();
+        for x in 0..16 {
+            for z in 0..16 {
+                for y in -64..320 {
+                    if mask.contains(x, y, z) {
+                        blocks.push(format!("{x} {y} {z}"));
+                    }
+                }
+            }
+        }
+        blocks.sort();
+        for block in &blocks {
+            println!("block {block}");
+        }
+        return;
+    }
     let pack = PathBuf::from(&arguments[0]);
     let world_seed: i64 = arguments[1].parse().expect("a seed");
     let index: usize = arguments[2].parse().expect("a carver index");

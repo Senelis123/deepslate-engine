@@ -243,6 +243,7 @@ pub fn carve(
             let mut sink = MaskSink {
                 chunk: this_chunk,
                 mask,
+                floor: f64::from(_floor),
             };
             create_tunnel(
                 &TunnelStart {
@@ -268,6 +269,11 @@ pub fn carve(
 
 /// A walk that writes into one chunk's mask.
 struct MaskSink<'a> {
+    /// The level below which a tunnel does not carve. The game builds its skip checker from the floor value it
+    /// drew, and the checker it hands to every ellipsoid is that floor compared against the block's own vertical
+    /// offset; this is that comparison. It is read off the game's bytecode and its block counts, not from a
+    /// written-down rule, so treat it as the best fit until a case contradicts it.
+    floor: f64,
     chunk: (i32, i32),
     mask: &'a mut CarvingMask,
 }
@@ -287,7 +293,7 @@ impl WalkSink for MaskSink<'_> {
             tunnel.radius_xz,
             tunnel.radius_y,
             self.mask,
-            |_, _, _, _| false,
+            |_, offset_y, _, _| offset_y < self.floor,
         );
     }
 }
