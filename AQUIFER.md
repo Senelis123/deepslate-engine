@@ -71,29 +71,33 @@ measurements are missing.
 ## Measured, 2026-12-30
 
 `cargo run --release -p ds-worldgen-vanilla --example aquifer-parity -- <pack> <region> 430752881 <chunks>`
-walks a generated chunk and asks our aquifer the game's own question at every block.
+walks a generated chunk and asks our aquifer the game's own question at every block, and
+`--example aquifer-dump` prints what our cells decide at a list of positions so that those can be compared with
+the game's own `computeFluid` at the same coordinates.
 
-One ocean chunk of `r.0.0.mca` (chunk 0,0 of the parity world): of the 69 570 blocks where our density already
-agrees there is no rock, our aquifer matches the game's fluid-or-air decision on all 69 570, which is 100.00%.
-3 778 of 3 778 water blocks and 65 792 of 65 792 air blocks agree.
+Both comparisons are now exact. Four land chunks over two regions of the parity world (`r.-1.-1.mca` and
+`r.-1.0.mca`, two each) match the game on **every block**: 58 627 of 58 627 solid, 6 975 of 6 975 fluid,
+131 006 of 131 006 air in the first pair, and 7 105 of 7 105 fluid and 131 584 of 131 584 air in the second.
+Where our density agrees there is no rock, our fluid-or-air decision agrees on all 138 689 and 138 689 blocks.
 
-Two land chunks of `r.-1.-1.mca`: 137 130 of 137 981 agree (99.38%), with 6 136 of 6 975 water blocks (87.97%)
-and 130 994 of 131 006 air blocks (99.99%). Every one of the 851 differences is a block where the game has water
-and we say solid or air.
+The ocean chunk at (0,0) of `r.0.0.mca` matches on all 69 570 blocks where the density agrees, and differs on
+617 blocks the game has as air and we have as rock: those are carved caves, and carvers are the one stage of
+generation this engine still does not have. The six lava blocks in that chunk are the same story.
 
-The first reading of that last number was that it was the carvers: a carver pushes the density far below zero
-before the aquifer runs, and we ask the aquifer with the uncarved density, which is only slightly below zero, so
-the pressure rule would be more likely to call the block rock. **The measurement says no.** Of the 696 blocks
-the game floods and we call rock, not one has an air neighbour in the game's own chunk. They are not cave
-interiors. They are enclosed water pockets, which is exactly what an aquifer cell produces, so the difference is
-in our cells or in the pressure rule, not in the missing carvers.
+### What the comparison found, which reading the code did not
 
-What that leaves to check, in order: whether our cell statuses and levels match the game's at the same
-coordinates, then whether the four cells we pick are the ones the game picks. Both are direct comparisons
-against the game's own aquifer, the same way the density functions were checked, and neither needs carvers.
+Three mistakes, all of them invisible in a code review and all of them found within an hour of measuring:
 
-The whole-chunk numbers for the same chunk, which include everything the carvers and the surface rule do and we
-do not, are 99.71% solid, 90.84% fluid and 99.07% air; the density alone with a sea-level rule gets 99.78%,
-92.29% and 98.80% on two chunks of the same region. The density-only fluid number looks better only because
-"everything below sea level is water" happens to be right about caves the game flooded, and it is right for the
-wrong reason.
+1. **The spread noise was sampled per block, not on its own grid.** The game samples
+   `fluidLevelSpreadNoise` at `(x/16, y/40, z/16)`, the same coarse grid the level it moves sits on. Sampling it
+   at the block put every randomised level within a few blocks of the wrong place.
+2. **The cell centres were keyed on the wrong thing.** A cell's centre is drawn from a stream keyed on the cell's
+   *index* (`at(cellX, cellY, cellZ)`), not on its corner block coordinate. Keying it on the corner block gave
+   every cell the wrong centre, which moved every distance the pressure rule weighs. This one alone turned
+   99.38% into 100.00% on the land chunks.
+3. **The "no fluid" sentinel is -32 512.** Not a value far below the world: the game's own
+   `DimensionType.WAY_BELOW_MIN_Y`, and it is compared by equality in the lava rule.
+
+The earlier reading of the land-chunk differences, that they were the carvers, was wrong: not one of the 696
+blocks the game flooded and we called rock had an air neighbour in the game's own chunk. They were enclosed water
+pockets, which is what an aquifer cell makes, and they were our bug.

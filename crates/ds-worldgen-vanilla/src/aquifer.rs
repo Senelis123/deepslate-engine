@@ -27,8 +27,11 @@ pub struct FluidStatus {
     pub fluid: Fluid,
 }
 
-/// The level that means "there is no fluid here at all", which the game writes far below the world.
-pub const NO_FLUID: i32 = -20_000_000;
+/// The level that means "there is no fluid here at all", which is the game's own sentinel.
+///
+/// It is not the world's floor and not a plausible level: it is a fixed number below any world this version can
+/// build, and it is checked by equality in the lava rule, so its exact value matters.
+pub const NO_FLUID: i32 = -32_512;
 
 impl FluidStatus {
     /// What is at this height.
@@ -477,11 +480,8 @@ impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
 
     /// The three draws a cell's random source makes for its centre.
     fn centre_draws(&self, cell_x: i32, cell_y: i32, cell_z: i32) -> (i32, i32, i32) {
-        let mut random = (self.at)(
-            grid::block_x(cell_x),
-            grid::block_y(cell_y),
-            grid::block_z(cell_z),
-        );
+        // The stream is keyed on the cell's own index, not on its corner block: the grid is indexed in cells.
+        let mut random = (self.at)(cell_x, cell_y, cell_z);
         (
             random.next_int(10) as i32,
             random.next_int(9) as i32,
@@ -545,7 +545,12 @@ impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
             return global.level;
         }
         if damp > 0.0 {
-            return randomized_fluid_level(y, lowest, (self.spread)(x, y, z));
+            // The spread noise is sampled on the same coarse grid the level it moves sits on, not per block.
+            return randomized_fluid_level(
+                y,
+                lowest,
+                (self.spread)(x.div_euclid(16), y.div_euclid(40), z.div_euclid(16)),
+            );
         }
         NO_FLUID
     }
@@ -707,6 +712,13 @@ impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_no_fluid_sentinel_is_the_games() {
+        // The game compares this value by equality in its lava rule, so it is not free to be any number far
+        // below the world: it is the number its DimensionType carries.
+        assert_eq!(NO_FLUID, -32_512);
+    }
 
     #[test]
     fn the_grid_floors_rather_than_truncating() {
