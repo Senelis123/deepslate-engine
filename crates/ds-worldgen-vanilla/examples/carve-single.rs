@@ -7,9 +7,9 @@
 
 use std::path::PathBuf;
 
+use ds_noise::legacy::LegacyRandom;
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::carving::{CarveStats, CarverGeometry, CarvingMask, carve};
-use ds_noise::legacy::LegacyRandom;
 use ds_worldgen_vanilla::provider::AnchorContext;
 
 fn main() {
@@ -43,7 +43,10 @@ fn main() {
         let mut random = LegacyRandom::new(0);
         random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
         let start_float = random.next_float();
-        println!("startFloat {start_float} probability {}", config.probability);
+        println!(
+            "startFloat {start_float} probability {}",
+            config.probability
+        );
         let count = geometry.count.sample(&mut random);
         println!("count {count}");
         for i in 0..count {

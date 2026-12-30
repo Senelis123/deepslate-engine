@@ -154,10 +154,7 @@ mod tests {
     fn a_constant_does_not_touch_the_random_source() {
         let mut with_constant = LegacyRandom::new(7);
         let mut without = LegacyRandom::new(7);
-        assert_eq!(
-            FloatProvider::Constant(1.0).sample(&mut with_constant),
-            1.0
-        );
+        assert_eq!(FloatProvider::Constant(1.0).sample(&mut with_constant), 1.0);
         assert_eq!(with_constant.next_float(), without.next_float());
     }
 
