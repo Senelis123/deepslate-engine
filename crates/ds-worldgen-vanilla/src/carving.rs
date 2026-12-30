@@ -207,7 +207,7 @@ pub fn carve(
         let horizontal = geometry.horizontal.sample(random);
         let vertical = geometry.vertical.sample(random);
         let start_vertical = geometry.start_vertical.sample(random);
-        let _floor = geometry.floor.sample(random);
+        let floor_level = geometry.floor.sample(random);
         // One start in four opens with a room, and a room makes the carve branch into one to four tunnels.
         let mut tunnels = 1;
         if random.next_int_bounded(4) == 0 {
@@ -228,7 +228,7 @@ pub fn carve(
                 size,
                 size * room_vertical,
                 mask,
-                |_, offset_y, _, _| offset_y < f64::from(_floor),
+                |_, offset_y, _, _| offset_y < f64::from(floor_level),
             );
             stats.rooms += 1;
             tunnels = 1 + random.next_int_bounded(4);
@@ -245,7 +245,7 @@ pub fn carve(
             let mut sink = MaskSink {
                 chunk: this_chunk,
                 mask,
-                floor: f64::from(_floor),
+                floor: f64::from(floor_level),
             };
             create_tunnel(
                 &TunnelStart {
