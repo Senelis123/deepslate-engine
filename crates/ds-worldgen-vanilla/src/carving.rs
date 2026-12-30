@@ -213,17 +213,18 @@ pub fn carve(
         if random.next_int_bounded(4) == 0 {
             // The game draws the room's vertical multiplier before the thickness factor, in that order, and
             // getting the order wrong shifts every later draw in the same carve.
-            let room_vertical = geometry.room_vertical.sample(random);
-            let room_thickness = 1.0 + random.next_float() * 6.0;
-            let size = 1.5 + f64::from(room_thickness);
+            let room_vertical = f64::from(geometry.room_vertical.sample(random));
+            // The game's own numbers for a room: its horizontal radius is one plus a draw of up to six, and its
+            // vertical radius is the configuration's own multiplier, unscaled by the horizontal one.
+            let room_horizontal = 1.0 + f64::from(random.next_float()) * 6.0;
             carve_ellipsoid(
                 this_chunk.0,
                 this_chunk.1,
-                x + 1.0,
+                x,
                 y,
                 z,
-                size,
-                size * f64::from(room_vertical),
+                room_horizontal,
+                room_vertical,
                 mask,
                 |_, _, _, _| false,
             );
