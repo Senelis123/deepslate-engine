@@ -141,9 +141,13 @@ The conditions are also evaluated lazily, in two flavours the context exposes: a
 answered once per column, and a Y condition, which is answered per position. A condition that only looks at the
 column is therefore free after the first position.
 
+`surface::build_column` is that pass in code, against a `Column` trait that owns the counting and the placing,
+with the rule asked only below the first solid block from the top and the aquifer's answer winning over the rule
+wherever a carver removed a block.
+
 ## What is not
 
-Running it. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
+Running it on a real chunk. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
 terrain and applies the carving mask, so the surface pass is not a separate stage with its own class - which is
 the first thing to know before looking for one. What is still unread: in what order `buildTerrain` visits
 positions, how
