@@ -194,20 +194,26 @@ the vanilla generator: density functions, surface rules, carvers, feature placem
 each against the differential harness. Confusing the stand-in with parity would be exactly the mistake
 this project is built to avoid, so the tracker keeps them as separate entries.
 
-**Where the vanilla generator actually stands (30 Dec).** The pieces are written and each is measured against
-the game's own output, but they are not yet assembled into a shipped generator: the only place they run together
-is `examples/aquifer-parity.rs`, which builds a chunk's blocks to compare them with a generated one.
+**Where the vanilla generator actually stands (31 Dec).** `ds_worldgen_vanilla::generate::VanillaStages` is
+the assembly: it compiles the density function and the six aquifer nodes once from a pack and a seed, builds a
+chunk's carving mask, and returns what fills every block of a chunk in the game's order. The comparison example
+now measures that module rather than its own copy of the same code, and the numbers did not move when it did,
+which is what makes them numbers about the engine.
 
-- Density, the aquifer and the surface rule agree with the game on 99.42% of the blocks of four fixture chunks
-  (390,934 of 393,216).
-- Carving is exact, not approximate: one source chunk's carve matches the game block for block in all six chunks
-  it reaches (`1440`, `509`, `552`, `589`, `691`, `743` on both sides), and a whole chunk's mask equals the union
-  of the game's own carve from the sources that start there (`515` for chunk `(1, 0)`).
-- What is missing is the assembly: a library function that produces a `Chunk` (blocks, biomes, heightmaps) from
-  those stages, and a decision about where the carvers' neighbourhood sits in the stage graph. Until that exists,
-  every parity number above is a measurement of the parts rather than of the engine.
+- Density, aquifer and carving agree with the game block for block on the fixture chunks. One source chunk's carve
+  matches in all six chunks it reaches (`1440`, `509`, `552`, `589`, `691`, `743` on both sides), and a whole
+  chunk's mask equals the game's own neighbourhood carve exactly - `493` blocks from three sources for chunk
+  `(0, 0)`, `515` from two for `(1, 0)`, identical block for block, not just equal in count.
+- Class parity over four fixture chunks is 99.42% (390,934 of 393,216 blocks).
+- The rest of that percentage is not a defect in these stages: every block the game leaves open and this engine
+  calls rock sits in a mineshaft - planks and rails around `cave_air` - and structures and features are a stage
+  this engine does not have yet.
 
-Its measurements, in the order they happened:
+What is still missing before a server can serve a chunk: the surface rule (parsed and tested in
+`ds_worldgen_vanilla::surface`, not yet wired into the generator), features and structures, and a writer that
+turns per-block substances into a `Chunk` with block states, biomes and heightmaps.
+
+Its measurements, in the order they happened:Its measurements, in the order they happened:
 
 - first version, block-major storage and a branch per block: 36 us a chunk serial, 24 us on two cores;
 - column-major storage with bulk fills per column run (bedrock, stone, filler, water, air, then the
