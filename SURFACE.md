@@ -117,6 +117,22 @@ block a carver removed, which is why a cave under the sea floor is water rather 
 counts solid blocks above, `stoneDepthBelow` counts from the water ceiling, and `minSurfaceLevel` is what
 `above_preliminary_surface` compares against.
 
+## The conditions that are not simple comparisons
+
+Read from the condition classes themselves, because these are the four that a plausible guess gets wrong:
+
+- **vertical gradient**: true at or below `true_at_and_below`, false at or above `false_at_and_above`, and in
+  between a coin flip: `random(x, 0, z).nextDouble() > Mth.map(blockY, trueAt, falseAt, 1.0, 0.0)`.
+- **hole**: a test on the column's surface depth being below one, not a test of the block at the position.
+- **steep**: a test on `surfaceGradientX` and `surfaceGradientZ` with a threshold of four, which is why the
+  gradient is computed once per column in `updateXZ` rather than per position.
+- **above preliminary surface**: `blockY >= minSurfaceLevel`, which is why the minimum surface level is tracked
+  through the column pass rather than sampled per block.
+
+The conditions are also evaluated lazily, in two flavours the context exposes: an XZ condition, which is
+answered once per column, and a Y condition, which is answered per position. A condition that only looks at the
+column is therefore free after the first position.
+
 ## What is not
 
 Running it. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
