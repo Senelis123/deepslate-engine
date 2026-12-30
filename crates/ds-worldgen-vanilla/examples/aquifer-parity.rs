@@ -216,6 +216,11 @@ fn main() {
     // A slab histogram of where our carving lands against where the game's caves are.
     let mut carved_slabs = [0_usize; 25];
     let mut missed_slabs = [0_usize; 25];
+    // The shape of the blocks the game has open and we call rock: a ravine covers a whole chunk and a narrow
+    // height band, a cave cluster does not.
+    let mut missed_x = (i32::MAX, i32::MIN);
+    let mut missed_z = (i32::MAX, i32::MIN);
+    let mut missed_columns = std::collections::BTreeSet::new();
     for chunk in &raw {
         let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
             continue;
@@ -310,6 +315,9 @@ fn main() {
                         if expected == Kind::Air && ours == Kind::Solid {
                             missed_total += 1;
                             missed_slabs[((y + 64) / 16).clamp(0, 24) as usize] += 1;
+                            missed_x = (missed_x.0.min(x), missed_x.1.max(x));
+                            missed_z = (missed_z.0.min(z), missed_z.1.max(z));
+                            missed_columns.insert((x, z));
                             missed_y_min = missed_y_min.min(y);
                             missed_y_max = missed_y_max.max(y);
                             if carved {
@@ -490,6 +498,8 @@ fn main() {
     println!("our carved blocks span y {mask_y_min}..={mask_y_max}");
     println!("caves we call rock: {missed_total}, y {missed_y_min}..={missed_y_max}");
     println!("  of those, inside our mask: {missed_in_mask}");
+    println!("  their x span {}..={} z span {}..={}", missed_x.0, missed_x.1, missed_z.0, missed_z.1);
+    println!("  distinct columns they cover: {}", missed_columns.len());
     for slab in 0..25 {
         if carved_slabs[slab] > 0 || missed_slabs[slab] > 0 {
             let y = slab as i32 * 16 - 64;
