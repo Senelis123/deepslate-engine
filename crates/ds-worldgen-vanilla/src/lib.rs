@@ -12,10 +12,10 @@
 
 pub mod aquifer;
 pub mod carver;
-pub mod provider;
 pub mod climate;
 pub mod compile;
 pub mod density;
+pub mod provider;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
