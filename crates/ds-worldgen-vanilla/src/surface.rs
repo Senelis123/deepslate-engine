@@ -232,7 +232,6 @@ pub fn insert(rules: &mut Rules, id: &str, value: &Value) -> Result<(), String> 
     Ok(())
 }
 
-
 /// What a rule can ask about the position it is being asked about.
 ///
 /// The game builds this once per column and moves it down; a caller of this module does the same.
@@ -283,9 +282,9 @@ impl Test {
     #[must_use]
     pub fn verdict(&self, ctx: &dyn Context, conditions: &Conditions) -> Verdict {
         match self {
-            Test::Named(name) => conditions.get(name).map_or(Verdict::NotRead, |test| {
-                test.verdict(ctx, conditions)
-            }),
+            Test::Named(name) => conditions
+                .get(name)
+                .map_or(Verdict::NotRead, |test| test.verdict(ctx, conditions)),
             Test::Biome(names) => {
                 if names.iter().any(|name| name == ctx.biome()) {
                     Verdict::Holds
@@ -526,11 +525,23 @@ mod tests {
         let conditions = Conditions::new();
         // 60 + 3 * 2 + 1 = 67
         assert_eq!(
-            test.verdict(&Fake { y: 67, ..Fake::default() }, &conditions),
+            test.verdict(
+                &Fake {
+                    y: 67,
+                    ..Fake::default()
+                },
+                &conditions
+            ),
             Verdict::Holds
         );
         assert_eq!(
-            test.verdict(&Fake { y: 66, ..Fake::default() }, &conditions),
+            test.verdict(
+                &Fake {
+                    y: 66,
+                    ..Fake::default()
+                },
+                &conditions
+            ),
             Verdict::DoesNotHold
         );
     }
