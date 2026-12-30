@@ -195,6 +195,17 @@ fn main() {
     let mut fluid_right = 0_usize;
     let mut fluid_wrong = 0_usize;
     let mut printed = 0_usize;
+    // How many blocks our mask carves, and how many of those still disagree with the game: a mask that carves
+    // the right places shows up as agreements, and one that carves the wrong places as disagreements here.
+    let mut mask_total = 0_usize;
+    let mut mask_agree = 0_usize;
+    let mut mask_disagree = 0_usize;
+    let mut mask_y_min = i32::MAX;
+    let mut mask_y_max = i32::MIN;
+    let mut missed_y_min = i32::MAX;
+    let mut missed_y_max = i32::MIN;
+    let mut missed_total = 0_usize;
+    let mut missed_in_mask = 0_usize;
     for chunk in &raw {
         let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
             continue;
@@ -222,6 +233,7 @@ fn main() {
                 |_, _| carvers.clone(),
             )
         };
+        mask_total += mask.count();
         let chunk_z = coordinate(&root, "zPos");
         // The game takes the highest surface over the box its own cells cover, which reaches one cell past the
         // chunk on the west and south and a cell and a half past on the east and north.
@@ -258,6 +270,15 @@ fn main() {
                             &noises,
                         );
                         let carved = !carvers.is_empty() && mask.contains(x, y, z);
+                        if carved {
+                            mask_y_min = mask_y_min.min(y);
+                            mask_y_max = mask_y_max.max(y);
+                            if kind_of(section.name_at(x, local_y, z)) == Kind::Air {
+                                mask_agree += 1;
+                            } else {
+                                mask_disagree += 1;
+                            }
+                        }
                         let density_here = if carved { 0.0 } else { value };
                         let substance = aquifer.substance(block_x, y, block_z, density_here);
                         let ours = match substance {
@@ -267,6 +288,14 @@ fn main() {
                         };
                         let name = section.name_at(x, local_y, z);
                         let expected = kind_of(name);
+                        if expected == Kind::Air && ours == Kind::Solid {
+                            missed_total += 1;
+                            missed_y_min = missed_y_min.min(y);
+                            missed_y_max = missed_y_max.max(y);
+                            if carved {
+                                missed_in_mask += 1;
+                            }
+                        }
                         totals[index(expected)] += 1;
                         matrix[index(expected)][index(ours)] += 1;
                         if ours == expected {
@@ -435,5 +464,11 @@ fn main() {
             agree as f64 * 100.0 / total as f64
         );
     }
+    println!("carved by us: {mask_total} blocks");
+    println!("  the game also has these open: {mask_agree}");
+    println!("  the game has these solid: {mask_disagree}");
+    println!("our carved blocks span y {mask_y_min}..={mask_y_max}");
+    println!("caves we call rock: {missed_total}, y {missed_y_min}..={missed_y_max}");
+    println!("  of those, inside our mask: {missed_in_mask}");
     println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
 }
