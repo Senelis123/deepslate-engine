@@ -211,8 +211,10 @@ pub fn carve(
         // One start in four opens with a room, and a room makes the carve branch into one to four tunnels.
         let mut tunnels = 1;
         if random.next_int_bounded(4) == 0 {
-            let room_thickness = 1.0 + random.next_float() * 6.0;
+            // The game draws the room's vertical multiplier before the thickness factor, in that order, and
+            // getting the order wrong shifts every later draw in the same carve.
             let room_vertical = geometry.room_vertical.sample(random);
+            let room_thickness = 1.0 + random.next_float() * 6.0;
             let size = 1.5 + f64::from(room_thickness);
             carve_ellipsoid(
                 this_chunk.0,
