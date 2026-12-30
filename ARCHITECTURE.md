@@ -257,10 +257,13 @@ Where a chunk has no carved caves, all three classes are exact, block for block.
 whole-chunk numbers fall to 99.65% solid and 92.10% fluid, and every difference is a block the game carved
 to air and we leave solid.
 
-That is what is left, and it is one stage, but it is not the next one. **Carvers and the surface rule both
-read the biome source**: carvers because a chunk is carved by the carvers its biomes list, and the surface
-rule because the material at a position is chosen by its biome's rule. So the next subsystem is the
-multi-noise biome source, and the two stages after it become ordinary work.
+**Biome source.** The multi-noise source is now the game's too: its parameter list is dumped from the server
+jar, its fitness is the game's own arithmetic, and its six climate axes are the router's functions sampled by
+this engine. It picks the same biome as the game on 2 816 positions - 1 280 spread over a two-thousand-block
+square at five heights, and the full 1 536-cell quart grid of a chunk - and on eighty random climate targets.
+
+That leaves carvers and the surface rule, and both of them read the biome source, which is why it came first.
+Carvers are next, then the surface rule, then feature placement.
 
 What this section's numbers are not: they are one seed, twelve chunks, and a comparison of block classes
 (rock, fluid, air) rather than block identity. Grass against dirt, or stone against deepslate, is the
