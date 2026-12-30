@@ -350,7 +350,23 @@ impl Test {
                     Verdict::DoesNotHold
                 }
             }
-            Test::Hole | Test::Steep | Test::Bandlands | Test::OreVein => Verdict::NotRead,
+            Test::Hole => {
+                if ctx.surface_depth() <= 0 {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::Steep => {
+                // The game's own test, and not the shape it looks like: steep is true when the column's
+                // gradient along x is at or below minus four, or along z is at or above four.
+                if ctx.surface_gradient_x() <= -4 || ctx.surface_gradient_z() >= 4 {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::Bandlands | Test::OreVein => Verdict::NotRead,
         }
     }
 
@@ -413,6 +429,7 @@ mod tests {
         stone_above: i32,
         noise: f64,
         random: f64,
+        gradient: (i32, i32),
     }
 
     impl Default for Fake {
@@ -425,6 +442,7 @@ mod tests {
                 stone_above: 1,
                 noise: 0.0,
                 random: 0.9,
+                gradient: (0, 0),
             }
         }
     }
@@ -452,10 +470,10 @@ mod tests {
             0
         }
         fn surface_gradient_x(&self) -> i32 {
-            0
+            self.gradient.0
         }
         fn surface_gradient_z(&self) -> i32 {
-            0
+            self.gradient.1
         }
         fn anchor_context(&self) -> AnchorContext {
             AnchorContext {
@@ -565,8 +583,8 @@ mod tests {
     fn a_condition_this_code_has_not_read_says_so() {
         let conditions = Conditions::new();
         for sample in [
-            r#"{"type":"minecraft:hole"}"#,
-            r#"{"type":"minecraft:steep"}"#,
+            r#"{"type":"minecraft:bandlands"}"#,
+            r#"{"type":"minecraft:ore_vein"}"#,
         ] {
             let test = parse_test(&json(sample)).expect("a condition");
             assert_eq!(
@@ -575,6 +593,55 @@ mod tests {
                 "{sample}"
             );
         }
+    }
+
+    #[test]
+    fn hole_is_a_test_on_the_surface_depth() {
+        let test = parse_test(&json(r#"{"type":"minecraft:hole"}"#)).expect("a condition");
+        let conditions = Conditions::new();
+        assert!(
+            !test.holds(&Fake::default(), &conditions),
+            "a column with three blocks of surface is no hole"
+        );
+        assert!(test.holds(
+            &Fake {
+                surface_depth: 0,
+                ..Fake::default()
+            },
+            &conditions
+        ));
+        assert!(
+            test.holds(
+                &Fake {
+                    surface_depth: -2,
+                    ..Fake::default()
+                },
+                &conditions
+            ),
+            "a negative surface depth is a hole too"
+        );
+    }
+
+    #[test]
+    fn steep_reads_the_column_gradient_both_ways() {
+        let test = parse_test(&json(r#"{"type":"minecraft:steep"}"#)).expect("a condition");
+        let conditions = Conditions::new();
+        assert!(!test.holds(&Fake::default(), &conditions));
+        let steep_x = Fake {
+            gradient: (-4, 0),
+            ..Fake::default()
+        };
+        assert!(test.holds(&steep_x, &conditions), "x at -4 is steep");
+        let steep_z = Fake {
+            gradient: (-3, 4),
+            ..Fake::default()
+        };
+        assert!(test.holds(&steep_z, &conditions), "z at 4 is steep");
+        let not_steep = Fake {
+            gradient: (-3, 3),
+            ..Fake::default()
+        };
+        assert!(!test.holds(&not_steep, &conditions));
     }
 
     #[test]

@@ -54,8 +54,10 @@ table above was checked against an independent count.
 
 Evaluation is in as well, against a `Context` trait that mirrors what the game's context holds. A condition
 answers with a `Verdict`, which has three values rather than two: `Holds`, `DoesNotHold`, and `NotRead`. The third
-is the point - `hole`, `steep`, the stone depth check and the banding have not been read out of the jar yet, and a
-caller that gets `NotRead` knows it is looking at a gap instead of a wrong answer. `Rule::apply` returns the block
+is the point - the banding and the ore vein are rules this code does not run yet, and a caller that gets
+`NotRead` knows it is looking at a gap instead of a wrong answer. The stone depth condition is read
+(`depth <= 1 + offset + surface depth + Mth.map(surfaceSecondary, -1, 1, 0, range)`) but this pack does not use
+it, so it is not wired in. `Rule::apply` returns the block
 state the first matching rule places, resolving named rules and named conditions as it goes.
 
 ## The context a rule is evaluated in
@@ -129,9 +131,9 @@ Read from the condition classes themselves, because these are the four that a pl
 
 - **vertical gradient**: true at or below `true_at_and_below`, false at or above `false_at_and_above`, and in
   between a coin flip: `random(x, 0, z).nextDouble() > Mth.map(blockY, trueAt, falseAt, 1.0, 0.0)`.
-- **hole**: a test on the column's surface depth being below one, not a test of the block at the position.
-- **steep**: a test on `surfaceGradientX` and `surfaceGradientZ` with a threshold of four, which is why the
-  gradient is computed once per column in `updateXZ` rather than per position.
+- **hole**: `surfaceDepth <= 0`, a test on the column rather than on the block at the position.
+- **steep**: `surfaceGradientX <= -4 || surfaceGradientZ >= 4`. Not the symmetric test it looks like, and the
+  reason the gradient is computed once per column in `updateXZ` rather than per position.
 - **above preliminary surface**: `blockY >= minSurfaceLevel`, which is why the minimum surface level is tracked
   through the column pass rather than sampled per block.
 
