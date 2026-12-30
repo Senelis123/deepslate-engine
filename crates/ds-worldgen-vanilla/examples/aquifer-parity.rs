@@ -385,5 +385,13 @@ fn main() {
         );
     }
     let _ = Fluid::Water;
+    let total: usize = totals.iter().sum();
+    let agree: usize = agreeing.iter().sum();
+    if total > 0 {
+        println!(
+            "every block: {agree} of {total} have the game's class, solid, fluid or air ({:.2}%)",
+            agree as f64 * 100.0 / total as f64
+        );
+    }
     println!("time: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
 }

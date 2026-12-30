@@ -641,5 +641,11 @@ The status of the parity line is therefore no longer "the seeds are ours". It is
   a chunk. Walking `final_density` down each column and comparing the top solid block with a generated chunk
   leaves 0.58 blocks of mean difference, and where the two disagree the blocks between are water: the game
   carved a cave through the sea floor and the aquifer filled it. That residual is those stages, not the density.
+- **measured, whole chunks**: on four chunks the game generated itself (seed `deepslate-fixtures`, the Java hash
+  of that string, which is what the fixture world's server.properties asks for), 389,448 of 393,216 blocks have
+  the game's class - solid, fluid or air - which is 99.04%. The 3,768 that do not are where the game's carvers
+  dug a cave and where the aquifer's edge differs by a block. That number is class parity, not block identity:
+  the surface rule changes which solid block is there without changing that it is solid, so identity is lower and
+  is not measured yet. Reproduce with `aquifer-parity` against the fixture world's region file.
 - **not claimed**: a generated chunk that matches the game block for block. That needs the three stages above,
   and it is the next piece of work rather than something the density result stands in for.
