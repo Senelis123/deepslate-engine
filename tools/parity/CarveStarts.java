@@ -137,6 +137,52 @@ public final class CarveStarts {
             }
             return;
         }
+        if (args[0].equals("neighbourhood")) {
+            // Every source chunk that carves into one target chunk, which is what the mask is: the game's own
+            // answer, so a difference in which sources start is visible instead of inferred.
+            long seed = Long.parseLong(args[1]);
+            int index = Integer.parseInt(args[2]);
+            int targetX = Integer.parseInt(args[3]);
+            int targetZ = Integer.parseInt(args[4]);
+            Path pack = Path.of(args[5]);
+            CaveWorldCarver carver = index == 0
+                ? load(pack.resolve("carver/cave.json"))
+                : load(pack.resolve("carver/cave_extra_underground.json"));
+            int total = 0;
+            for (int dx = -8; dx <= 8; dx++) {
+                for (int dz = -8; dz <= 8; dz++) {
+                    int sourceX = targetX + dx;
+                    int sourceZ = targetZ + dz;
+                    WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+                    random.setLargeFeatureSeed(seed + index, sourceX, sourceZ);
+                    if (!carver.isStartChunk(random)) {
+                        continue;
+                    }
+                    Set<String> blocks = new LinkedHashSet<>();
+                    CarverOutput sink = new CarverOutput() {
+                        public void carve(int bx, int by, int bz) {
+                            blocks.add(bx + " " + by + " " + bz);
+                        }
+
+                        public int minY() {
+                            return -64;
+                        }
+
+                        public int maxY() {
+                            return 319;
+                        }
+                    };
+                    carver.carve(new VerticalAnchor.Context(-64, 384, 63), random,
+                        new ChunkPos(targetX, targetZ), new ChunkPos(sourceX, sourceZ), sink);
+                    if (!blocks.isEmpty()) {
+                        System.out.println("source " + sourceX + " " + sourceZ + " -> " + blocks.size());
+                        total += blocks.size();
+                    }
+                }
+            }
+            System.out.println("total " + total);
+            return;
+        }
         if (args[0].equals("canyon")) {
             // The game's own canyon carve for one source chunk into one target chunk, dumped block by block, the
             // same way the cave modes do it.
