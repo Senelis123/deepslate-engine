@@ -288,10 +288,7 @@ pub fn parse_config(value: &ds_json::Value) -> Result<CarverConfig, String> {
             .get(name)
             .ok_or_else(|| format!("a carver has no {name}"))
     };
-    let one = FloatProvider::Uniform {
-        min: 1.0,
-        max: 1.0,
-    };
+    let one = FloatProvider::Uniform { min: 1.0, max: 1.0 };
     Ok(CarverConfig {
         probability: number(value, "probability")? as f32,
         count: parse_int_provider(field("count")?)?,
@@ -342,10 +339,7 @@ mod tests {
         assert!(config.weird_thickness_bias);
         assert_eq!(
             config.start_vertical,
-            FloatProvider::Uniform {
-                min: 1.0,
-                max: 1.0
-            },
+            FloatProvider::Uniform { min: 1.0, max: 1.0 },
             "the pack leaves it out, so it is one"
         );
         assert_eq!(config.y.min, VerticalAnchor::AboveBottom(8));
