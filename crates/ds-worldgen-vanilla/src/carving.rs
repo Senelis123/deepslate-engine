@@ -196,7 +196,9 @@ pub fn carve(
     mask: &mut CarvingMask,
     stats: &mut CarveStats,
 ) {
-    let steps_limit = (RANGE * 2 - 1) * 16;
+    // The game's own step limit for a tunnel: it converts the carver's range straight to blocks
+    // (SectionPos.sectionToBlockCoord(getRange())), which is 64 for a cave, not the 112 an older version used.
+    let steps_limit = RANGE * 16;
     let count = geometry.count.sample(random);
     for _ in 0..count {
         let x = f64::from(source_chunk.0 * 16 + random.next_int_bounded(16));

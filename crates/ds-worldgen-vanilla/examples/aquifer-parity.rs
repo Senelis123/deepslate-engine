@@ -170,6 +170,13 @@ fn main() {
         min_y: -64,
         max_y: 320,
     };
+    for (probability, geometry) in &carvers {
+        println!(
+            "carver probability {probability} height {}..={}",
+            geometry.height.min.resolve(&anchor),
+            geometry.height.max.resolve(&anchor)
+        );
+    }
 
     let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
         eval(&surface, f64::from(x), 0.0, f64::from(z), &noises).floor() as i32
@@ -237,6 +244,12 @@ fn main() {
             )
         };
         mask_total += mask.count();
+        if !carvers.is_empty() {
+            println!(
+                "chunk {chunk_x} {chunk_z} mask blocks {}",
+                mask.count()
+            );
+        }
         let chunk_z = coordinate(&root, "zPos");
         // The game takes the highest surface over the box its own cells cover, which reaches one cell past the
         // chunk on the west and south and a cell and a half past on the east and north.
