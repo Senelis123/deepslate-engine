@@ -746,7 +746,13 @@ mod tests {
             Some(&(70, "minecraft:grass_block".to_owned()))
         );
         assert_eq!(column.placed.len(), 7, "70 down to 64 inclusive");
-        assert!(column.placed.iter().skip(1).all(|(_, s)| s == "minecraft:dirt"));
+        assert!(
+            column
+                .placed
+                .iter()
+                .skip(1)
+                .all(|(_, s)| s == "minecraft:dirt")
+        );
     }
 
     #[test]
