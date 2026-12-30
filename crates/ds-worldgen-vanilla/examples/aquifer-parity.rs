@@ -23,7 +23,9 @@ use ds_worldgen_vanilla::aquifer::{
     Aquifer, Fluid, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y,
 };
 use ds_worldgen_vanilla::carver::parse_config;
-use ds_worldgen_vanilla::carving::{CarveStats, CarvingMask, CarverGeometry, generate_carving_mask};
+use ds_worldgen_vanilla::carving::{
+    CarveStats, CarverGeometry, CarvingMask, generate_carving_mask,
+};
 use ds_worldgen_vanilla::compile::{compile, eval};
 use ds_worldgen_vanilla::provider::AnchorContext;
 use ds_worldgen_vanilla::{
