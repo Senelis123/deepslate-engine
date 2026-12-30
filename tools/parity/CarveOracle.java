@@ -81,6 +81,56 @@ public final class CarveStarts {
     public static void main(String[] args) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
+        if (args[0].equals("room")) {
+            double x = Double.parseDouble(args[1]);
+            double y = Double.parseDouble(args[2]);
+            double z = Double.parseDouble(args[3]);
+            float thickness = Float.parseFloat(args[4]);
+            double vertical = Double.parseDouble(args[5]);
+            int clipX = Integer.parseInt(args[6]);
+            int clipZ = Integer.parseInt(args[7]);
+            Path out = Path.of(args[8]);
+            double floor = args.length > 9 ? Double.parseDouble(args[9]) : -1.0;
+            CaveWorldCarver carver = new CaveWorldCarver(
+                4.0f,
+                net.minecraft.world.level.levelgen.heightproviders.ConstantHeight.of(VerticalAnchor.absolute(30)),
+                net.minecraft.util.valueproviders.ConstantInt.of(1),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                false,
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f),
+                net.minecraft.util.valueproviders.ConstantFloat.of(1.0f));
+            Set<String> blocks = new LinkedHashSet<>();
+            CarverOutput sink = new CarverOutput() {
+                public void carve(int bx, int by, int bz) {
+                    blocks.add(bx + " " + by + " " + bz);
+                }
+
+                public int minY() {
+                    return -64;
+                }
+
+                public int maxY() {
+                    return 319;
+                }
+            };
+            WorldCarver.CarveSkipChecker checker = (dx, dy, dz, height) -> dy < floor;
+            java.lang.reflect.Method room = CaveWorldCarver.class.getDeclaredMethod(
+                "createRoom", ChunkPos.class, double.class, double.class, double.class, float.class,
+                double.class, CarverOutput.class, WorldCarver.CarveSkipChecker.class);
+            room.setAccessible(true);
+            room.invoke(carver, new ChunkPos(clipX, clipZ), x, y, z, thickness, vertical, sink, checker);
+            List<String> sorted = new ArrayList<>(blocks);
+            sorted.sort(null);
+            Files.write(out, sorted);
+            System.out.println("blocks " + blocks.size());
+            for (String line : sorted.subList(0, Math.min(3, sorted.size()))) {
+                System.out.println("first " + line);
+            }
+            return;
+        }
         if (args[0].equals("walk")) {
             long seed = Long.parseLong(args[1]);
             double x = Double.parseDouble(args[2]);
@@ -94,6 +144,8 @@ public final class CarveStarts {
             int steps = Integer.parseInt(args[10]);
             double startVertical = Double.parseDouble(args[11]);
             Path out = Path.of(args[12]);
+            int clipX = args.length > 13 ? Integer.parseInt(args[13]) : (int) Math.floor(x / 16.0);
+            int clipZ = args.length > 14 ? Integer.parseInt(args[14]) : (int) Math.floor(z / 16.0);
             CaveWorldCarver carver = new CaveWorldCarver(
                 4.0f,
                 net.minecraft.world.level.levelgen.heightproviders.ConstantHeight.of(VerticalAnchor.absolute(30)),
@@ -126,7 +178,7 @@ public final class CarveStarts {
                 double.class, float.class, float.class, float.class, int.class, int.class, double.class,
                 CarverOutput.class, WorldCarver.CarveSkipChecker.class);
             tunnel.setAccessible(true);
-            tunnel.invoke(carver, new ChunkPos((int) Math.floor(x / 16.0), (int) Math.floor(z / 16.0)), seed, x, y, z, horizontal, vertical, thickness, yaw,
+            tunnel.invoke(carver, new ChunkPos(clipX, clipZ), seed, x, y, z, horizontal, vertical, thickness, yaw,
                 pitch, 0, steps, startVertical, sink, checker);
             List<String> sorted = new ArrayList<>(blocks);
             sorted.sort(null);
