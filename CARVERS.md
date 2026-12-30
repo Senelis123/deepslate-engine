@@ -97,14 +97,12 @@ lists are identical to the block - 235, 309, 204, and two walks that remove noth
 this code both agree on. Those counts are in `cave`'s tests, so a change that breaks the walk fails there
 rather than in a comparison someone has to remember to run.
 
-One thing is open, and it is written down here rather than left in a head: a forked walk whose parent's
-`start_vertical_radius_multiplier` is not 1 carves three blocks more than the game, at the far `x` edge of the
-chunk. Everything else matches to the block, including forked walks whose multiplier is 1. Reproduce with
-`CarverBlocks 7 8 30 8 2.0 24 0.8` against `cave-blocks 7 8 30 8 2.0 24 0.8`: the game removes 258 blocks and
-this code removes 261, the extra three at `x = 15, y = 26, z = 8..10`. What is already ruled out: every one of
-the twenty-three ellipsoids that walk produces, taken on its own, matches the game's `carveEllipsoid` block for
-block (`tools/parity/EllipsoidOne.java` against `cave-blocks one ...`). So the shapes are right and the
-difference is in which tunnels the walk produces - one tunnel too many, somewhere after the fork.
+A forked walk used to carve three blocks more than the game at the far `x` edge of the chunk, and the cause was
+the fork's own draw: the game takes `nextInt(max_steps / 2) + max_steps / 4` and this code had the two the other
+way round, so every walk long enough to fork branched at the wrong step. With that fixed, a whole real carve
+matches block for block - `343` of `343` blocks for the tunnel the fixture seed makes from source chunk `(4, 0)`,
+and `654` of `654` for another - compared through `tools/parity/CarveOracle.java` (mode `walk`) against
+`examples/carve-single.rs` with `DS_WALK=1`.
 
 `ds_worldgen_vanilla::carving` is the driver and the mask: `CarvingMask` with the game's column-major layout and
 the rule that a shape reaching outside the chunk or the span is dropped rather than clamped, `carve` with the
@@ -138,6 +136,10 @@ layout); the loop around them is not.
 
 Two things follow from reading it rather than assuming it:
 
+- **there is no `start_vertical_radius_multiplier`**, so it is a constant of 1 - and a constant costs no draw. A
+  port that reads the missing field as a uniform range of one still returns 1, but it spends a random number on
+  it, which shifts every value after it: the floor level, the room roll, the angles and the walk's seed all belong
+  to a different tunnel. That one draw was worth more than every other carving bug put together.
 - **there is no `start_vertical_radius_multiplier`**, so it takes the default of 1 and the three-block fork
   difference written down above cannot happen on real data. It is still worth fixing, because a pack may set it.
 - `count` uses `very_biased_to_bottom`, which is a different distribution from `biased_to_bottom`: the codec
@@ -176,7 +178,7 @@ assuming it, and each assumption cost a night.
 - `pitch *= steep ? 0.92 : 0.7` where `steep` is `nextInt(6) == 0`, then `pitch += wiggle_y * 0.1`,
   `yaw += wiggle_x * 0.1`, then `wiggle_y = wiggle_y * 0.9 + (f - f) * f * 2` and
   `wiggle_x = wiggle_x * 0.75 + (f - f) * f * 4` with six fresh floats
-- at `split = max_steps / 2 + nextInt(max_steps / 4)`, if the thickness is above 1, the walk **forks**: two
+- at `split = nextInt(max_steps / 2) + max_steps / 4`, if the thickness is above 1, the walk **forks**: two
   child tunnels start at the current position, each with a fresh `nextLong` seed, a thickness of
   `nextFloat * 0.5 + 0.5`, a yaw of `yaw - pi/2` and `yaw + pi/2`, and `pitch / 3`. The parent stops there.
 - otherwise, if `nextInt(4) == 0` the step carves nothing and the walk continues
