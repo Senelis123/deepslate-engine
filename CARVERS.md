@@ -52,6 +52,11 @@ before setting it again. The floats this produces are compared against the game'
    the geometry and the ellipsoid are right and something in the per-step arithmetic is not: the yaw and pitch
    wander is where to look, not the walk's structure.
 
+   Narrowing it further: with the walk limited to two steps the port carves the game's 64 blocks, block for block
+   and in order. At three steps the game carves 106 and the port 58, and the game's extra blocks sit back near the
+   walk's start rather than ahead of it, so its third step turned sharply where the port's went straight on. The
+   wander is therefore the thing to instrument: print the yaw and pitch per step on both sides and compare.
+
    What is in the tree is the pieces that are verified: the distributions, the ellipsoid walk, the thickness, the
    trig, and the start draw. It picks a starting point from `y`, a thickness from
    `thickness` and `weird_thickness_bias`, a count from `count`, then walks each tunnel in steps of 0.7 blocks
