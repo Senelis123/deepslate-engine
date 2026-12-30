@@ -82,3 +82,42 @@ kind of bug this stage will have.
 
 Only after that does the terrain comparison mean anything on a chunk with caves: today the aquifer matches on
 every block where the density agrees, and the chunks that still differ are exactly the ones the carvers dug.
+
+## The cave walk, exactly
+
+Read out of `CaveWorldCarver`'s bytecode in 26.4.1. It is written here because the port was wrong twice by
+assuming it, and each assumption cost a night.
+
+`carve` draws from the carver's own random source, in this order, once per tunnel:
+
+1. `yaw = nextFloat * 2pi`
+2. `pitch = (nextFloat - 0.5) / 4`
+3. `thickness` from the config's thickness provider, and if `weird_thickness_bias` is set and
+   `nextInt(10) == 0`, multiplied by `1 + nextFloat * nextFloat * 3`
+4. `steps = max_steps - nextInt(max_steps / 4)`
+5. the tunnel's own seed = `nextLong()`
+
+`createTunnel` then runs on a random source seeded from that long, and for each step from zero to `steps`:
+
+- `size = 1.5 + sin(step * pi / max_steps) * thickness`
+- move: `x += cos(yaw) * cos(pitch)`, `y += sin(pitch)`, `z += sin(yaw) * cos(pitch)`
+- `pitch *= steep ? 0.92 : 0.7` where `steep` is `nextInt(6) == 0`, then `pitch += wiggle_y * 0.1`,
+  `yaw += wiggle_x * 0.1`, then `wiggle_y = wiggle_y * 0.9 + (f - f) * f * 2` and
+  `wiggle_x = wiggle_x * 0.75 + (f - f) * f * 4` with six fresh floats
+- at `split = max_steps / 2 + nextInt(max_steps / 4)`, if the thickness is above 1, the walk **forks**: two
+  child tunnels start at the current position, each with a fresh `nextLong` seed, a thickness of
+  `nextFloat * 0.5 + 0.5`, a yaw of `yaw - pi/2` and `yaw + pi/2`, and `pitch / 3`. The parent stops there.
+- otherwise, if `nextInt(4) == 0` the step carves nothing and the walk continues
+- otherwise, if `canReach` fails the walk stops
+- otherwise it carves an ellipsoid at the current position with radii `size * horizontal_radius_multiplier`
+  and `size * vertical_radius_multiplier`, both of which are per-carve draws from the config
+
+Three things the earlier notes got wrong, and the numbers that showed it:
+
+- the split point does not thicken the tunnel into a room. It forks it into two thinner child tunnels, and the
+  parent returns. A port that makes a room there carves the wrong shape at exactly one step of every walk.
+- the ellipsoid's radii carry the config's horizontal and vertical radius multipliers. A port that uses the
+  size alone carves too little: on a three-step walk it carved 58 blocks where the game carved 106, and
+  because the first two steps still matched, the difference looked like a wander rather than a size.
+- the thickness is sampled once per tunnel before the walk, never inside it, and reaches the shape only
+  through `size`.
