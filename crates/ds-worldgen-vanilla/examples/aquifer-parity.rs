@@ -498,7 +498,10 @@ fn main() {
     println!("our carved blocks span y {mask_y_min}..={mask_y_max}");
     println!("caves we call rock: {missed_total}, y {missed_y_min}..={missed_y_max}");
     println!("  of those, inside our mask: {missed_in_mask}");
-    println!("  their x span {}..={} z span {}..={}", missed_x.0, missed_x.1, missed_z.0, missed_z.1);
+    println!(
+        "  their x span {}..={} z span {}..={}",
+        missed_x.0, missed_x.1, missed_z.0, missed_z.1
+    );
     println!("  distinct columns they cover: {}", missed_columns.len());
     for slab in 0..25 {
         if carved_slabs[slab] > 0 || missed_slabs[slab] > 0 {
