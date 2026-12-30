@@ -40,12 +40,12 @@ before setting it again. The floats this produces are compared against the game'
 
 ## What is left
 
-1. **The configuration model.** `HeightProvider` (uniform, with `absolute`, `above_bottom` and `below_top`
-   anchors), the float providers (`uniform`, `trapezoid`), the int provider `very_biased_to_bottom`, and the
-   carver's own fields. Data-driven, so this is parsing and arithmetic rather than reverse engineering.
-2. **`WorldCarver.carveEllipsoid`**, the shared ellipsoid walk: it takes a centre, a radius on each axis, a
-   `CarveSkipChecker` and a `CarverOutput`, and visits the blocks inside the ellipsoid that belong to the chunk
-   being carved.
+1. **The configuration model.** Done for the distributions: `FloatProvider` (uniform, trapezoid),
+   `IntProvider` (uniform, very biased to bottom), `HeightProvider` with the three anchors. All of them draw the
+   game's own values. What is left is reading the carver files into them.
+2. **`WorldCarver.carveEllipsoid`**, the shared ellipsoid walk. Done, and it carves the game's own blocks in the
+   game's own order: the vertical loop runs downwards, and the vertical centre sits half a block below the height
+   where the horizontal ones sit half a block above.
 3. **`CaveWorldCarver.carve`**: the tunnel walk. It picks a starting point from `y`, a thickness from
    `thickness` and `weird_thickness_bias`, a count from `count`, then walks each tunnel in steps of 0.7 blocks
    with a horizontal and vertical radius that wander, occasionally opening a room (`createRoom`) and occasionally
