@@ -76,7 +76,7 @@ fn count_test(test: &Test, counts: &mut std::collections::BTreeMap<String, usize
         }
         Test::Hole => "hole",
         Test::Steep => "steep",
-        Test::VerticalGradient(_) => "vertical_gradient",
+        Test::VerticalGradient { .. } => "vertical_gradient",
         Test::AbovePreliminarySurface => "above_preliminary_surface",
         Test::Bandlands => "bandlands",
         Test::OreVein => "ore_vein",

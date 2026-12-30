@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use ds_json::Value;
 
-use crate::provider::VerticalAnchor;
+use crate::provider::{AnchorContext, VerticalAnchor};
 
 /// A rule, or a named reference to one that is resolved later.
 #[derive(Debug, Clone, PartialEq)]
@@ -76,7 +76,14 @@ pub enum Test {
     /// The surface is steep here.
     Steep,
     /// A gradient between two heights, chosen by a named random.
-    VerticalGradient(String),
+    VerticalGradient {
+        /// The random's id, which the game draws per column.
+        random_name: String,
+        /// True at or below this height.
+        true_at_and_below: VerticalAnchor,
+        /// False at or above this one.
+        false_at_and_above: VerticalAnchor,
+    },
     /// The position is above the preliminary surface, before carving.
     AbovePreliminarySurface,
     /// Badlands banding.
@@ -204,7 +211,11 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
         "minecraft:not" => Ok(Test::Not(Box::new(parse_test(field(value, "invert")?)?))),
         "minecraft:hole" => Ok(Test::Hole),
         "minecraft:steep" => Ok(Test::Steep),
-        "minecraft:vertical_gradient" => Ok(Test::VerticalGradient(text(value, "random_name")?)),
+        "minecraft:vertical_gradient" => Ok(Test::VerticalGradient {
+            random_name: text(value, "random_name")?,
+            true_at_and_below: parse_anchor(field(value, "true_at_and_below")?)?,
+            false_at_and_above: parse_anchor(field(value, "false_at_and_above")?)?,
+        }),
         "minecraft:above_preliminary_surface" => Ok(Test::AbovePreliminarySurface),
         "minecraft:bandlands" => Ok(Test::Bandlands),
         "minecraft:ore_vein" => Ok(Test::OreVein),
@@ -221,12 +232,338 @@ pub fn insert(rules: &mut Rules, id: &str, value: &Value) -> Result<(), String> 
     Ok(())
 }
 
+
+/// What a rule can ask about the position it is being asked about.
+///
+/// The game builds this once per column and moves it down; a caller of this module does the same.
+pub trait Context {
+    /// The biome at this column.
+    fn biome(&self) -> &str;
+    /// The height being asked about.
+    fn block_y(&self) -> i32;
+    /// How deep the surface is in this column.
+    fn surface_depth(&self) -> i32;
+    /// The secondary surface noise, which the stone depth check is modulated by.
+    fn surface_secondary(&self) -> f64;
+    /// The height above which the surface is built at all.
+    fn min_surface_level(&self) -> i32;
+    /// How much stone is above this position.
+    fn stone_depth_above(&self) -> i32;
+    /// How much stone is below this position, counting from the water ceiling.
+    fn stone_depth_below(&self) -> i32;
+    /// The slope of the surface depth across the column, which the steep test reads.
+    fn surface_gradient_x(&self) -> i32;
+    /// The slope along the other axis.
+    fn surface_gradient_z(&self) -> i32;
+    /// The vertical bounds, for anchors that are relative.
+    fn anchor_context(&self) -> AnchorContext;
+    /// A named noise's value at this position.
+    fn noise(&self, id: &str) -> f64;
+    /// A named positional random's next double at this column.
+    fn random_double(&self, name: &str) -> f64;
+}
+
+/// What asking a condition produced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// The condition holds.
+    Holds,
+    /// It does not.
+    DoesNotHold,
+    /// This code has not read that condition yet, so it cannot say. A caller should treat it as a gap rather
+    /// than as either answer, and `surface-summary` counts them.
+    NotRead,
+}
+
+/// Named conditions, by id.
+pub type Conditions = BTreeMap<String, Test>;
+
+impl Test {
+    /// Ask the condition. `NotRead` means this code does not know, not that it is false.
+    #[must_use]
+    pub fn verdict(&self, ctx: &dyn Context, conditions: &Conditions) -> Verdict {
+        match self {
+            Test::Named(name) => conditions.get(name).map_or(Verdict::NotRead, |test| {
+                test.verdict(ctx, conditions)
+            }),
+            Test::Biome(names) => {
+                if names.iter().any(|name| name == ctx.biome()) {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::NoiseThreshold { noise, min, max } => {
+                let value = ctx.noise(noise);
+                if value >= *min && value <= *max {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::YAbove {
+                anchor,
+                surface_depth_multiplier,
+                add_stone_depth,
+            } => {
+                let mut height = anchor.resolve(&ctx.anchor_context());
+                height += ctx.surface_depth() * surface_depth_multiplier;
+                if *add_stone_depth {
+                    height += ctx.stone_depth_above();
+                }
+                if ctx.block_y() >= height {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::Not(inner) => match inner.verdict(ctx, conditions) {
+                Verdict::Holds => Verdict::DoesNotHold,
+                Verdict::DoesNotHold => Verdict::Holds,
+                Verdict::NotRead => Verdict::NotRead,
+            },
+            Test::VerticalGradient {
+                random_name,
+                true_at_and_below,
+                false_at_and_above,
+            } => {
+                let true_at = true_at_and_below.resolve(&ctx.anchor_context());
+                let false_at = false_at_and_above.resolve(&ctx.anchor_context());
+                if ctx.block_y() <= true_at {
+                    return Verdict::Holds;
+                }
+                if ctx.block_y() >= false_at {
+                    return Verdict::DoesNotHold;
+                }
+                let mapped = f64::from(ctx.block_y() - true_at) / f64::from(false_at - true_at);
+                // The game's own test: a coin flip against the mapped gradient, so a position nearer the
+                // false end is likelier to be false.
+                if ctx.random_double(random_name) > 1.0 - mapped {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::AbovePreliminarySurface => {
+                if ctx.block_y() >= ctx.min_surface_level() {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::Hole | Test::Steep | Test::Bandlands | Test::OreVein => Verdict::NotRead,
+        }
+    }
+
+    /// Whether the condition holds. A condition this code has not read counts as not holding, so a caller that
+    /// needs to tell the difference asks `verdict` instead.
+    #[must_use]
+    pub fn holds(&self, ctx: &dyn Context, conditions: &Conditions) -> bool {
+        self.verdict(ctx, conditions) == Verdict::Holds
+    }
+}
+
+impl Rule {
+    /// The block state this rule places at this position, or nothing if it places none.
+    ///
+    /// A sequence is tried in order and the first rule that places a block wins, which is the game's own rule.
+    #[must_use]
+    pub fn apply(
+        &self,
+        ctx: &dyn Context,
+        rules: &Rules,
+        conditions: &Conditions,
+    ) -> Option<String> {
+        match self {
+            Rule::Block(state) => Some(state.clone()),
+            Rule::Sequence(items) => items.iter().find_map(|item| match item {
+                RuleRef::Inline(rule) => rule.apply(ctx, rules, conditions),
+                RuleRef::Named(name) => rules
+                    .get(name)
+                    .and_then(|rule| rule.apply(ctx, rules, conditions)),
+            }),
+            Rule::Condition { test, then_run } => {
+                if !test.holds(ctx, conditions) {
+                    return None;
+                }
+                match then_run {
+                    RuleRef::Inline(rule) => rule.apply(ctx, rules, conditions),
+                    RuleRef::Named(name) => rules
+                        .get(name)
+                        .and_then(|rule| rule.apply(ctx, rules, conditions)),
+                }
+            }
+            Rule::OreVein | Rule::Bandlands => None,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn json(text: &str) -> Value {
         ds_json::parse(text).expect("valid json")
+    }
+
+    struct Fake {
+        biome: String,
+        y: i32,
+        surface_depth: i32,
+        min_surface_level: i32,
+        stone_above: i32,
+        noise: f64,
+        random: f64,
+    }
+
+    impl Default for Fake {
+        fn default() -> Self {
+            Self {
+                biome: "minecraft:plains".to_owned(),
+                y: 64,
+                surface_depth: 3,
+                min_surface_level: 60,
+                stone_above: 1,
+                noise: 0.0,
+                random: 0.9,
+            }
+        }
+    }
+
+    impl Context for Fake {
+        fn biome(&self) -> &str {
+            &self.biome
+        }
+        fn block_y(&self) -> i32 {
+            self.y
+        }
+        fn surface_depth(&self) -> i32 {
+            self.surface_depth
+        }
+        fn surface_secondary(&self) -> f64 {
+            0.0
+        }
+        fn min_surface_level(&self) -> i32 {
+            self.min_surface_level
+        }
+        fn stone_depth_above(&self) -> i32 {
+            self.stone_above
+        }
+        fn stone_depth_below(&self) -> i32 {
+            0
+        }
+        fn surface_gradient_x(&self) -> i32 {
+            0
+        }
+        fn surface_gradient_z(&self) -> i32 {
+            0
+        }
+        fn anchor_context(&self) -> AnchorContext {
+            AnchorContext {
+                min_y: -64,
+                max_y: 320,
+            }
+        }
+        fn noise(&self, _id: &str) -> f64 {
+            self.noise
+        }
+        fn random_double(&self, _name: &str) -> f64 {
+            self.random
+        }
+    }
+
+    #[test]
+    fn a_sequence_takes_the_first_rule_that_places_a_block() {
+        let rule = parse_rule(&json(
+            r#"{"type":"minecraft:sequence", "sequence":[{"type":"minecraft:condition", "if_true":{"type":"minecraft:biome", "biome_is":"minecraft:desert"}, "then_run":{"type":"minecraft:block", "result_state":"minecraft:sand"}}, {"type":"minecraft:block", "result_state":"minecraft:grass_block"}]}"#,
+        ))
+        .expect("a sequence");
+        let rules = Rules::new();
+        let conditions = Conditions::new();
+        assert_eq!(
+            rule.apply(&Fake::default(), &rules, &conditions),
+            Some("minecraft:grass_block".to_owned()),
+            "plains is not desert, so the fallback wins"
+        );
+        let desert = Fake {
+            biome: "minecraft:desert".to_owned(),
+            ..Fake::default()
+        };
+        assert_eq!(
+            rule.apply(&desert, &rules, &conditions),
+            Some("minecraft:sand".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_noise_threshold_includes_both_ends() {
+        let test = parse_test(&json(
+            r#"{"type":"minecraft:noise_threshold","noise":"minecraft:surface","min_threshold":-0.5,"max_threshold":0.5}"#,
+        ))
+        .expect("a noise threshold");
+        let conditions = Conditions::new();
+        for (value, expected) in [
+            (-0.5, Verdict::Holds),
+            (0.0, Verdict::Holds),
+            (0.5, Verdict::Holds),
+            (-0.5001, Verdict::DoesNotHold),
+            (0.5001, Verdict::DoesNotHold),
+        ] {
+            let ctx = Fake {
+                noise: value,
+                ..Fake::default()
+            };
+            assert_eq!(test.verdict(&ctx, &conditions), expected, "noise {value}");
+        }
+    }
+
+    #[test]
+    fn y_above_counts_the_surface_depth_and_the_stone() {
+        let test = parse_test(&json(
+            r#"{"type":"minecraft:y_above","anchor":{"absolute":60},"surface_depth_multiplier":2,"add_stone_depth":true}"#,
+        ))
+        .expect("a y_above");
+        let conditions = Conditions::new();
+        // 60 + 3 * 2 + 1 = 67
+        assert_eq!(
+            test.verdict(&Fake { y: 67, ..Fake::default() }, &conditions),
+            Verdict::Holds
+        );
+        assert_eq!(
+            test.verdict(&Fake { y: 66, ..Fake::default() }, &conditions),
+            Verdict::DoesNotHold
+        );
+    }
+
+    #[test]
+    fn above_preliminary_surface_compares_with_the_minimum() {
+        let test = parse_test(&json(r#"{"type":"minecraft:above_preliminary_surface"}"#))
+            .expect("a condition");
+        let conditions = Conditions::new();
+        assert!(test.holds(&Fake::default(), &conditions));
+        assert!(!test.holds(
+            &Fake {
+                y: 59,
+                ..Fake::default()
+            },
+            &conditions
+        ));
+    }
+
+    #[test]
+    fn a_condition_this_code_has_not_read_says_so() {
+        let conditions = Conditions::new();
+        for sample in [
+            r#"{"type":"minecraft:hole"}"#,
+            r#"{"type":"minecraft:steep"}"#,
+        ] {
+            let test = parse_test(&json(sample)).expect("a condition");
+            assert_eq!(
+                test.verdict(&Fake::default(), &conditions),
+                Verdict::NotRead,
+                "{sample}"
+            );
+        }
     }
 
     #[test]

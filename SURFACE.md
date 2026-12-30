@@ -52,6 +52,12 @@ bandlands, ore vein, or a named condition), anchors, and named references. `surf
 directory and prints the counts above; it fails loudly on a rule or a condition it cannot read, which is how the
 table above was checked against an independent count.
 
+Evaluation is in as well, against a `Context` trait that mirrors what the game's context holds. A condition
+answers with a `Verdict`, which has three values rather than two: `Holds`, `DoesNotHold`, and `NotRead`. The third
+is the point - `hole`, `steep`, the stone depth check and the banding have not been read out of the jar yet, and a
+caller that gets `NotRead` knows it is looking at a gap instead of a wrong answer. `Rule::apply` returns the block
+state the first matching rule places, resolving named rules and named conditions as it goes.
+
 ## The context a rule is evaluated in
 
 The game builds one context per column and moves it down the column. In 26.4.1 the classes are named for
