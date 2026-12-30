@@ -228,7 +228,7 @@ pub fn carve(
                 size,
                 size * room_vertical,
                 mask,
-                |_, _, _, _| false,
+                |_, offset_y, _, _| offset_y < f64::from(_floor),
             );
             stats.rooms += 1;
             tunnels = 1 + random.next_int_bounded(4);
