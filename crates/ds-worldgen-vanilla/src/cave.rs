@@ -59,36 +59,56 @@ pub fn can_reach(
     dx.mul_add(dx, dz * dz) - remaining * remaining <= reach * reach
 }
 
-/// One tunnel, walked from the step it starts at.
+/// Where a tunnel starts and what it is made of.
 ///
 /// `thickness` is sampled once, before the walk, and reaches the shape only through the size. `horizontal` and
 /// `vertical` are the configuration's radius multipliers, which scale every ellipsoid.
-#[allow(clippy::too_many_arguments)]
-pub fn create_tunnel(
-    seed: i64,
-    x0: f64,
-    y0: f64,
-    z0: f64,
-    horizontal: f32,
-    vertical: f32,
-    thickness: f32,
-    yaw0: f32,
-    pitch0: f32,
-    from_step: i32,
-    max_steps: i32,
-    sink: &mut impl WalkSink,
-) {
+#[derive(Debug, Clone, Copy)]
+pub struct TunnelStart {
+    /// The seed of the walk's own random source.
+    pub seed: i64,
+    /// Where the walk starts.
+    pub x: f64,
+    /// The height it starts at.
+    pub y: f64,
+    /// The depth it starts at.
+    pub z: f64,
+    /// The configuration's horizontal radius multiplier.
+    pub horizontal: f32,
+    /// The configuration's vertical radius multiplier.
+    pub vertical: f32,
+    /// The tunnel's thickness.
+    pub thickness: f32,
+    /// Which way it sets off.
+    pub yaw: f32,
+    /// How steeply it sets off.
+    pub pitch: f32,
+    /// The step it starts at, which is not zero for a child tunnel.
+    pub from_step: i32,
+    /// The step it stops at.
+    pub max_steps: i32,
+}
+
+/// Walk one tunnel from the step it starts at.
+pub fn create_tunnel(start: &TunnelStart, sink: &mut impl WalkSink) {
+    let TunnelStart {
+        seed,
+        mut x,
+        mut y,
+        mut z,
+        horizontal,
+        vertical,
+        thickness,
+        mut yaw,
+        mut pitch,
+        from_step: mut step,
+        max_steps,
+    } = *start;
     let mut random = LegacyRandom::new(seed);
     let split = max_steps / 2 + random.next_int_bounded(max_steps / 4);
     let steep = random.next_int_bounded(6) == 0;
     let mut wiggle_y = 0.0_f32;
     let mut wiggle_x = 0.0_f32;
-    let mut x = x0;
-    let mut y = y0;
-    let mut z = z0;
-    let mut yaw = yaw0;
-    let mut pitch = pitch0;
-    let mut step = from_step;
     while step < max_steps {
         let size = 1.5
             + f64::from(trig::sin(
@@ -108,36 +128,32 @@ pub fn create_tunnel(
         if step == split && thickness > 1.0 {
             let left = random.next_float() * 0.5 + 0.5;
             let left_seed = random.next_long();
-            create_tunnel(
-                left_seed,
+            let left_start = TunnelStart {
+                seed: left_seed,
                 x,
                 y,
                 z,
-                horizontal,
-                vertical,
-                left,
-                yaw - std::f32::consts::FRAC_PI_2,
-                pitch / 3.0,
-                step,
-                max_steps,
-                sink,
-            );
+                thickness: left,
+                yaw: yaw - std::f32::consts::FRAC_PI_2,
+                pitch: pitch / 3.0,
+                from_step: step,
+                ..*start
+            };
+            create_tunnel(&left_start, sink);
             let right = random.next_float() * 0.5 + 0.5;
             let right_seed = random.next_long();
-            create_tunnel(
-                right_seed,
+            let right_start = TunnelStart {
+                seed: right_seed,
                 x,
                 y,
                 z,
-                horizontal,
-                vertical,
-                right,
-                yaw + std::f32::consts::FRAC_PI_2,
-                pitch / 3.0,
-                step,
-                max_steps,
-                sink,
-            );
+                thickness: right,
+                yaw: yaw + std::f32::consts::FRAC_PI_2,
+                pitch: pitch / 3.0,
+                from_step: step,
+                ..*start
+            };
+            create_tunnel(&right_start, sink);
             return;
         }
         if random.next_int_bounded(4) == 0 {
@@ -212,29 +228,38 @@ mod tests {
         }
     }
 
-    /// The same seed and the same start always carve the same ellipsoids, and the ellipsoids sit along a path
-    /// that moves in one direction rather than jittering in place.
+    fn walk(seed: i64, x: f64, y: f64, z: f64, thickness: f32, max_steps: i32) -> Recorder {
+        let start = TunnelStart {
+            seed,
+            x,
+            y,
+            z,
+            horizontal: 1.0,
+            vertical: 1.0,
+            thickness,
+            yaw: 0.5,
+            pitch: 0.0,
+            from_step: 0,
+            max_steps,
+        };
+        let mut recorder = Recorder::default();
+        create_tunnel(&start, &mut recorder);
+        recorder
+    }
+
+    /// The same seed and the same start always carve the same ellipsoids.
     #[test]
     fn the_same_seed_walks_the_same_path() {
-        let mut once = Recorder::default();
-        create_tunnel(
-            42, 8.0, 30.0, 8.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0, 20, &mut once,
-        );
-        let mut twice = Recorder::default();
-        create_tunnel(
-            42, 8.0, 30.0, 8.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0, 20, &mut twice,
-        );
+        let once = walk(42, 8.0, 30.0, 8.0, 1.0, 20);
+        let twice = walk(42, 8.0, 30.0, 8.0, 1.0, 20);
         assert_eq!(once.tunnels, twice.tunnels);
         assert!(!once.tunnels.is_empty());
     }
 
-    /// The size follows the sine of the step, so the first ellipsoid is the base radius and a later one is larger.
+    /// The size follows the sine of the step: the first ellipsoid is the base radius, the next is larger.
     #[test]
     fn the_ellipsoid_grows_along_the_sine() {
-        let mut recorder = Recorder::default();
-        create_tunnel(
-            42, 8.0, 30.0, 8.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0, 20, &mut recorder,
-        );
+        let recorder = walk(42, 8.0, 30.0, 8.0, 1.0, 20);
         let first = recorder.tunnels[0];
         let second = recorder.tunnels[1];
         assert!((first.radius_xz - 1.5).abs() < 1e-9, "{first:?}");
@@ -243,20 +268,36 @@ mod tests {
             (second.radius_xz - expected).abs() < 1e-6,
             "{second:?} against {expected}"
         );
-        assert!(first.radius_y > 0.0);
+    }
+
+    /// The radii carry the configuration's multipliers, which is what a port that assumed one gets wrong.
+    #[test]
+    fn the_multipliers_scale_the_ellipsoid() {
+        let start = TunnelStart {
+            seed: 42,
+            x: 8.0,
+            y: 30.0,
+            z: 8.0,
+            horizontal: 1.4,
+            vertical: 0.7,
+            thickness: 1.0,
+            yaw: 0.5,
+            pitch: 0.0,
+            from_step: 0,
+            max_steps: 20,
+        };
+        let mut recorder = Recorder::default();
+        create_tunnel(&start, &mut recorder);
+        let first = recorder.tunnels[0];
+        assert!((first.radius_xz - 1.5 * 1.4).abs() < 1e-6, "{first:?}");
+        assert!((first.radius_y - 1.5 * 0.7).abs() < 1e-6, "{first:?}");
     }
 
     /// A thick tunnel forks at the split point instead of fattening into a room.
     #[test]
     fn a_thick_tunnel_forks() {
-        let mut thin = Recorder::default();
-        create_tunnel(
-            7, 8.0, 30.0, 8.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0, 24, &mut thin,
-        );
-        let mut thick = Recorder::default();
-        create_tunnel(
-            7, 8.0, 30.0, 8.0, 1.0, 1.0, 2.0, 0.5, 0.0, 0, 24, &mut thick,
-        );
+        let thin = walk(7, 8.0, 30.0, 8.0, 1.0, 24);
+        let thick = walk(7, 8.0, 30.0, 8.0, 2.0, 24);
         assert!(
             thick.tunnels.len() > thin.tunnels.len(),
             "a forked walk carves more than a single one: {} against {}",
@@ -267,10 +308,7 @@ mod tests {
 
     #[test]
     fn a_walk_that_cannot_reach_stops() {
-        let mut recorder = Recorder::default();
-        create_tunnel(
-            42, 8000.0, 30.0, 8000.0, 1.0, 1.0, 1.0, 0.5, 0.0, 0, 20, &mut recorder,
-        );
+        let recorder = walk(42, 8000.0, 30.0, 8000.0, 1.0, 20);
         assert!(recorder.tunnels.is_empty());
         assert!(!can_reach(0, 0, 8000.0, 8000.0, 0, 20, 1.0));
         assert!(can_reach(0, 0, 8.0, 8.0, 0, 20, 1.0));
