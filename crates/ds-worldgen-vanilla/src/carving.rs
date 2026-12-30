@@ -123,7 +123,10 @@ mod tests {
         assert_eq!(index(0, -63, 0), 1);
         assert_eq!(index(0, -64, 1), height as usize);
         assert_eq!(index(1, -64, 0), 16 * height as usize);
-        assert_eq!(index(15, 319, 15), 255 * height as usize + height as usize - 1);
+        assert_eq!(
+            index(15, 319, 15),
+            255 * height as usize + height as usize - 1
+        );
     }
 
     #[test]

@@ -60,7 +60,17 @@ fn main() {
         let radius_xz: f64 = args[3].parse().expect("radius xz");
         let radius_y: f64 = args[4].parse().expect("radius y");
         let mut printer = Printer { blocks: Vec::new() };
-        carve_ellipsoid(0, 0, x, y, z, radius_xz, radius_y, &mut printer, |_, _, _, _| false);
+        carve_ellipsoid(
+            0,
+            0,
+            x,
+            y,
+            z,
+            radius_xz,
+            radius_y,
+            &mut printer,
+            |_, _, _, _| false,
+        );
         printer.blocks.sort_unstable();
         printer.blocks.dedup();
         for (bx, by, bz) in &printer.blocks {
