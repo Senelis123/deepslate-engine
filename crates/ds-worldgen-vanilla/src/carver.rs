@@ -11,6 +11,8 @@
 
 use ds_noise::legacy::LegacyRandom;
 
+use crate::provider::FloatProvider;
+
 /// How far a chunk's carvers reach: a carving started up to eight chunks away can reach this one.
 pub const CARVER_REACH: i32 = 8;
 
@@ -69,6 +71,34 @@ pub fn starts_around(
         }
     }
     started
+}
+
+/// The thickness a cave tunnel gets, with the game's occasional widening.
+///
+/// One draw of the configured distribution, and then, one time in ten, a second widening drawn as the product of
+/// two more floats: the game's "weird thickness" bias, which is what makes a few caves much wider than the rest.
+pub fn thickness_with_bias(
+    thickness: &FloatProvider,
+    weird: bool,
+    random: &mut LegacyRandom,
+) -> f32 {
+    let mut value = thickness.sample(random);
+    if weird && random.next_int_bounded(10) == 0 {
+        value *= random.next_float() * random.next_float() * 3.0 + 1.0;
+    }
+    value
+}
+
+/// Whether a cave leaves a block alone: below the tunnel's floor, or outside its ellipsoid.
+///
+/// The floor is a height in the tunnel's own normalized space, not a block height, which is why a cave's floor
+/// slopes with the tunnel rather than being flat.
+#[must_use]
+pub fn skip_below_floor(offset_x: f64, offset_y: f64, offset_z: f64, floor: f64) -> bool {
+    if offset_y <= floor {
+        return true;
+    }
+    offset_x * offset_x + offset_y * offset_y + offset_z * offset_z >= 1.0
 }
 
 /// Where a carving writes its blocks: a chunk, in the game, and a list of positions in a comparison.
@@ -168,6 +198,36 @@ mod tests {
         assert_eq!(out.positions.len(), 185);
         assert_eq!(out.positions[0], (5, 42, 6));
         assert_eq!(out.positions[184], (11, 40, 10));
+    }
+
+    #[test]
+    fn the_weird_thickness_bias_draws_the_games_values() {
+        // Six draws in a row from one source, seed 430752881, with the bias on: the game's own numbers.
+        let thickness = FloatProvider::Trapezoid {
+            min: 0.0,
+            max: 3.0,
+            plateau: 1.0,
+        };
+        let mut random = LegacyRandom::new(430_752_881);
+        let expected = [
+            1.099_161_4_f32,
+            1.138_608_3,
+            0.733_059_3,
+            1.966_206_4,
+            1.938_314_3,
+            1.061_562_8,
+        ];
+        for value in expected {
+            assert_eq!(thickness_with_bias(&thickness, true, &mut random), value);
+        }
+    }
+
+    #[test]
+    fn a_cave_skips_what_is_below_its_floor_or_outside_it() {
+        assert!(skip_below_floor(0.0, -0.9, 0.0, -0.5));
+        assert!(!skip_below_floor(0.0, 0.0, 0.0, -0.5));
+        assert!(skip_below_floor(0.8, 0.8, 0.0, -0.5));
+        assert!(!skip_below_floor(0.5, 0.5, 0.5, -0.5));
     }
 
     #[test]
