@@ -172,15 +172,16 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
                 Some(items) => items
                     .iter()
                     .map(|item| {
-                        item.as_str()
-                            .map(str::to_owned)
-                            .ok_or_else(|| "a biome list holds something that is not a string".to_owned())
+                        item.as_str().map(str::to_owned).ok_or_else(|| {
+                            "a biome list holds something that is not a string".to_owned()
+                        })
                     })
                     .collect::<Result<Vec<_>, _>>()?,
-                None => vec![body
-                    .as_str()
-                    .ok_or_else(|| "biome_is is not a string".to_owned())?
-                    .to_owned()],
+                None => vec![
+                    body.as_str()
+                        .ok_or_else(|| "biome_is is not a string".to_owned())?
+                        .to_owned(),
+                ],
             };
             Ok(Test::Biome(names))
         }
@@ -199,9 +200,7 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
                 .as_bool()
                 .ok_or_else(|| "add_stone_depth is not a boolean".to_owned())?,
         }),
-        "minecraft:not" => Ok(Test::Not(Box::new(parse_test(field(
-            value, "invert",
-        )?)?))),
+        "minecraft:not" => Ok(Test::Not(Box::new(parse_test(field(value, "invert")?)?))),
         "minecraft:hole" => Ok(Test::Hole),
         "minecraft:steep" => Ok(Test::Steep),
         "minecraft:vertical_gradient" => Ok(Test::VerticalGradient(text(value, "random_name")?)),
@@ -239,7 +238,10 @@ mod tests {
             panic!("not a sequence")
         };
         assert_eq!(items.len(), 2);
-        assert_eq!(items[0], RuleRef::Named("minecraft:bedrock_floor".to_owned()));
+        assert_eq!(
+            items[0],
+            RuleRef::Named("minecraft:bedrock_floor".to_owned())
+        );
     }
 
     #[test]
@@ -263,7 +265,10 @@ mod tests {
         // The list is the pack's own, so a new condition fails this until it is either read or deliberately
         // left out.
         let used = [
-            ("minecraft:biome", r#"{"type":"minecraft:biome","biome_is":["minecraft:plains","minecraft:desert"]}"#),
+            (
+                "minecraft:biome",
+                r#"{"type":"minecraft:biome","biome_is":["minecraft:plains","minecraft:desert"]}"#,
+            ),
             (
                 "minecraft:noise_threshold",
                 r#"{"type":"minecraft:noise_threshold","noise":"minecraft:surface","min_threshold":-0.5,"max_threshold":0.5}"#,

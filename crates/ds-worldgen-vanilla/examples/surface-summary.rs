@@ -22,7 +22,11 @@ fn walk(dir: &Path, root: &Path, rules: &mut Rules) -> Result<(), String> {
         let relative = path.strip_prefix(root).unwrap_or(&path);
         let id = format!(
             "minecraft:{}",
-            relative.with_extension("").display().to_string().replace('\\', "/")
+            relative
+                .with_extension("")
+                .display()
+                .to_string()
+                .replace('\\', "/")
         );
         insert(rules, &id, &value).map_err(|e| format!("{id}: {e}"))?;
     }
