@@ -92,7 +92,10 @@ happens once per chunk rather than once per block.
 
 ## What is not
 
-Running it. What is still unread: which method walks the column and in what order it visits positions, how
+Running it. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
+terrain and applies the carving mask, so the surface pass is not a separate stage with its own class - which is
+the first thing to know before looking for one. What is still unread: in what order `buildTerrain` visits
+positions, how
 `stoneDepthAbove` and `stoneDepthBelow` are counted, how `minSurfaceLevel` is sampled, and the evaluator's own
 details for the steep, hole, vertical-gradient and banding tests. The context above and the compile-then-evaluate
 shape are the half that had to be understood first.
