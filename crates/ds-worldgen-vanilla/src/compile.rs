@@ -363,6 +363,62 @@ fn compile_spline(
 
 /// Evaluate a compiled tree at a position.
 #[allow(clippy::too_many_lines)]
+/// The value of an upscale node at a point, evaluated exactly: the input is sampled at the corners of the node's
+/// own cell and weighted. A provider that caches on the chunk's cell grid uses this to fill its corners.
+#[must_use]
+pub fn upscale_exact<L: NoiseLookup + ?Sized>(
+    input: &Node,
+    axes: [crate::density::UpscaleAxis; 3],
+    x: f64,
+    y: f64,
+    z: f64,
+    noises: &L,
+) -> f64 {
+        let mut coordinates = [x, y, z];
+        let mut axes = axes;
+        for (index, axis) in axes.iter_mut().enumerate() {
+            if axis.mode == crate::density::UpscaleMode::CellIndex {
+                coordinates[index] = (coordinates[index] / axis.cell_size).floor();
+                *axis = crate::density::UpscaleAxis {
+                    cell_size: 1.0,
+                    mode: crate::density::UpscaleMode::NearestNeighbor,
+                };
+            }
+        }
+        let mut starts = [0.0_f64; 3];
+        let mut fractions = [0.0_f64; 3];
+        for (index, axis) in axes.iter().enumerate() {
+            let (start, fraction) = axis.locate(coordinates[index]);
+            starts[index] = start;
+            fractions[index] = fraction;
+        }
+        if fractions.iter().all(|fraction| *fraction == 0.0) {
+            return eval(input, starts[0], starts[1], starts[2], noises);
+        }
+        let mut total = 0.0;
+        for corner_x in 0..2 {
+            for corner_y in 0..2 {
+                for corner_z in 0..2 {
+                    let weight = axes[0].weight(fractions[0], corner_x)
+                        * axes[1].weight(fractions[1], corner_y)
+                        * axes[2].weight(fractions[2], corner_z);
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    total += weight
+                        * eval(
+                            input,
+                            starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
+                            starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
+                            starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
+                            noises,
+                        );
+                }
+            }
+        }
+    total
+}
+
 /// Where the density tree's noise values come from.
 ///
 /// A tree is walked once per block, but the game does not sample its noises per block: it samples each noise on a
@@ -395,6 +451,20 @@ pub trait NoiseLookup {
     fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64;
     /// The End's outer island field.
     fn end_islands(&self, x: f64, z: f64) -> f64;
+    /// An upscale node's value at a block position.
+    ///
+    /// The default evaluates it exactly, which samples the input at the node's own cell corners. A provider that
+    /// keeps a cell grid can answer from it instead, which is what the game does.
+    fn upscale_node(
+        &self,
+        input: &Node,
+        axes: [crate::density::UpscaleAxis; 3],
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
+        upscale_exact(input, axes, x, y, z, self)
+    }
 }
 
 impl NoiseLookup for NoiseSet {
@@ -519,51 +589,7 @@ pub fn eval<L: NoiseLookup + ?Sized>(node: &Node, x: f64, y: f64, z: f64, noises
                 Axis::Z => eval(input, x, y, *coordinate, noises),
             }
         }
-        Node::Upscale { input, axes } => {
-            let mut coordinates = [x, y, z];
-            let mut axes = *axes;
-            for (index, axis) in axes.iter_mut().enumerate() {
-                if axis.mode == crate::density::UpscaleMode::CellIndex {
-                    coordinates[index] = (coordinates[index] / axis.cell_size).floor();
-                    *axis = crate::density::UpscaleAxis {
-                        cell_size: 1.0,
-                        mode: crate::density::UpscaleMode::NearestNeighbor,
-                    };
-                }
-            }
-            let mut starts = [0.0_f64; 3];
-            let mut fractions = [0.0_f64; 3];
-            for (index, axis) in axes.iter().enumerate() {
-                let (start, fraction) = axis.locate(coordinates[index]);
-                starts[index] = start;
-                fractions[index] = fraction;
-            }
-            if fractions.iter().all(|fraction| *fraction == 0.0) {
-                return eval(input, starts[0], starts[1], starts[2], noises);
-            }
-            let mut total = 0.0;
-            for corner_x in 0..2 {
-                for corner_y in 0..2 {
-                    for corner_z in 0..2 {
-                        let weight = axes[0].weight(fractions[0], corner_x)
-                            * axes[1].weight(fractions[1], corner_y)
-                            * axes[2].weight(fractions[2], corner_z);
-                        if weight == 0.0 {
-                            continue;
-                        }
-                        total += weight
-                            * eval(
-                                input,
-                                starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
-                                starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
-                                starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
-                                noises,
-                            );
-                    }
-                }
-            }
-            total
-        }
+        Node::Upscale { input, axes } => noises.upscale_node(input, *axes, x, y, z),
         Node::BlendedNoise(parameters) => noises.blended(*parameters, x, y, z),
         Node::EndOuterIslands => noises.end_islands(x, z),
         Node::DistanceToPoint { point, metric } => {

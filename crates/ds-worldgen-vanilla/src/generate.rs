@@ -117,6 +117,70 @@ impl<'a> CellNoise<'a> {
     }
 }
 
+impl<'a> CellNoise<'a> {
+    /// Where a block sits in the cell grid, or `None` when it is outside the chunk and has to be answered exactly.
+    fn local(&self, x: f64, y: f64, z: f64) -> Option<(f64, f64, f64)> {
+        let local_x = (x - f64::from(self.chunk.0 * 16)) / 4.0;
+        let local_z = (z - f64::from(self.chunk.1 * 16)) / 4.0;
+        let local_y = (y - f64::from(self.min_y)) / 8.0;
+        if (0.0..4.0).contains(&local_x)
+            && (0.0..4.0).contains(&local_z)
+            && (0.0..(self.rows - 1) as f64).contains(&local_y)
+        {
+            Some((local_x, local_y, local_z))
+        } else {
+            None
+        }
+    }
+
+    /// The grid for one node, built once from the exact value at every corner.
+    fn grid(
+        &self,
+        key: (usize, u64, u64, usize, usize),
+        build: impl Fn(f64, f64, f64) -> f64,
+    ) -> std::cell::RefMut<'_, HashMap<(usize, u64, u64, usize, usize), Vec<f64>>> {
+        let mut grids = self.grids.borrow_mut();
+        grids.entry(key).or_insert_with(|| {
+            let mut grid = Vec::with_capacity(5 * self.rows * 5);
+            for cell_x in 0..5_i32 {
+                let block_x = f64::from(self.chunk.0 * 16 + cell_x * 4);
+                for row in 0..self.rows {
+                    let block_y = f64::from(self.min_y + row as i32 * 8);
+                    for cell_z in 0..5_i32 {
+                        let block_z = f64::from(self.chunk.1 * 16 + cell_z * 4);
+                        grid.push(build(block_x, block_y, block_z));
+                    }
+                }
+            }
+            grid
+        });
+        grids
+    }
+
+    /// Trilinear interpolation inside one cell of a grid.
+    fn interpolate(grid: &[f64], rows: usize, local: (f64, f64, f64)) -> f64 {
+        let (local_x, local_y, local_z) = local;
+        let cell_x = local_x.floor() as usize;
+        let cell_z = local_z.floor() as usize;
+        let cell_y = local_y.floor() as usize;
+        let fraction_x = local_x - cell_x as f64;
+        let fraction_z = local_z - cell_z as f64;
+        let fraction_y = local_y - cell_y as f64;
+        let at = |dy: usize, dx: usize, dz: usize| {
+            grid[((cell_x + dx) * rows + cell_y + dy) * 5 + cell_z + dz]
+        };
+        let low = at(0, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
+            + at(0, 1, 0) * fraction_x * (1.0 - fraction_z)
+            + at(0, 0, 1) * (1.0 - fraction_x) * fraction_z
+            + at(0, 1, 1) * fraction_x * fraction_z;
+        let high = at(1, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
+            + at(1, 1, 0) * fraction_x * (1.0 - fraction_z)
+            + at(1, 0, 1) * (1.0 - fraction_x) * fraction_z
+            + at(1, 1, 1) * fraction_x * fraction_z;
+        low * (1.0 - fraction_y) + high * fraction_y
+    }
+}
+
 impl NoiseLookup for CellNoise<'_> {
     fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64 {
         self.noises.noise_value(index, x, y, z)
@@ -141,15 +205,7 @@ impl NoiseLookup for CellNoise<'_> {
         y: f64,
         z: f64,
     ) -> f64 {
-        let local_x = (x - f64::from(self.chunk.0 * 16)) / 4.0;
-        let local_z = (z - f64::from(self.chunk.1 * 16)) / 4.0;
-        let local_y = (y - f64::from(self.min_y)) / 8.0;
-        // A node that reads somewhere else - an upscale samples its input at other coordinates - is answered
-        // exactly rather than interpolated, because the grid only covers this chunk.
-        if !(0.0..4.0).contains(&local_x)
-            || !(0.0..4.0).contains(&local_z)
-            || !(0.0..(self.rows - 1) as f64).contains(&local_y)
-        {
+        let Some(local) = self.local(x, y, z) else {
             let shift_x = eval(shift_x, x, y, z, self.noises);
             let shift_z = eval(shift_z, x, y, z, self.noises);
             return self.noises.noise_value(
@@ -158,7 +214,7 @@ impl NoiseLookup for CellNoise<'_> {
                 y * y_scale,
                 z * xz_scale + shift_z,
             );
-        }
+        };
         let key = (
             index,
             xz_scale.to_bits(),
@@ -166,28 +222,54 @@ impl NoiseLookup for CellNoise<'_> {
             std::ptr::from_ref(shift_x) as usize,
             std::ptr::from_ref(shift_z) as usize,
         );
-        let mut grids = self.grids.borrow_mut();
-        let grid = grids
-            .entry(key)
-            .or_insert_with(|| self.corner(index, xz_scale, y_scale, shift_x, shift_z));
-        let cell_x = local_x.floor() as usize;
-        let cell_z = local_z.floor() as usize;
-        let cell_y = local_y.floor() as usize;
-        let fraction_x = local_x - cell_x as f64;
-        let fraction_z = local_z - cell_z as f64;
-        let fraction_y = local_y - cell_y as f64;
-        let at = |dy: usize, dx: usize, dz: usize| {
-            grid[((cell_x + dx) * self.rows + cell_y + dy) * 5 + cell_z + dz]
+        let grids = self.grid(key, |block_x, block_y, block_z| {
+            // The shift terms are part of the sample, so they are evaluated at the corner as well.
+            let shift_x = eval(shift_x, block_x, block_y, block_z, self.noises);
+            let shift_z = eval(shift_z, block_x, block_y, block_z, self.noises);
+            self.noises.noise_value(
+                index,
+                block_x * xz_scale + shift_x,
+                block_y * y_scale,
+                block_z * xz_scale + shift_z,
+            )
+        });
+        Self::interpolate(grids.get(&key).expect("just inserted"), self.rows, local)
+    }
+
+    fn upscale_node(
+        &self,
+        input: &Node,
+        axes: [crate::density::UpscaleAxis; 3],
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
+        let Some(local) = self.local(x, y, z) else {
+            return crate::compile::upscale_exact(input, axes, x, y, z, self.noises);
         };
-        let low = at(0, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
-            + at(0, 1, 0) * fraction_x * (1.0 - fraction_z)
-            + at(0, 0, 1) * (1.0 - fraction_x) * fraction_z
-            + at(0, 1, 1) * fraction_x * fraction_z;
-        let high = at(1, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
-            + at(1, 1, 0) * fraction_x * (1.0 - fraction_z)
-            + at(1, 0, 1) * (1.0 - fraction_x) * fraction_z
-            + at(1, 1, 1) * fraction_x * fraction_z;
-        low * (1.0 - fraction_y) + high * fraction_y
+        let mut key = (
+            std::ptr::from_ref(input) as usize,
+            0_u64,
+            0_u64,
+            0_usize,
+            0_usize,
+        );
+        for (index, axis) in axes.iter().enumerate() {
+            if index == 0 {
+                key.1 = axis.cell_size.to_bits();
+            } else if index == 1 {
+                key.2 = axis.cell_size.to_bits();
+            } else {
+                key.3 = axis.cell_size.to_bits() as usize;
+            }
+        }
+        key.4 = u64::from(axes[0].mode == crate::density::UpscaleMode::CellIndex) as usize
+            + 2 * u64::from(axes[1].mode == crate::density::UpscaleMode::CellIndex) as usize
+            + 4 * u64::from(axes[2].mode == crate::density::UpscaleMode::CellIndex) as usize;
+        let grids = self.grid(key, |block_x, block_y, block_z| {
+            crate::compile::upscale_exact(input, axes, block_x, block_y, block_z, self.noises)
+        });
+        Self::interpolate(grids.get(&key).expect("just inserted"), self.rows, local)
     }
 }
 
