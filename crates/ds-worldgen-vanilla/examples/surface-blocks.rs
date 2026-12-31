@@ -620,7 +620,10 @@ fn main() {
                         else {
                             continue;
                         };
-                        if !structure_blocks.iter().any(|name| name == section.name_at(x, y & 15, z)) {
+                        if !structure_blocks
+                            .iter()
+                            .any(|name| name == section.name_at(x, y & 15, z))
+                        {
                             continue;
                         }
                         structure_box = Some(match structure_box {
