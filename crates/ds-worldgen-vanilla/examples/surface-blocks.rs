@@ -288,8 +288,25 @@ fn main() {
     let strip_features = std::env::var("DS_ORE_STRIP_FEATURES").is_ok();
     // Blocks the game placed that no stage here can: a structure, say. Their positions leave every comparison, so
     // the number describes the stages that exist instead of the ones that do not.
-    let skipped: Vec<String> = std::env::var("DS_SKIP")
-        .map_or_default(|list| list.split(',').map(|name| name.trim().to_owned()).collect());
+    // A name can carry a height band - `minecraft:air:0:15` - so a structure's interior can leave the comparison
+    // without the sky leaving it too.
+    let skipped: Vec<(String, Option<(i32, i32)>)> = std::env::var("DS_SKIP").map_or_default(|list| {
+        list.split(',')
+            .map(|entry| {
+                let entry = entry.trim();
+                let mut parts = entry.rsplitn(3, ':');
+                let high = parts.next().and_then(|value| value.parse::<i32>().ok());
+                let low = parts.next().and_then(|value| value.parse::<i32>().ok());
+                let name = parts.next();
+                match (name, low, high) {
+                    (Some(name), Some(low), Some(high)) => {
+                        (name.to_owned(), Some((low, high)))
+                    }
+                    _ => (entry.to_owned(), None),
+                }
+            })
+            .collect()
+    });
     let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
     if game_blocks {
         // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
@@ -632,7 +649,9 @@ fn main() {
                     let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
-                    if skipped.iter().any(|name| name == game) {
+                    if skipped.iter().any(|(name, band)| {
+                        name == game && band.is_none_or(|(low, high)| y >= low && y <= high)
+                    }) {
                         continue;
                     }
                     let same = ours == game;

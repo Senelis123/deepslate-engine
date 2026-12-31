@@ -339,6 +339,11 @@ and once for the plain air inside it, which no skip can take out without also dr
 that are rock in our world and air in the game's (12,356, mostly that air), what is left of the terrain proper is
 the snow layer and the ores the terrain costs us.
 
+A skip can carry a height band, `minecraft:air:0:15`, so the chamber's interior leaves the comparison without the
+sky leaving it too: those sixteen chunks are then **98.41%** with our own terrain, against 99.71% for the ore stage
+on the game's. What is left is the snow layer (4,015), our own over-carving outside the chamber (3,624 blocks where
+we have air and the game has rock), and the ores the terrain costs us.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
