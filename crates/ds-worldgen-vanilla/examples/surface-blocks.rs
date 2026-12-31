@@ -722,17 +722,12 @@ fn main() {
                         )
                     };
                     if dump_rock_air && open(game) && !open(ours) {
-                        println!("rockair {} {} {} {} {}", chunk_x, chunk_z, x, y, z);
+                        println!("rockair {chunk_x} {chunk_z} {x} {y} {z}");
                     }
                     if dump_chunk.is_some_and(|(x0, z0)| (chunk_x, chunk_z) == (x0, z0)) && !same {
-                        println!(
-                            "diff {} {} {} ours {} game {}",
-                            chunk_x * 16 + x,
-                            y,
-                            chunk_z * 16 + z,
-                            ours,
-                            game
-                        );
+                        let world_x = chunk_x * 16 + x;
+                        let world_z = chunk_z * 16 + z;
+                        println!("diff {world_x} {y} {world_z} ours {ours} game {game}");
                     }
                     if y <= top && (top - y) < 12 {
                         game_column.push(game);
