@@ -65,6 +65,89 @@ which steps run at all, which is why the biome source has to be exact before any
 3. **Everything else.** Monster rooms, lakes, geodes and structures are step four and beyond; they are worth
    leaving until the first two are measured.
 
+## The ore blob, as the bytecode runs it
+
+`OreFeature.place` and `OreFeature.doPlace` are read now, in full. The names are ours; the order, the comparisons
+and every draw are the game's.
+
+```
+place(level, random, pos):
+    angle  = random.nextFloat() * PI
+    spread = (float)size / 8.0
+    half   = ceil(((float)size / 16.0 * 2.0 + 1.0) / 2.0)
+    minX = pos.x + sin(angle) * spread        maxX = pos.x - sin(angle) * spread
+    minZ = pos.z + cos(angle) * spread        maxZ = pos.z - cos(angle) * spread
+    minY = pos.y + random.nextInt(3) - 2      maxY = pos.y + random.nextInt(3) - 2
+    x = pos.x - ceil(spread) - half           y = pos.y - half          z = pos.z - ceil(spread) - half
+    return doPlace(level, random, minX, maxX, minZ, maxZ, minY, maxY, x, y, z)
+```
+
+`doPlace` first lays `size` steps along the vein, then decides, for every column the vein reaches, the vertical
+span it fills, then writes.
+
+```
+steps[j] for j in 0..size:
+    f      = (float)j / (float)size
+    x      = lerp(f, minX, maxX)
+    y      = lerp(f, minY, maxY)
+    z      = lerp(f, minZ, maxZ)
+    radius = ((double)(sin(PI * f) + 1.0f) * (random.nextDouble() * size / 16.0) + 1.0) / 2.0
+    widest = max(widest, radius)
+```
+
+then the steps are pruned so a later, larger step swallows an earlier one:
+
+```
+stepLength = length(maxX - minX, maxZ - minZ, maxY - minY) / (double)size
+for k in 0..size-1 where steps[k].radius > 0:
+    for l in k+1..size where steps[l].radius > 0:
+        apart = (l - k) * stepLength
+        if (steps[k].radius - steps[l].radius)^2 > apart^2:
+            if steps[k].radius > steps[l].radius: steps[l].radius = -1     // swallowed
+            else: steps[k].radius = -1; break                               // swallows, and stop
+        if apart > widest: break
+```
+
+and the vertical span per column is the union of the steps' ellipsoid slices:
+
+```
+half = ceil(...)                      // the same `half` as in place
+lower[columns] = MAX; upper[columns] = MIN
+for each step with radius > 0:
+    radiusSq = radius * radius
+    minX = max(floor(step.x - radius), boxX);  maxX = clamp(floor(step.x + radius), minX, boxX + half - 1)
+    minZ = max(floor(step.z - radius), boxZ);  maxZ = clamp(floor(step.z + radius), minZ, boxZ + half - 1)
+    for x in minX..=maxX:
+        dx = x + 0.5 - step.x;  remX = radiusSq - dx * dx
+        if remX <= 0: continue
+        for z in minZ..=maxZ:
+            dz = z + 0.5 - step.z;  remZ = remX - dz * dz
+            if remZ <= 0: continue
+            root = sqrt(remZ)
+            lo = max(floor(step.y - 0.5 - root) + 1, minY)
+            hi = min(ceil(step.y - 0.5 + root) - 1, maxY)
+            if lo > hi: continue
+            lower[column] = min(lower[column], lo);  upper[column] = max(upper[column], hi)
+```
+
+and finally every block in a column's span is a candidate:
+
+```
+for x, z in the tracked bounds:
+    lo = lower[column];  if lo == MAX: continue
+    for y in lo..=upper[column]:
+        state = level.getBlockState(x, y, z)
+        for target in targets:
+            if target.test(state, pos, random) and checkAirExposure(level, random, pos):
+                setBlock(x, y, z, target.state);  placed += 1;  break
+    return placed > 0
+```
+
+Two details there decide a chunk: the span is the **union** of the steps' slices, not the ellipsoid itself, so the
+vein is solid across the span rather than hollow between steps; and there is **no random check on the shell** in this
+version - the shape is entirely the arithmetic above, and the only random inside the write loop is the air-exposure
+discard.
+
 ## Reading it again
 
 The bytecode is the source of truth and it is one command away:
