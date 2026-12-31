@@ -199,12 +199,19 @@ line. Measured on the same four chunks:
 | | whole chunk | class | surface band | rules only |
 | --- | --- | --- | --- | --- |
 | without the ore stage | 94.07% | 99.42% | 86.50% | 100.00% |
-| with it | 96.21% | 99.42% | 84.33% | 98.64% |
+| with it, one chunk | 96.21% | 99.42% | 84.33% | 98.64% |
+| with it, over the neighbourhood | 97.24% | 99.42% | 84.27% | 98.64% |
 
-So it adds two points of whole-chunk agreement. By name, in one chunk: andesite 94.5% of ours in the same place as
-the game's, granite 96.4%, tuff 100.0%, diorite 87.8%, deepslate 90.2%. The ores themselves - coal, copper, iron,
-gravel - are still at zero, and our coal comes in more, smaller blobs than the game's (18 of mean 4.0 against 7 of
-mean 6.1), which is the next thing to chase.
+So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
+same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92.5%. The ores themselves - coal,
+copper, iron, gravel - are still near zero (coal 3.3%), and the neighbourhood run costs about a second a chunk
+because it generates nine chunks to place one.
+
+**A vein does not stop at a chunk edge.** Running the stage over one chunk put andesite at 94.5% in the same place;
+running it over the three-by-three neighbourhood the chunk belongs to put it at 95.8%, and coal went from nothing to
+3.3%. The game lets a feature started in one chunk write into its neighbours, so a chunk's ores are partly veins
+started next door - and every one of the game's coal blocks in the chunk measured was within five blocks of an edge,
+which is what pointed at it.
 
 Three things measuring fixed, each of which made the stage look plausible and place nothing:
 

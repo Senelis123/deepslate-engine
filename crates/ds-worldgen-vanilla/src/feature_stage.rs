@@ -36,6 +36,62 @@ pub struct FeatureStage {
 /// One feature's position as it moves through the modifiers.
 type Position = (i32, i32, i32);
 
+/// What a feature writes into.
+///
+/// A vein does not stop at a chunk edge: the game lets a feature started in one chunk write into its neighbours, and
+/// a chunk's ores are partly veins started next door. This is the seam that lets a stage be run over a neighbourhood
+/// rather than over a single chunk's slice.
+pub trait World {
+    /// The state at a position, or nothing when it is air.
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<String>;
+    /// Write a state at a position.
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &str);
+}
+
+/// One chunk's blocks as a [`World`]: the layout the generator returns, `(z * 16 + x) * height + (y - min_y)`.
+pub struct ChunkWorld<'a> {
+    /// The blocks, column-major.
+    pub blocks: &'a mut [Option<String>],
+    /// Which chunk they belong to.
+    pub chunk: (i32, i32),
+    /// The lowest height they cover.
+    pub min_y: i32,
+    /// How many blocks tall the chunk is.
+    pub height: usize,
+}
+
+impl World for ChunkWorld<'_> {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        let local_x = x - self.chunk.0 * 16;
+        let local_z = z - self.chunk.1 * 16;
+        if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
+            return None;
+        }
+        let slot = usize::try_from(y - self.min_y).ok()?;
+        if slot >= self.height {
+            return None;
+        }
+        let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
+        self.blocks[at].clone()
+    }
+
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
+        let local_x = x - self.chunk.0 * 16;
+        let local_z = z - self.chunk.1 * 16;
+        if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
+            return;
+        }
+        let Ok(slot) = usize::try_from(y - self.min_y) else {
+            return;
+        };
+        if slot >= self.height {
+            return;
+        }
+        let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
+        self.blocks[at] = Some(state.to_owned());
+    }
+}
+
 impl FeatureStage {
     /// Read the ores, the placed features, the biomes and the block tags from a pack.
     ///
@@ -151,11 +207,33 @@ impl FeatureStage {
         };
         // The game's feature random is a Xoroshiro source. DS_LEGACY runs the same code over the legacy generator so
         // the two can be measured against each other while the stage is being brought into line.
+        let height = (self.max_y - self.min_y) as usize;
+        let mut world = ChunkWorld {
+            blocks,
+            chunk,
+            min_y: self.min_y,
+            height,
+        };
         if std::env::var("DS_LEGACY").is_ok() {
-            self.run_steps::<LegacyRandom>(chunk, blocks, steps, only, None);
+            self.run_steps::<LegacyRandom, _>(chunk, &mut world, steps, only, None);
         } else {
-            self.run_steps::<WorldgenRandom>(chunk, blocks, steps, only, None);
+            self.run_steps::<WorldgenRandom, _>(chunk, &mut world, steps, only, None);
         }
+    }
+
+    /// Run a biome's ore features over a whole neighbourhood, so a vein that crosses a chunk edge is written where
+    /// the game writes it. The caller supplies the world and decides what it holds.
+    pub fn apply_world<W: World>(
+        &self,
+        chunk: (i32, i32),
+        biome: &str,
+        world: &mut W,
+        only: Option<&str>,
+    ) {
+        let Some(steps) = self.biomes.get(biome) else {
+            return;
+        };
+        self.run_steps::<WorldgenRandom, _>(chunk, world, steps, only, None);
     }
 
     /// Run one placed feature with a seed of the caller's choosing, which is how the seed chain is checked against
@@ -171,7 +249,14 @@ impl FeatureStage {
         let Some(steps) = self.biomes.get(biome) else {
             return;
         };
-        self.run_steps::<WorldgenRandom>(chunk, blocks, steps, Some(only), Some(seed));
+        let height = (self.max_y - self.min_y) as usize;
+        let mut world = ChunkWorld {
+            blocks,
+            chunk,
+            min_y: self.min_y,
+            height,
+        };
+        self.run_steps::<WorldgenRandom, _>(chunk, &mut world, steps, Some(only), Some(seed));
     }
 
     /// The chunk's decoration seed, for a caller that wants to sweep around it.
@@ -181,15 +266,14 @@ impl FeatureStage {
     }
 
     /// Every step of a biome, in order, over one generator.
-    fn run_steps<R: Draw + FromSeed>(
+    fn run_steps<R: Draw + FromSeed, W: World>(
         &self,
         chunk: (i32, i32),
-        blocks: &mut [Option<String>],
+        world: &mut W,
         steps: &BiomeFeatures,
         only: Option<&str>,
         seed_override: Option<i64>,
     ) {
-        let height = (self.max_y - self.min_y) as usize;
         let anchor = AnchorContext {
             min_y: self.min_y,
             max_y: self.max_y,
@@ -222,7 +306,7 @@ impl FeatureStage {
                 // a different order, which puts every vein somewhere else.
                 let mut sink = |position: Position, random: &mut R| {
                     for ore in ores {
-                        self.place_ore(ore, position, chunk, blocks, height, random);
+                        self.place_ore(ore, position, world, random);
                     }
                 };
                 walk(
@@ -250,13 +334,11 @@ impl FeatureStage {
     }
 
     /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
-    fn place_ore<R: Draw>(
+    fn place_ore<R: Draw, W: World>(
         &self,
         ore: &Ore,
         origin: Position,
-        chunk: (i32, i32),
-        blocks: &mut [Option<String>],
-        height: usize,
+        world: &mut W,
         random: &mut R,
     ) {
         let size = ore.size;
@@ -396,21 +478,9 @@ impl FeatureStage {
                 }
                 let x = box_x + offset_x;
                 let z = box_z + offset_z;
-                if !(chunk.0 * 16..chunk.0 * 16 + 16).contains(&x)
-                    || !(chunk.1 * 16..chunk.1 * 16 + 16).contains(&z)
-                {
-                    continue;
-                }
-                let column = ((z - chunk.1 * 16) as usize * 16) + (x - chunk.0 * 16) as usize;
                 for y in low..=upper[index] {
-                    let Some(slot) = usize::try_from(y - self.min_y).ok() else {
-                        continue;
-                    };
-                    if slot >= height {
-                        continue;
-                    }
-                    let at = column * height + slot;
-                    let current = blocks[at].as_deref().unwrap_or("minecraft:air");
+                    let current = world.state(x, y, z);
+                    let current = current.as_deref().unwrap_or("minecraft:air");
                     for target in &ore.targets {
                         if !target.predicate.test(&self.tags, current, y) {
                             continue;
@@ -418,7 +488,7 @@ impl FeatureStage {
                         if ore.discard_on_air > 0.0 && random.next_float() < ore.discard_on_air {
                             break;
                         }
-                        blocks[at] = Some(target.state.clone());
+                        world.set(x, y, z, &target.state);
                         break;
                     }
                 }

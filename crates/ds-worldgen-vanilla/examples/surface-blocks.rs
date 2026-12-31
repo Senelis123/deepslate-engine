@@ -22,7 +22,7 @@ use ds_nbt::Tag;
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::carving::CarverGeometry;
 use ds_worldgen_vanilla::climate::load_parameter_list;
-use ds_worldgen_vanilla::feature_stage::FeatureStage;
+use ds_worldgen_vanilla::feature_stage::{FeatureStage, World};
 use ds_worldgen_vanilla::generate::VanillaStages;
 
 /// The three classes the aquifer comparison reports, so the pass can be checked against the same baseline.
@@ -70,6 +70,21 @@ fn is_feature(name: &str) -> bool {
                 | "minecraft:dirt_path"
                 | "minecraft:podzol"
         )
+}
+
+/// A neighbourhood of generated chunks, so a feature started in one chunk can write into its neighbours.
+struct Area {
+    blocks: std::collections::BTreeMap<(i32, i32, i32), Option<String>>,
+}
+
+impl World for Area {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<String> {
+        self.blocks.get(&(x, y, z)).cloned().flatten()
+    }
+
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
+        self.blocks.insert((x, y, z), Some(state.to_owned()));
+    }
 }
 
 fn coordinate(root: &Tag, key: &str) -> i32 {
@@ -258,12 +273,53 @@ fn main() {
             return;
         }
         if std::env::var("DS_ORES").is_ok() || only.is_some() {
-            features.apply_only(
-                (chunk_x, chunk_z),
-                &biome,
-                &mut blocks,
-                only.as_deref(),
-            );
+            let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
+            // A vein does not stop at a chunk edge, so the stage runs over the three-by-three neighbourhood and the
+            // centre chunk keeps what the nine chunks wrote into it.
+            let mut area: std::collections::BTreeMap<(i32, i32, i32), Option<String>> =
+                std::collections::BTreeMap::new();
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let neighbour = (chunk_x + dx, chunk_z + dz);
+                    let (neighbour_mask, _) = stages.mask(neighbour, &carvers);
+                    let neighbour_blocks = stages.blocks(neighbour, Some(&neighbour_mask));
+                    for z in 0..16_i32 {
+                        for x in 0..16_i32 {
+                            for y in stages.min_y()..stages.max_y() {
+                                let column = ((z as usize) * 16 + x as usize) * height;
+                                let at = column
+                                    + usize::try_from(y - stages.min_y()).expect("inside the span");
+                                area.insert(
+                                    (neighbour.0 * 16 + x, y, neighbour.1 * 16 + z),
+                                    neighbour_blocks[at].clone(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            let mut area = Area { blocks: area };
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    features.apply_world(
+                        (chunk_x + dx, chunk_z + dz),
+                        &biome,
+                        &mut area,
+                        only.as_deref(),
+                    );
+                }
+            }
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        let column = ((z as usize) * 16 + x as usize) * height;
+                        let at =
+                            column + usize::try_from(y - stages.min_y()).expect("inside the span");
+                        blocks[at] = area
+                            .state(chunk_x * 16 + x, y, chunk_z * 16 + z);
+                    }
+                }
+            }
         }
         let changed = before
             .iter()
@@ -491,6 +547,19 @@ fn main() {
             println!(
                 "  {dump}: game at {:?}",
                 game_positions.iter().take(6).collect::<Vec<_>>()
+            );
+            let near_edge = |positions: &Vec<(i32, i32, i32)>| {
+                positions
+                    .iter()
+                    .filter(|(x, _, z)| *x < 5 || *x > 10 || *z < 5 || *z > 10)
+                    .count()
+            };
+            println!(
+                "  {dump}: near an edge, ours {} of {}, the game's {} of {}",
+                near_edge(&our_positions),
+                our_positions.len(),
+                near_edge(&game_positions),
+                game_positions.len()
             );
             println!(
                 "  {dump}: blobs ours {our_blobs} (mean {our_mean:.1}, largest {our_max}) \
