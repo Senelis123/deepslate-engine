@@ -560,11 +560,14 @@ impl FeatureStage {
                     .max()
             })
             .max();
-        let has_floor = highest.is_some_and(|top| top >= floor);
+        // The game asks its `OCEAN_FLOOR_WG` heightmap whether any column of the box reaches the box's bottom. A
+        // heightmap value is the first free height above a column's top block, which is one more than the top
+        // block this asks for, and a gate that forgets that drops the veins that start exactly at a column's top.
+        let has_floor = highest.is_some_and(|top| top + 1 >= floor);
         if std::env::var("DS_ORE_GATE").is_ok() {
             println!("  gate {origin:?} floor {floor} highest {highest:?} runs {has_floor}");
         }
-        if !has_floor {
+        if !has_floor && std::env::var("DS_ORE_NO_GATE").is_err() {
             return;
         }
 
