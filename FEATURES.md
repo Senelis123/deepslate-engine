@@ -148,6 +148,31 @@ vein is solid across the span rather than hollow between steps; and there is **n
 version - the shape is entirely the arithmetic above, and the only random inside the write loop is the air-exposure
 discard.
 
+## The seeds and the driver
+
+Two draws decide which features run where, and both are read:
+
+```
+setDecorationSeed(levelSeed, chunkX, chunkZ):
+    setSeed(levelSeed)
+    i = nextLong() | 1
+    j = nextLong() | 1
+    seed = (chunkX * i + chunkZ * j) ^ levelSeed
+    setSeed(seed); return seed
+
+setFeatureSeed(decorationSeed, indexInStep, step):
+    setSeed(decorationSeed + indexInStep + 10000 * step)
+```
+
+so a chunk's features are driven by one seed per chunk, and each feature in a step takes its own stream off it by
+index and step - which is why the order of a biome's feature list is part of the world.
+
+The driver is `net.minecraft.world.level.levelgen.placement.FeaturePlacer`: `place(placedFeature, random, origin,
+checkBiome)` builds a `PlacementContext` and walks the placement modifiers, expanding each position through the
+next modifier, and calls `Feature.place(level, generator, random, pos)` for each position that survives them.
+`placeWithBiomeCheck` is the same call with the biome filter enforced, and the biome's own `features` list is what
+decides which placed features are offered at all.
+
 ## Reading it again
 
 The bytecode is the source of truth and it is one command away:
