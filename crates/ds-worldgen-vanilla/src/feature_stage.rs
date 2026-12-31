@@ -51,12 +51,32 @@ pub trait World {
     fn top(&self, x: i32, z: i32) -> Option<i32>;
 }
 
-/// Whether a state stops motion, which is what the ocean-floor heightmap counts. Air is nothing, and a fluid is
-/// not a floor.
-fn stops_motion(state: &str) -> bool {
+/// Whether a state stops motion, which is what the ocean-floor heightmap counts. Air is nothing, a fluid is not a
+/// floor, and neither is a plant or a snow layer: a column's floor is the block you would stand on.
+pub fn stops_motion(state: &str) -> bool {
     !matches!(
         state,
-        "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
+        "minecraft:water"
+            | "minecraft:lava"
+            | "minecraft:bubble_column"
+            | "minecraft:snow"
+            | "minecraft:short_grass"
+            | "minecraft:tall_grass"
+            | "minecraft:fern"
+            | "minecraft:large_fern"
+            | "minecraft:dandelion"
+            | "minecraft:poppy"
+            | "minecraft:azure_bluet"
+            | "minecraft:oxeye_daisy"
+            | "minecraft:cornflower"
+            | "minecraft:torchflower"
+            | "minecraft:dead_bush"
+            | "minecraft:brown_mushroom"
+            | "minecraft:red_mushroom"
+            | "minecraft:glow_lichen"
+            | "minecraft:sugar_cane"
+            | "minecraft:pumpkin"
+            | "minecraft:firefly_bush"
     )
 }
 

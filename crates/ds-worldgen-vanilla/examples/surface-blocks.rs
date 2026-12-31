@@ -100,12 +100,7 @@ impl World for Area {
             self.blocks
                 .get(&(x, *y, z))
                 .and_then(Option::as_deref)
-                .is_some_and(|state| {
-                    !matches!(
-                        state,
-                        "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
-                    )
-                })
+                .is_some_and(ds_worldgen_vanilla::feature_stage::stops_motion)
         });
         self.tops.borrow_mut().insert((x, z), found);
         found
