@@ -38,8 +38,8 @@ impl Xoroshiro {
     pub fn from_seed(seed: i64) -> Self {
         // The game's `upgradeSeedTo128bit` splits the seed into two halves and only then mixes each of them; mixing
         // first and splitting after gives a different world.
-        let low = seed ^ 7_640_891_576_956_012_809;
-        let high = low.wrapping_add(-7_046_029_254_386_353_131);
+        let low = seed ^ 0x6a09_e667_f3bc_c909_u64 as i64;
+        let high = low.wrapping_add(0x9e37_79b9_7f4a_7c15_u64 as i64);
         Self::new(mix_stafford13(low) as u64, mix_stafford13(high) as u64)
     }
 
