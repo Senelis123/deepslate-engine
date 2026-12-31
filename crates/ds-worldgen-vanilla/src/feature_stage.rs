@@ -10,7 +10,7 @@
 //! bounds are read as always true, because the block tags this reads do not use them to narrow which blocks are
 //! replaced.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
@@ -263,8 +263,50 @@ impl FeatureStage {
         world: &mut W,
         only: Option<&str>,
     ) {
+        self.apply_world_biomes_with(chunk, biomes, world, only, &|_, _, _| None);
+    }
+
+    /// Run the features of every biome a chunk holds, keeping each position only where the biome that holds the
+    /// feature is the biome actually there.
+    ///
+    /// The game decorates a chunk with every biome's features and then filters each position by the biome it landed
+    /// in, which is what stops a dripstone cave's copper from being written into the snowy plains above it. Without
+    /// that filter the union of every biome's features over-places, which is what the stage measured when it first
+    /// ran them together.
+    pub fn apply_world_biomes_with<W: World>(
+        &self,
+        chunk: (i32, i32),
+        biomes: &[String],
+        world: &mut W,
+        only: Option<&str>,
+        biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
+    ) {
         let steps = self.steps_of(biomes);
-        self.run_steps::<WorldgenRandom, _>(chunk, world, &steps, only, None);
+        // Which of the biomes being decorated hold each placed feature. The game's filter asks the position's
+        // biome, so a feature is kept only where one of its own biomes is.
+        let mut allowed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for biome in biomes {
+            let Some(found) = self.biomes.get(biome) else {
+                continue;
+            };
+            for step in &found.steps {
+                for id in step {
+                    allowed
+                        .entry(id.clone())
+                        .or_default()
+                        .insert(biome.clone());
+                }
+            }
+        }
+        self.run_steps_with::<WorldgenRandom, _>(
+            chunk,
+            world,
+            &steps,
+            only,
+            None,
+            Some(&allowed),
+            biome_at,
+        );
     }
 
     /// Use the game's own per-step feature order instead of a single biome's list order.
@@ -377,6 +419,31 @@ impl FeatureStage {
         only: Option<&str>,
         seed_override: Option<i64>,
     ) {
+        self.run_steps_with::<R, W>(
+            chunk,
+            world,
+            steps,
+            only,
+            seed_override,
+            None,
+            &|_, _, _| None,
+        );
+    }
+
+    /// The same walk, with the biome filter: `allowed` names the biomes holding each feature, and `biome_at`
+    /// answers which biome a position is in. Both are absent for a single-biome run, where every position is
+    /// already inside the biome that asked for it.
+    #[allow(clippy::too_many_arguments)]
+    fn run_steps_with<R: Draw + FromSeed, W: World>(
+        &self,
+        chunk: (i32, i32),
+        world: &mut W,
+        steps: &BiomeFeatures,
+        only: Option<&str>,
+        seed_override: Option<i64>,
+        allowed: Option<&BTreeMap<String, BTreeSet<String>>>,
+        biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
+    ) {
         let anchor = AnchorContext {
             min_y: self.min_y,
             max_y: self.max_y,
@@ -426,7 +493,17 @@ impl FeatureStage {
                         self.place_ore(ore, position, world, random);
                     }
                 };
-                walk(&placed.modifiers, 0, origin, &mut random, anchor, &mut sink);
+                let names = allowed.and_then(|map| map.get(id));
+                walk(
+                    &placed.modifiers,
+                    0,
+                    origin,
+                    &mut random,
+                    anchor,
+                    &mut sink,
+                    names,
+                    biome_at,
+                );
             }
         }
     }
@@ -754,6 +831,7 @@ fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: Anc
 ///
 /// This is the game's own order: a stream of positions, each drawn and then handed to the feature before the next
 /// one is drawn. Batching the expansion and placing afterwards draws the same numbers in a different order.
+#[allow(clippy::too_many_arguments)]
 fn walk<R: Draw>(
     modifiers: &[Modifier],
     at: usize,
@@ -761,6 +839,8 @@ fn walk<R: Draw>(
     random: &mut R,
     anchor: AnchorContext,
     sink: &mut impl FnMut(Position, &mut R),
+    allowed: Option<&BTreeSet<String>>,
+    biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
 ) {
     let Some(modifier) = modifiers.get(at) else {
         sink(position, random);
@@ -780,25 +860,51 @@ fn walk<R: Draw>(
                 }
             };
             for _ in 0..times {
-                walk(modifiers, at + 1, position, random, anchor, sink);
+                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
             }
         }
         Modifier::Rarity(chance) => {
             if random.next_float() < 1.0 / *chance {
-                walk(modifiers, at + 1, position, random, anchor, sink);
+                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
             }
         }
         Modifier::InSquare => {
             let next_x = x + random.next_int(16) as i32;
             let next_z = z + random.next_int(16) as i32;
-            walk(modifiers, at + 1, (next_x, y, next_z), random, anchor, sink);
+            walk(
+                modifiers,
+                at + 1,
+                (next_x, y, next_z),
+                random,
+                anchor,
+                sink,
+                allowed,
+                biome_at,
+            );
         }
         Modifier::HeightRange(provider) => {
             let next_y = sample_height(provider, random, anchor);
-            walk(modifiers, at + 1, (x, next_y, z), random, anchor, sink);
+            walk(
+                modifiers,
+                at + 1,
+                (x, next_y, z),
+                random,
+                anchor,
+                sink,
+                allowed,
+                biome_at,
+            );
         }
-        // Every position here comes from this biome's own list, so the biome filter keeps them.
-        Modifier::Biome => walk(modifiers, at + 1, position, random, anchor, sink),
+        // The game's biome filter: the position survives only where the biome there is one of the biomes that hold
+        // this feature. A single-biome run has nothing to filter, and answers without asking.
+        Modifier::Biome => {
+            let keep = allowed.is_none_or(|names| {
+                biome_at(x, y, z).is_some_and(|name| names.contains(&name))
+            });
+            if keep {
+                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
+            }
+        }
     }
 }
 

@@ -9,6 +9,9 @@
 //! nothing; a target outside costs how far outside it is. A point's offset then adds a deliberate bias, squared,
 //! which is how the pack makes one biome win over another where their ranges overlap.
 
+use crate::NoiseSet;
+use crate::compile::{Node, eval};
+
 /// The scale the game quantizes climate coordinates by, in single precision.
 pub const QUANTIZATION: f32 = 10_000.0;
 
@@ -205,6 +208,22 @@ pub fn load_parameter_list(path: &std::path::Path) -> Result<Vec<BiomeEntry>, St
         });
     }
     Ok(entries)
+}
+
+/// The six climate axes at a position, quantized the way the game compares them.
+///
+/// The coordinates are the ones the density functions take, which is block space: the noise nodes divide by four
+/// themselves, so sampling at a cell corner answers the same as the game's own sample at that cell's quart
+/// coordinate.
+#[must_use]
+pub fn sample(axes: &[Node; 6], x: f64, y: f64, z: f64, noises: &NoiseSet) -> TargetPoint {
+    let mut values = [0_i64; 6];
+    for (index, axis) in axes.iter().enumerate() {
+        values[index] = quantize(eval(axis, x, y, z, noises) as f32);
+    }
+    TargetPoint::new(
+        values[0], values[1], values[2], values[3], values[4], values[5],
+    )
 }
 
 /// The biome nearest a target, by the game's fitness.

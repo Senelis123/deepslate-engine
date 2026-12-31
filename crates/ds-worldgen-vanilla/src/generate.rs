@@ -16,7 +16,7 @@ use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampli
 use crate::carving::{CarveStats, CarverGeometry, CarvingMask, generate_carving_mask};
 use std::cell::RefCell;
 
-use crate::climate::BiomeEntry;
+use crate::climate::{BiomeEntry, TargetPoint};
 use crate::compile::{Node, NoiseLookup, compile, eval};
 use crate::provider::AnchorContext;
 use crate::surface::{Conditions, Rule, Rules, insert, parse_rule, parse_test};
@@ -444,6 +444,34 @@ impl VanillaStages {
     /// caller supplies it, and without it every column answers `minecraft:plains`.
     pub fn with_parameters(&mut self, parameters: Vec<BiomeEntry>) {
         self.parameters = parameters;
+    }
+
+    /// The six quantized climate axes at a position, in the coordinates the density functions take.
+    #[must_use]
+    pub fn climate_at(&self, block_x: f64, block_y: f64, block_z: f64) -> TargetPoint {
+        crate::climate::sample(&self.axes, block_x, block_y, block_z, &self.noises)
+    }
+
+    /// The biome the climate resolves to at a block position.
+    ///
+    /// The game stores one biome per four-by-four-by-four cell and answers every position inside a cell with that
+    /// cell's biome, so the position is snapped to the cell's corner before the climate is sampled.
+    #[must_use]
+    pub fn biome_at(&self, block_x: i32, block_y: i32, block_z: i32) -> String {
+        self.biome_of(&self.climate_at(
+            f64::from((block_x >> 2) * 4),
+            f64::from((block_y >> 2) * 4),
+            f64::from((block_z >> 2) * 4),
+        ))
+    }
+
+    /// The biome a climate target resolves to, from the parameter list the caller supplied.
+    #[must_use]
+    pub fn biome_of(&self, target: &TargetPoint) -> String {
+        crate::climate::nearest_biome(&self.parameters, target).map_or_else(
+            || "minecraft:plains".to_owned(),
+            |entry| entry.biome.clone(),
+        )
     }
 
     /// The block state of every block of one chunk, after the surface pass, column-major as [`Self::substances`]

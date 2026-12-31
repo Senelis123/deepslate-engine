@@ -342,12 +342,26 @@ fn main() {
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     if std::env::var("DS_BIOMES").is_ok() {
-                        features.apply_world_biomes(
-                            (chunk_x + dx, chunk_z + dz),
-                            &biomes,
-                            &mut area,
-                            only.as_deref(),
-                        );
+                        // DS_BIOME_FILTER keeps a position only where the biome that holds the feature is the one
+                        // actually there, which is the game's own filter. Without it every biome's features run
+                        // everywhere, which over-places.
+                        if std::env::var("DS_BIOME_FILTER").is_ok() {
+                            let biome_at = |x: i32, y: i32, z: i32| Some(stages.biome_at(x, y, z));
+                            features.apply_world_biomes_with(
+                                (chunk_x + dx, chunk_z + dz),
+                                &biomes,
+                                &mut area,
+                                only.as_deref(),
+                                &biome_at,
+                            );
+                        } else {
+                            features.apply_world_biomes(
+                                (chunk_x + dx, chunk_z + dz),
+                                &biomes,
+                                &mut area,
+                                only.as_deref(),
+                            );
+                        }
                     } else {
                         features.apply_world(
                             (chunk_x + dx, chunk_z + dz),
