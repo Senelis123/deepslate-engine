@@ -18,7 +18,7 @@ use std::cell::RefCell;
 
 use crate::compile::{NoiseLookup, Node, compile, eval};
 use crate::provider::AnchorContext;
-use crate::surface::{Rule, Rules, insert, parse_rule};
+use crate::surface::{Conditions, Rule, Rules, insert, parse_rule, parse_test};
 use crate::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
 
 /// Every stage the vanilla generator needs, compiled once and reused for every chunk.
@@ -39,6 +39,8 @@ pub struct VanillaStages {
     /// The pack's material rules, by id, and the one the overworld's settings name.
     rules: Rules,
     root_rule: Rule,
+    /// The pack's named material conditions, which the rules ask about a column.
+    conditions: Conditions,
     sea_level: i32,
     min_y: i32,
     max_y: i32,
@@ -308,6 +310,24 @@ impl VanillaStages {
                 insert(&mut rules, &format!("minecraft:{name}"), &value)?;
             }
         }
+        // The pack's named conditions, which the rules above ask by id. Loaded for the same reason the rules are:
+        // a condition this code cannot read should fail here, naming itself, rather than during generation.
+        let mut conditions = Conditions::new();
+        if let Ok(entries) = std::fs::read_dir(pack.join("material_condition")) {
+            for entry in entries {
+                let path = entry.map_err(|error| error.to_string())?.path();
+                if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
+                    continue;
+                }
+                let name = path
+                    .file_stem()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .unwrap_or_default();
+                let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+                let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
+                conditions.insert(format!("minecraft:{name}"), parse_test(&value)?);
+            }
+        }
         let root_rule = match settings.document.get("material_rule") {
             Some(ds_json::Value::String(id)) => rules
                 .get(id)
@@ -328,6 +348,7 @@ impl VanillaStages {
             surface_level,
             rules,
             root_rule,
+            conditions,
             sea_level: settings.sea_level,
             min_y: -64,
             max_y: 320,
@@ -347,6 +368,14 @@ impl VanillaStages {
     #[must_use]
     pub fn root_rule(&self) -> &Rule {
         &self.root_rule
+    }
+
+    /// The pack's named material conditions, by id.
+    ///
+    /// A rule's test that names a condition resolves through this map.
+    #[must_use]
+    pub fn conditions(&self) -> &Conditions {
+        &self.conditions
     }
 
     /// The lowest height this generator writes.

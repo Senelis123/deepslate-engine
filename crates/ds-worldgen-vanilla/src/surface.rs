@@ -84,6 +84,26 @@ pub enum Test {
         /// False at or above this one.
         false_at_and_above: VerticalAnchor,
     },
+    /// The position has stone above it, or below it for a ceiling, which is how the pack writes "under a floor".
+    StoneDepth {
+        /// How many blocks of stone the position needs beyond the first.
+        offset: i32,
+        /// Whether the surface depth counts towards the total.
+        add_surface_depth: bool,
+        /// How much the secondary surface noise counts, as the range it is scaled by.
+        secondary_depth_range: i32,
+        /// True for a ceiling, which counts the stone below instead of the stone above.
+        ceiling: bool,
+    },
+    /// The block at a height offset from this position is water.
+    Water {
+        /// How far from this position to look, before the surface depth is counted.
+        offset: i32,
+        /// How much the surface depth moves the height that is looked at.
+        surface_depth_multiplier: i32,
+        /// Whether the stone above is counted as well.
+        add_stone_depth: bool,
+    },
     /// The position is above the preliminary surface, before carving.
     AbovePreliminarySurface,
     /// Badlands banding.
@@ -216,6 +236,40 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
             true_at_and_below: parse_anchor(field(value, "true_at_and_below")?)?,
             false_at_and_above: parse_anchor(field(value, "false_at_and_above")?)?,
         }),
+        "minecraft:stone_depth" => {
+            let ceiling = match text(value, "surface_type")?.as_str() {
+                "floor" => false,
+                "ceiling" => true,
+                other => return Err(format!("{other} is not a surface type")),
+            };
+            Ok(Test::StoneDepth {
+                offset: field(value, "offset")?
+                    .as_i64()
+                    .ok_or_else(|| "offset is not a number".to_owned())?
+                    as i32,
+                add_surface_depth: field(value, "add_surface_depth")?
+                    .as_bool()
+                    .ok_or_else(|| "add_surface_depth is not a boolean".to_owned())?,
+                secondary_depth_range: field(value, "secondary_depth_range")?
+                    .as_i64()
+                    .ok_or_else(|| "secondary_depth_range is not a number".to_owned())?
+                    as i32,
+                ceiling,
+            })
+        }
+        "minecraft:water" => Ok(Test::Water {
+            offset: field(value, "offset")?
+                .as_i64()
+                .ok_or_else(|| "offset is not a number".to_owned())?
+                as i32,
+            surface_depth_multiplier: field(value, "surface_depth_multiplier")?
+                .as_i64()
+                .ok_or_else(|| "surface_depth_multiplier is not a number".to_owned())?
+                as i32,
+            add_stone_depth: field(value, "add_stone_depth")?
+                .as_bool()
+                .ok_or_else(|| "add_stone_depth is not a boolean".to_owned())?,
+        }),
         "minecraft:above_preliminary_surface" => Ok(Test::AbovePreliminarySurface),
         "minecraft:bandlands" => Ok(Test::Bandlands),
         "minecraft:ore_vein" => Ok(Test::OreVein),
@@ -256,6 +310,9 @@ pub trait Context {
     fn surface_gradient_z(&self) -> i32;
     /// The vertical bounds, for anchors that are relative.
     fn anchor_context(&self) -> AnchorContext;
+    /// Whether the block at this height is water. The pack's water conditions ask about a height that is not the
+    /// one being tested, so the context has to answer for a height it is handed.
+    fn is_water(&self, y: i32) -> bool;
     /// A named noise's value at this position.
     fn noise(&self, id: &str) -> f64;
     /// A named positional random's next double at this column.
@@ -338,6 +395,46 @@ impl Test {
                 // The game's own test: a coin flip against the mapped gradient, so a position nearer the
                 // false end is likelier to be false.
                 if ctx.random_double(random_name) > 1.0 - mapped {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::StoneDepth {
+                offset,
+                add_surface_depth,
+                secondary_depth_range,
+                ceiling,
+            } => {
+                // The game counts the stone on one side of the position: above for a floor, below for a ceiling.
+                let mut depth = if *ceiling {
+                    ctx.stone_depth_below()
+                } else {
+                    ctx.stone_depth_above()
+                };
+                if *secondary_depth_range != 0 {
+                    depth += (ctx.surface_secondary() * f64::from(*secondary_depth_range)) as i32;
+                }
+                if *add_surface_depth {
+                    depth += ctx.surface_depth();
+                }
+                if depth >= 1 + *offset {
+                    Verdict::Holds
+                } else {
+                    Verdict::DoesNotHold
+                }
+            }
+            Test::Water {
+                offset,
+                surface_depth_multiplier,
+                add_stone_depth,
+            } => {
+                let mut height = ctx.block_y() + *offset;
+                height += ctx.surface_depth() * *surface_depth_multiplier;
+                if *add_stone_depth {
+                    height += ctx.stone_depth_above();
+                }
+                if ctx.is_water(height) {
                     Verdict::Holds
                 } else {
                     Verdict::DoesNotHold
@@ -552,9 +649,55 @@ mod tests {
         fn noise(&self, _id: &str) -> f64 {
             self.noise
         }
+        fn is_water(&self, _y: i32) -> bool {
+            false
+        }
         fn random_double(&self, _name: &str) -> f64 {
             self.random
         }
+    }
+
+    #[test]
+    fn the_packs_stone_depth_and_water_conditions_read_and_answer() {
+        // Both are copied from the pack this generator loads: deep_under_floor and not_underwater.
+        let stone_depth = parse_test(&json(
+            r#"{"type":"minecraft:stone_depth","add_surface_depth":true,"offset":0,"secondary_depth_range":6,"surface_type":"floor"}"#,
+        ))
+        .expect("a stone depth check");
+        assert!(matches!(
+            stone_depth,
+            Test::StoneDepth {
+                offset: 0,
+                add_surface_depth: true,
+                secondary_depth_range: 6,
+                ceiling: false,
+            }
+        ));
+        let water = parse_test(&json(
+            r#"{"type":"minecraft:water","add_stone_depth":false,"offset":-1,"surface_depth_multiplier":0}"#,
+        ))
+        .expect("a water check");
+        assert!(matches!(
+            water,
+            Test::Water {
+                offset: -1,
+                surface_depth_multiplier: 0,
+                add_stone_depth: false,
+            }
+        ));
+
+        let conditions = Conditions::new();
+        // The fake has one block of stone above, so a floor check with offset 0 holds.
+        assert_eq!(stone_depth.verdict(&Fake::default(), &conditions), Verdict::Holds);
+        // With no stone above and no surface depth there is nothing under a floor.
+        let bare = Fake {
+            stone_above: 0,
+            surface_depth: 0,
+            ..Fake::default()
+        };
+        assert_eq!(stone_depth.verdict(&bare, &conditions), Verdict::DoesNotHold);
+        // The water check looks one block below the position, where the fake column is not water.
+        assert_eq!(water.verdict(&Fake::default(), &conditions), Verdict::DoesNotHold);
     }
 
     #[test]
@@ -767,6 +910,9 @@ mod tests {
         }
         fn noise(&self, id: &str) -> f64 {
             self.fake.noise(id)
+        }
+        fn is_water(&self, y: i32) -> bool {
+            self.fake.is_water(y)
         }
         fn random_double(&self, name: &str) -> f64 {
             self.fake.random_double(name)

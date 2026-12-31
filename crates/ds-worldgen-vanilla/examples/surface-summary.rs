@@ -70,6 +70,8 @@ fn count_test(test: &Test, counts: &mut std::collections::BTreeMap<String, usize
         Test::Biome(_) => "biome",
         Test::NoiseThreshold { .. } => "noise_threshold",
         Test::YAbove { .. } => "y_above",
+        Test::StoneDepth { .. } => "stone_depth",
+        Test::Water { .. } => "water",
         Test::Not(inner) => {
             count_test(inner, counts);
             "not"
