@@ -168,14 +168,14 @@ fn main() {
                 if let Ok(config) = parse_config(&carver_value) {
                     carvers_here.push((config.probability, CarverGeometry::from(&config)));
                 } else {
-                        let placeholder = parse_config(
-                            &ds_json::parse(
-                                &std::fs::read_to_string(pack.join("carver/cave.json"))
-                                    .expect("a carver config"),
-                            )
-                            .expect("valid json"),
+                    let placeholder = parse_config(
+                        &ds_json::parse(
+                            &std::fs::read_to_string(pack.join("carver/cave.json"))
+                                .expect("a carver config"),
                         )
-                        .expect("a readable carver config");
+                        .expect("valid json"),
+                    )
+                    .expect("a readable carver config");
                     carvers_here.push((0.0, CarverGeometry::from(&placeholder)));
                 }
             }
