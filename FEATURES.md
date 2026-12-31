@@ -203,6 +203,8 @@ line. Measured on the same four chunks:
 | with it, over the neighbourhood | 97.24% | 99.42% | 84.27% | 98.64% |
 | with it, and the floor check | 97.62% | 99.42% | 86.40% | 100.00% |
 | the same, over eight chunks | 97.22% | 99.56% | 87.24% | 98.86% |
+| with the game's feature order, four chunks | 97.95% | 99.42% | 86.72% | 100.00% |
+| with the game's feature order, eight chunks | 97.52% | 99.56% | 87.26% | 98.94% |
 | no ore stage, over eight chunks | 94.70% | 99.56% | 87.56% | 99.01% |
 
 So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
@@ -242,6 +244,14 @@ vein says nothing about whether the game ran that vein. Comparing the two that w
 used to claim it showed the game skipping a vein; it does not. What is actually known is narrower: our veins do not
 land where the game's do for copper, iron, coal and gravel, and dirt - the same code path, a wider vein - matches
 block for block.
+
+**A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
+sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the
+29 a single biome's file shows, because the ice caves bring their own ores. The two agree for the first nine
+entries and part company at index 9. With the game's own order in place (`data/feature_order_26.4.1.txt`, printed
+from its sorter, not reconstructed): coal lower goes from 75 blocks at 0% to 16 at **100%**, iron middle from 30 at
+0% to 58 at **100%**, and copper from 0% to 22.5%. Whole chunk with the ore stage: **97.95%** over four chunks and
+97.52% over eight, against 97.62% and 97.22% before.
 
 **Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
 ours in the same place, dirt 100% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,

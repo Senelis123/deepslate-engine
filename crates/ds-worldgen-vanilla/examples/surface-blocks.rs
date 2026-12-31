@@ -149,8 +149,37 @@ fn main() {
         || PathBuf::from("/tmp/packx/data/minecraft/tags/block"),
         |data| data.join("tags/block"),
     );
-    let features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
+    let mut features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
         .expect("the feature stage");
+    // The game numbers a step's features across every biome, not within one, so a caller that has that order can
+    // hand it over. Without it the stage falls back to the biome's own list order, which agrees only at the start.
+    let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/data/feature_order_26.4.1.txt"
+        )
+        .to_owned()
+    });
+    {
+        let path = order_path;
+        let text = std::fs::read_to_string(&path).expect("the feature order");
+        let mut order = std::collections::BTreeMap::new();
+        for line in text.lines().filter(|line| !line.starts_with('#')) {
+            let mut parts = line.split_whitespace();
+            let (Some(step), Some(index), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
+                continue;
+            };
+            order.insert(
+                (
+                    step.parse::<usize>().expect("a step"),
+                    format!("minecraft:{id}"),
+                ),
+                index.parse::<usize>().expect("an index"),
+            );
+        }
+        println!("  feature order: {} entries", order.len());
+        features.with_feature_order(order);
+    }
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
     println!(
         "features: min_y {} max_y {}, {} placed ore features, {} biomes, {biome} asks for {}",

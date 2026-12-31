@@ -25,6 +25,9 @@ use ds_noise::xoroshiro::{WorldgenRandom, Xoroshiro};
 #[derive(Debug)]
 pub struct FeatureStage {
     ores: BTreeMap<String, Vec<Ore>>,
+    /// The game's per-step feature order, when the caller has it: `(step, placed feature)` to its index in the
+    /// step's list across every biome.
+    order: BTreeMap<(usize, String), usize>,
     placed: BTreeMap<String, PlacedFeature>,
     biomes: BTreeMap<String, BiomeFeatures>,
     tags: Tags,
@@ -202,6 +205,7 @@ impl FeatureStage {
         }
         Ok(Self {
             ores,
+            order: BTreeMap::new(),
             placed,
             biomes,
             tags: Tags::load(tags_directory)?,
@@ -217,6 +221,15 @@ impl FeatureStage {
         self.biomes
             .get(biome)
             .map_or(0, |steps| steps.steps.iter().map(Vec::len).sum())
+    }
+
+    /// Use the game's own per-step feature order instead of a single biome's list order.
+    ///
+    /// The seed a feature takes is its position in the step's list **across every biome**, not its position in the
+    /// biome being decorated: the game sorts all biomes' features for a step into one list and numbers that. The
+    /// two agree for the first few entries and part company where another biome adds features of its own.
+    pub fn with_feature_order(&mut self, order: BTreeMap<(usize, String), usize>) {
+        self.order = order;
     }
 
     /// How many biomes the stage read.
@@ -340,6 +353,11 @@ impl FeatureStage {
                 };
                 // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here
                 // does not move another one's draws.
+                let index = self
+                    .order
+                    .get(&(step_index, id.clone()))
+                    .copied()
+                    .unwrap_or(index);
                 let feature_seed = seed_override
                     .unwrap_or(decoration_seed + index as i64 + 10_000 * step_index as i64);
                 let mut random = R::from_seed(feature_seed);
