@@ -84,24 +84,24 @@ pub enum Test {
         /// False at or above this one.
         false_at_and_above: VerticalAnchor,
     },
-    /// The position has stone above it, or below it for a ceiling, which is how the pack writes "under a floor".
+    /// The position is no more than a few blocks from the surface on one side of it.
     StoneDepth {
-        /// How many blocks of stone the position needs beyond the first.
+        /// How many blocks beyond the first the position may be.
         offset: i32,
-        /// Whether the surface depth counts towards the total.
+        /// Whether the surface depth is added to the limit.
         add_surface_depth: bool,
-        /// How much the secondary surface noise counts, as the range it is scaled by.
+        /// The range the secondary surface noise is mapped onto and added to the limit.
         secondary_depth_range: i32,
         /// True for a ceiling, which counts the stone below instead of the stone above.
         ceiling: bool,
     },
-    /// The block at a height offset from this position is water.
+    /// The position is at or above this column's water, offset by a few blocks.
     Water {
-        /// How far from this position to look, before the surface depth is counted.
+        /// How far below the water height the position may be.
         offset: i32,
-        /// How much the surface depth moves the height that is looked at.
+        /// How much the surface depth moves the water height.
         surface_depth_multiplier: i32,
-        /// Whether the stone above is counted as well.
+        /// Whether the stone above counts as height.
         add_stone_depth: bool,
     },
     /// The position is above the preliminary surface, before carving.
@@ -310,13 +310,13 @@ pub trait Context {
     fn surface_gradient_z(&self) -> i32;
     /// The vertical bounds, for anchors that are relative.
     fn anchor_context(&self) -> AnchorContext;
-    /// Whether the block at this height is water. The pack's water conditions ask about a height that is not the
-    /// one being tested, so the context has to answer for a height it is handed.
-    fn is_water(&self, y: i32) -> bool;
+    /// The height of the water in this column, or nothing when it holds none. The pack's water conditions compare
+    /// against this rather than asking about a block, and a column with no water passes them.
+    fn water_height(&self) -> Option<i32>;
     /// A named noise's value at this position.
     fn noise(&self, id: &str) -> f64;
-    /// A named positional random's next double at this column.
-    fn random_double(&self, name: &str) -> f64;
+    /// A named positional random's next float at this position, which the gradient condition draws fresh.
+    fn random_float(&self, name: &str) -> f32;
 }
 
 /// What asking a condition produced.
@@ -362,12 +362,15 @@ impl Test {
                 surface_depth_multiplier,
                 add_stone_depth,
             } => {
-                let mut height = anchor.resolve(&ctx.anchor_context());
-                height += ctx.surface_depth() * surface_depth_multiplier;
+                // The game adds the stone depth to the position and the surface depth to the anchor; the two are
+                // not on the same side of the comparison, which is easy to get backwards.
+                let height =
+                    anchor.resolve(&ctx.anchor_context()) + ctx.surface_depth() * surface_depth_multiplier;
+                let mut position = ctx.block_y();
                 if *add_stone_depth {
-                    height += ctx.stone_depth_above();
+                    position += ctx.stone_depth_above();
                 }
-                if ctx.block_y() >= height {
+                if position >= height {
                     Verdict::Holds
                 } else {
                     Verdict::DoesNotHold
@@ -391,10 +394,11 @@ impl Test {
                 if ctx.block_y() >= false_at {
                     return Verdict::DoesNotHold;
                 }
-                let mapped = f64::from(ctx.block_y() - true_at) / f64::from(false_at - true_at);
-                // The game's own test: a coin flip against the mapped gradient, so a position nearer the
-                // false end is likelier to be false.
-                if ctx.random_double(random_name) > 1.0 - mapped {
+                // The game maps the height onto 1..0 across the band, so a position nearer the false end is
+                // likelier to be false, and compares a fresh nextFloat draw at the position against it.
+                let mapped =
+                    1.0 - (f64::from(ctx.block_y() - true_at) / f64::from(false_at - true_at));
+                if f64::from(ctx.random_float(random_name)) < mapped {
                     Verdict::Holds
                 } else {
                     Verdict::DoesNotHold
@@ -406,19 +410,31 @@ impl Test {
                 secondary_depth_range,
                 ceiling,
             } => {
-                // The game counts the stone on one side of the position: above for a floor, below for a ceiling.
-                let mut depth = if *ceiling {
+                // The game counts the stone on one side of the position - above for a floor, below for a ceiling -
+                // and holds while the count stays within a limit built from the offset, the surface depth and the
+                // secondary noise. The comparison is at most, not at least: a position deeper than the limit is
+                // past the surface the condition is about.
+                let depth = if *ceiling {
                     ctx.stone_depth_below()
                 } else {
                     ctx.stone_depth_above()
                 };
-                if *secondary_depth_range != 0 {
-                    depth += (ctx.surface_secondary() * f64::from(*secondary_depth_range)) as i32;
-                }
+                let mut limit = 1 + *offset;
                 if *add_surface_depth {
-                    depth += ctx.surface_depth();
+                    limit += ctx.surface_depth();
                 }
-                if depth >= 1 + *offset {
+                if *secondary_depth_range != 0 {
+                    // The game maps the secondary noise from -1..1 onto 0..range, clamping outside.
+                    let secondary = ctx.surface_secondary();
+                    limit += if secondary <= -1.0 {
+                        0
+                    } else if secondary >= 1.0 {
+                        *secondary_depth_range
+                    } else {
+                        (((secondary + 1.0) / 2.0) * f64::from(*secondary_depth_range)) as i32
+                    };
+                }
+                if depth <= limit {
                     Verdict::Holds
                 } else {
                     Verdict::DoesNotHold
@@ -429,12 +445,18 @@ impl Test {
                 surface_depth_multiplier,
                 add_stone_depth,
             } => {
-                let mut height = ctx.block_y() + *offset;
-                height += ctx.surface_depth() * *surface_depth_multiplier;
+                // The game does not look at a block: it compares the position, plus the stone above it when the
+                // pack asks, against the column's water height moved by the offset and the surface depth. A column
+                // with no water at all passes, which is what keeps the underwater rules off dry ground.
+                let Some(water_height) = ctx.water_height() else {
+                    return Verdict::Holds;
+                };
+                let mut height = ctx.block_y();
                 if *add_stone_depth {
                     height += ctx.stone_depth_above();
                 }
-                if ctx.is_water(height) {
+                let water = water_height + *offset + ctx.surface_depth() * *surface_depth_multiplier;
+                if height >= water {
                     Verdict::Holds
                 } else {
                     Verdict::DoesNotHold
@@ -594,6 +616,8 @@ mod tests {
         stone_above: i32,
         noise: f64,
         random: f64,
+        water_height: Option<i32>,
+        secondary: f64,
         gradient: (i32, i32),
     }
 
@@ -607,6 +631,8 @@ mod tests {
                 stone_above: 1,
                 noise: 0.0,
                 random: 0.9,
+                water_height: None,
+                secondary: 0.0,
                 gradient: (0, 0),
             }
         }
@@ -623,7 +649,7 @@ mod tests {
             self.surface_depth
         }
         fn surface_secondary(&self) -> f64 {
-            0.0
+            self.secondary
         }
         fn min_surface_level(&self) -> i32 {
             self.min_surface_level
@@ -649,11 +675,11 @@ mod tests {
         fn noise(&self, _id: &str) -> f64 {
             self.noise
         }
-        fn is_water(&self, _y: i32) -> bool {
-            false
+        fn water_height(&self) -> Option<i32> {
+            self.water_height
         }
-        fn random_double(&self, _name: &str) -> f64 {
-            self.random
+        fn random_float(&self, _name: &str) -> f32 {
+            self.random as f32
         }
     }
 
@@ -687,17 +713,32 @@ mod tests {
         ));
 
         let conditions = Conditions::new();
-        // The fake has one block of stone above, so a floor check with offset 0 holds.
+        // The fake has one block of stone above, so a floor check with offset 0 holds. The limit here is
+        // 1 + 0 offset + 3 surface depth + 3 for the secondary noise at 0 mapped onto 0..6.
         assert_eq!(stone_depth.verdict(&Fake::default(), &conditions), Verdict::Holds);
-        // With no stone above and no surface depth there is nothing under a floor.
-        let bare = Fake {
-            stone_above: 0,
+        // At the bottom of the secondary noise the limit is only 1 + 0 offset, so three blocks of stone are past it.
+        let deep = Fake {
+            stone_above: 3,
             surface_depth: 0,
+            secondary: -1.0,
             ..Fake::default()
         };
-        assert_eq!(stone_depth.verdict(&bare, &conditions), Verdict::DoesNotHold);
-        // The water check looks one block below the position, where the fake column is not water.
-        assert_eq!(water.verdict(&Fake::default(), &conditions), Verdict::DoesNotHold);
+        assert_eq!(stone_depth.verdict(&deep, &conditions), Verdict::DoesNotHold);
+        // A column with no water passes the water condition, which is what keeps the underwater rules off dry
+        // ground. With water at 62 and the offset at -1 the position has to reach 61.
+        assert_eq!(water.verdict(&Fake::default(), &conditions), Verdict::Holds);
+        let wet = Fake {
+            water_height: Some(62),
+            y: 61,
+            ..Fake::default()
+        };
+        assert_eq!(water.verdict(&wet, &conditions), Verdict::Holds);
+        let below = Fake {
+            water_height: Some(62),
+            y: 60,
+            ..Fake::default()
+        };
+        assert_eq!(water.verdict(&below, &conditions), Verdict::DoesNotHold);
     }
 
     #[test]
@@ -752,11 +793,12 @@ mod tests {
         ))
         .expect("a y_above");
         let conditions = Conditions::new();
-        // 60 + 3 * 2 + 1 = 67
+        // The anchor is 60, the surface depth 3 counted twice makes 66, and the stone above moves the position
+        // rather than the anchor, so the lowest height that holds is 65.
         assert_eq!(
             test.verdict(
                 &Fake {
-                    y: 67,
+                    y: 65,
                     ..Fake::default()
                 },
                 &conditions
@@ -766,7 +808,7 @@ mod tests {
         assert_eq!(
             test.verdict(
                 &Fake {
-                    y: 66,
+                    y: 64,
                     ..Fake::default()
                 },
                 &conditions
@@ -911,11 +953,11 @@ mod tests {
         fn noise(&self, id: &str) -> f64 {
             self.fake.noise(id)
         }
-        fn is_water(&self, y: i32) -> bool {
-            self.fake.is_water(y)
+        fn water_height(&self) -> Option<i32> {
+            self.fake.water_height()
         }
-        fn random_double(&self, name: &str) -> f64 {
-            self.fake.random_double(name)
+        fn random_float(&self, name: &str) -> f32 {
+            self.fake.random_float(name)
         }
     }
 
