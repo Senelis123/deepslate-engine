@@ -436,7 +436,11 @@ fn main() {
                             game_positions.push((x, y, z));
                         }
                     }
-                    if watched.contains(&ours) || watched.contains(&game) {
+                    // The game's count of a block includes what its other features place, and a disk or a patch on
+                    // the surface is not this stage's work. DS_DEEP counts only blocks under the surface band, so a
+                    // comparison of one ore is not measuring the other features' blocks.
+                    let deep = std::env::var("DS_DEEP").is_err() || y <= top - BAND;
+                    if deep && (watched.contains(&ours) || watched.contains(&game)) {
                         if watched.contains(&ours) {
                             counts.entry(ours.to_owned()).or_default().0 += 1;
                             heights.entry(ours.to_owned()).or_default().0 += i64::from(y);
