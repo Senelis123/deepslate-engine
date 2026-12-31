@@ -213,6 +213,25 @@ What is still missing before a server can serve a chunk: the surface rule (parse
 `ds_worldgen_vanilla::surface`, not yet wired into the generator), features and structures, and a writer that
 turns per-block substances into a `Chunk` with block states, biomes and heightmaps.
 
+**What the vanilla generator costs (31 Dec).** The assembled generator's per-block pass, on one core, on the
+fixture pack:
+
+| change | ms a chunk |
+|---|---|
+| first assembly: density and aquifer evaluated at every block | 16,643 |
+| each noise sampled on the game's 4x8x4 cell grid and interpolated | 6,156 |
+| upscale nodes on the same grid cache (they nest, and each re-walked its subtree per block) | 79 |
+| grids looked up in a vector instead of a map keyed by a five-part hash | 58 |
+
+Every step was gated on the blocks not moving: the class parity and the carve counts are identical before and
+after each of them. The lesson is the one this project keeps relearning - the expensive thing was not the
+arithmetic but the same work being done thirty-two times over, and it only became visible after the correctness
+work made the output trustworthy enough to compare.
+
+What is left in the 58 ms is the per-block tree walk (the aquifer is about 9 ms of it). Parallel scaling could
+not be measured here: the sandbox reports two logical CPUs but shows no gain at two workers, so that number has
+to come from real hardware.
+
 Its measurements, in the order they happened:Its measurements, in the order they happened:
 
 - first version, block-major storage and a branch per block: 36 us a chunk serial, 24 us on two cores;
