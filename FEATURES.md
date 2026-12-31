@@ -208,6 +208,8 @@ line. Measured on the same four chunks:
 | and the top anchor corrected, four chunks | 98.78% | 99.42% | 86.98% | 100.00% |
 | and the top anchor corrected, eight chunks | 98.23% | 99.56% | 87.39% | 98.94% |
 | no ore stage, over eight chunks | 94.70% | 99.56% | 87.56% | 99.01% |
+| and the biome filter, eight chunks | 98.41% | 99.56% | 87.73% | 98.93% |
+| and the gate reading the heightmap's own height, eight chunks | **98.80%** | 99.56% | **88.32%** | 99.36% |
 
 So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
 same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92.5%. The ores themselves - coal,
@@ -226,14 +228,16 @@ does, it returns without running the vein, which means it also draws nothing. We
 above the terrain shifted the stream for the rest of the chunk. With the check in place, dirt goes from 30% of its
 own blocks in the right place to 100%: all 482 of its blocks, exactly where the game has them.
 
-**The biome filter is a filter, and this stage does not run it - but it only bites one ore here.**
+**The biome filter is a filter, and the stage runs it now.**
 `BiomeFilter.shouldPlace` asks the biome at the position whether its generation settings hold this placed feature,
 and a position it refuses is dropped before `Feature.place` is called at all, so it draws nothing and every later
-vein in the chunk shifts. The stage treats the biome modifier as a pass-through. Measured against the packs, that
-is wrong for exactly one ore in this chunk: `minecraft:dripstone_caves` lists `ore_copper_large` at the index where
-the overworld biomes list `ore_copper`, so a copper vein landing in a dripstone cave is refused while ours runs.
-`deep_dark`, `lush_caves` and `snowy_plains` list every ore the chunk's own biome does, so the filter refuses
-nothing for iron, coal or gravel. It does not explain those, and the skip question below is still open.
+vein in the chunk shifts. It used to be a pass-through here. Measured against the packs, that was wrong for exactly
+one ore in this chunk: `minecraft:dripstone_caves` lists `ore_copper_large` at the index where the overworld biomes
+list `ore_copper`, so a copper vein landing in a dripstone cave was refused while ours ran. The filter now asks the
+climate sample for the biome at each position, and it is the difference between the union of every biome's features
+helping and hurting: with it in place the ore stage goes from 98.23% to **98.41%** of a chunk over eight chunks, the
+surface band from 87.39% to **87.73%**, and copper from 13.6% to **79.5%** of its blocks in the same place as the
+game's (1002 blocks against the game's 831).
 
 The fixture chunk's biome is `minecraft:snowy_plains`, read from the region file's own biome palette, not the
 `minecraft:plains` the example defaults to. Their feature lists differ only in the surface vegetation step, so the
@@ -260,6 +264,22 @@ have to land together and neither is worth having alone.
 now 319 blocks against the game's 299, mean y -17.0 against -18.2, **93.7% in the same place**. Whole chunk with the
 ore stage goes from 97.95% to **98.78%** over four chunks and from 97.52% to **98.23%** over eight. A test now
 pins the game's own answer for that anchor (319), taken from `TrapezoidProbe.java`.
+
+**The heightmap's value is one past the top block, and the gate forgot it.** `OreFeature.place` asks its
+`OCEAN_FLOOR_WG` heightmap whether any column of a vein's box reaches the box's bottom, and a heightmap value is the
+first free height above the column's top block. Comparing the top block itself dropped every vein that starts
+exactly at a column's top, and because a dropped vein draws nothing, each one moved every vein after it in the
+chunk: coal goes from 57.7% to **87.8%** of its blocks in the game's places, iron from 97.2% to **99.7%**, dirt from
+97.2% to **98.7%**, the whole chunk from 98.71% to **98.80%** and the surface band from 87.76% to **88.32%**.
+
+**What the ore stage owns and what the terrain under it owns.** `DS_BIOME_ORACLE` feeds the filter a dump of the
+game's own stored biomes, and `DS_ORE_GAME_BLOCKS` runs the stage on the game's chunks instead of on the terrain this
+generator produced. With both: gravel 100.0% of ours in the game's places, tuff 99.5%, iron 99.7%, andesite 98.5%,
+dirt 98.7%, and the whole chunk 98.80% against 98.50% with our own biome map. So with a perfect biome map and a
+perfect world the stage is close to exact, and what is left is the biome map's cave-band edges, the large veins,
+and coal - which at identical vein starts writes 57 blocks in a chunk on the game's terrain against 14 on ours,
+because the earlier features put andesite and tuff where the game leaves plain stone and a coal vein cannot replace
+those.
 
 **A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
 sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the
