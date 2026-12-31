@@ -53,7 +53,15 @@ fn main() {
 
     let started = Instant::now();
     let stages = VanillaStages::load(&pack, world_seed).expect("the vanilla stages");
-    println!("compile: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
+    println!(
+        "compile: {:.1} ms, {} material rules loaded, root rule {}",
+        started.elapsed().as_secs_f64() * 1000.0,
+        stages.rules().len(),
+        match stages.root_rule() {
+            ds_worldgen_vanilla::surface::Rule::Sequence(items) => format!("sequence of {}", items.len()),
+            other => format!("{other:?}").chars().take(40).collect(),
+        }
+    );
 
     let carvers: Vec<(f32, CarverGeometry)> = carver_ids
         .iter()

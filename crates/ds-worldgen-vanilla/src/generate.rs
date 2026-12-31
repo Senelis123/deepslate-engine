@@ -18,6 +18,7 @@ use std::cell::RefCell;
 
 use crate::compile::{NoiseLookup, Node, compile, eval};
 use crate::provider::AnchorContext;
+use crate::surface::{Rule, Rules, insert, parse_rule};
 use crate::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
 
 /// Every stage the vanilla generator needs, compiled once and reused for every chunk.
@@ -35,6 +36,9 @@ pub struct VanillaStages {
     lava: Node,
     exclusion: Node,
     surface_level: Node,
+    /// The pack's material rules, by id, and the one the overworld's settings name.
+    rules: Rules,
+    root_rule: Rule,
     sea_level: i32,
     min_y: i32,
     max_y: i32,
@@ -285,6 +289,33 @@ impl VanillaStages {
             compile(density, &functions, &noises).map_err(|error| format!("final_density: {error:?}"))?;
         let [barrier, floodedness, spread, lava, exclusion, surface_level]: [Node; 6] =
             compiled.try_into().map_err(|_| "six aquifer nodes".to_owned())?;
+        // The surface rule set: every rule file the pack holds, then the one the settings name. Loading them here
+        // means a pack with a rule or a condition this code cannot read fails at load, loudly, rather than at
+        // generation time.
+        let mut rules = Rules::new();
+        if let Ok(entries) = std::fs::read_dir(pack.join("material_rule")) {
+            for entry in entries {
+                let path = entry.map_err(|error| error.to_string())?.path();
+                if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
+                    continue;
+                }
+                let name = path
+                    .file_stem()
+                    .and_then(std::ffi::OsStr::to_str)
+                    .unwrap_or_default();
+                let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+                let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
+                insert(&mut rules, &format!("minecraft:{name}"), &value)?;
+            }
+        }
+        let root_rule = match settings.document.get("material_rule") {
+            Some(ds_json::Value::String(id)) => rules
+                .get(id)
+                .cloned()
+                .ok_or_else(|| format!("the settings name {id}, which the pack does not hold"))?,
+            Some(value) => parse_rule(value)?,
+            None => return Err("the settings name no material rule".to_owned()),
+        };
         Ok(Self {
             noises,
             world_seed,
@@ -295,10 +326,27 @@ impl VanillaStages {
             lava,
             exclusion,
             surface_level,
+            rules,
+            root_rule,
             sea_level: settings.sea_level,
             min_y: -64,
             max_y: 320,
         })
+    }
+
+    /// The pack's material rules, by id.
+    ///
+    /// The per-column pass that turns a solid substance into a block state applies [`Self::root_rule`] against
+    /// these, and a rule that names another by id resolves through this map.
+    #[must_use]
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// The rule the overworld's settings name, which is what the surface is built from.
+    #[must_use]
+    pub fn root_rule(&self) -> &Rule {
+        &self.root_rule
     }
 
     /// The lowest height this generator writes.
