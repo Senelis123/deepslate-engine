@@ -14,10 +14,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, HeightProvider, Modifier, Ore, PlacedFeature, Tags, parse_configured,
+    BiomeFeatures, Count, HeightProvider, Modifier, Ore, PlacedFeature, Tags, is_ore,
+    parse_configured,
 };
 use crate::provider::AnchorContext;
-use ds_noise::legacy::LegacyRandom;
+use ds_noise::xoroshiro::Xoroshiro;
 
 /// Every ore feature the pack holds, the placed features that ask for them, and the biomes' steps.
 #[derive(Debug)]
@@ -47,34 +48,47 @@ impl FeatureStage {
         min_y: i32,
         max_y: i32,
     ) -> Result<Self, String> {
-        let mut ores = BTreeMap::new();
+        // The configured features are read on demand: only the ones a placed feature actually asks for are parsed,
+        // so a feature this code cannot read stops a run only if that feature would have run.
+        let mut configured: BTreeMap<String, ds_json::Value> = BTreeMap::new();
         for path in json_files(&pack.join("feature"))? {
             let name = id_for(&pack.join("feature"), &path);
             let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
-            match parse_configured(&value) {
-                Ok(found) => {
-                    ores.insert(name, found);
-                }
-                // A configured feature that is not an ore is not this stage's work.
-                Err(_) => {}
-            }
+            configured.insert(name, value);
         }
         let mut placed = BTreeMap::new();
+        let mut wanted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for path in json_files(&pack.join("placed_feature"))? {
             let name = id_for(&pack.join("placed_feature"), &path);
             let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
-            // Only the placed features that ask for an ore are read: the rest use modifiers this stage does not
-            // place, and failing on them would stop a run for work that is not being done.
+            // Only the placed features that ask for a configured feature the pack holds are read: the rest use
+            // modifiers this stage does not place, and failing on them would stop a run for work not being done.
             let feature = value
                 .get("feature")
                 .and_then(ds_json::Value::as_str)
                 .unwrap_or_default();
-            if !ores.contains_key(feature) {
+            if !configured.get(feature).is_some_and(is_ore) {
                 continue;
             }
-            placed.insert(name, PlacedFeature::parse(&value)?);
+            let parsed = PlacedFeature::parse(&value)?;
+            wanted.insert(feature.to_owned());
+            placed.insert(name, parsed);
+        }
+        let mut ores = BTreeMap::new();
+        for name in wanted {
+            let Some(value) = configured.get(&name) else {
+                continue;
+            };
+            match parse_configured(value) {
+                Ok(found) => {
+                    ores.insert(name, found);
+                }
+                // A configured feature that is not an ore is not this stage's work; anything else names itself.
+                Err(error) if error.contains("is not a configured feature") => {}
+                Err(error) => return Err(format!("{name}: {error}")),
+            }
         }
         let mut biomes = BTreeMap::new();
         for path in json_files(&pack.join("biome"))? {
@@ -119,7 +133,9 @@ impl FeatureStage {
             max_y: self.max_y,
         };
         let decoration_seed = self.decoration_seed(chunk);
-        let origin = (chunk.0 * 16, 0, chunk.1 * 16);
+        // The position a feature starts from is the chunk's origin, at the bottom of the world, and the decoration
+        // seed is drawn from the same block coordinates rather than from the chunk's.
+        let origin = (chunk.0 * 16, self.min_y, chunk.1 * 16);
         for (step_index, step) in steps.steps.iter().enumerate() {
             for (index, id) in step.iter().enumerate() {
                 let Some(placed) = self.placed.get(id) else {
@@ -130,15 +146,25 @@ impl FeatureStage {
                 };
                 // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here does
                 // not move another one's draws.
-                let mut random = LegacyRandom::new(0);
-                random.set_seed(
+                // The game's feature random is a Xoroshiro source, not the legacy one the carvers use, and each
+                // feature takes its own stream off the chunk's decoration seed.
+                let mut random = Xoroshiro::from_seed(
                     decoration_seed + index as i64 + 10_000 * step_index as i64,
                 );
                 let mut positions = vec![origin];
                 for modifier in &placed.modifiers {
                     positions = match modifier {
                         Modifier::Count(count) => {
-                            let count = *count;
+                            let count = match count {
+                                Count::Constant(value) => *value,
+                                Count::Uniform { min, max } => {
+                                    if *max < *min {
+                                        *min
+                                    } else {
+                                        *min + random.next_int((*max - *min + 1) as u32) as i32
+                                    }
+                                }
+                            };
                             let mut out = Vec::with_capacity(positions.len() * count as usize);
                             for position in &positions {
                                 for _ in 0..count {
@@ -153,7 +179,7 @@ impl FeatureStage {
                             .collect(),
                         Modifier::InSquare => positions
                             .into_iter()
-                            .map(|(x, y, z)| (x + random.next_int_bounded(16) as i32, y, z + random.next_int_bounded(16) as i32))
+                            .map(|(x, y, z)| (x + random.next_int(16) as i32, y, z + random.next_int(16) as i32))
                             .collect(),
                         Modifier::HeightRange(provider) => positions
                             .into_iter()
@@ -177,25 +203,26 @@ impl FeatureStage {
 
     /// The chunk's decoration seed, as the game draws it.
     fn decoration_seed(&self, chunk: (i32, i32)) -> i64 {
-        let mut random = LegacyRandom::new(0);
-        random.set_seed(self.world_seed);
-        let first = random.next_long() | 1;
-        let second = random.next_long() | 1;
-        (i64::from(chunk.0) * first + i64::from(chunk.1) * second) ^ self.world_seed
+        let mut random = Xoroshiro::from_seed(self.world_seed);
+        let first = (random.next_long() as i64) | 1;
+        let second = (random.next_long() as i64) | 1;
+        let block_x = i64::from(chunk.0) * 16;
+        let block_z = i64::from(chunk.1) * 16;
+        (block_x * first + block_z * second) ^ self.world_seed
     }
 
     /// A height from a provider, with the draws the game makes.
     fn sample_height(
         &self,
         provider: &HeightProvider,
-        random: &mut LegacyRandom,
+        random: &mut Xoroshiro,
         anchor: &AnchorContext,
     ) -> i32 {
-        let between = |random: &mut LegacyRandom, low: i32, high: i32| -> i32 {
+        let between = |random: &mut Xoroshiro, low: i32, high: i32| -> i32 {
             if high < low {
                 return low;
             }
-            low + random.next_int_bounded(high - low + 1) as i32
+            low + random.next_int((high - low + 1) as u32) as i32
         };
         match provider {
             HeightProvider::Uniform { min, max } => {
@@ -227,7 +254,7 @@ impl FeatureStage {
         chunk: (i32, i32),
         blocks: &mut [Option<String>],
         height: usize,
-        random: &mut LegacyRandom,
+        random: &mut Xoroshiro,
     ) {
         let size = ore.size;
         if size <= 0 {
@@ -241,11 +268,13 @@ impl FeatureStage {
         let max_x = f64::from(origin_x) - f64::from(angle.sin()) * f64::from(spread);
         let min_z = f64::from(origin_z) + f64::from(angle.cos()) * f64::from(spread);
         let max_z = f64::from(origin_z) - f64::from(angle.cos()) * f64::from(spread);
-        let min_y = f64::from(origin_y + random.next_int_bounded(3) as i32 - 2);
-        let max_y = f64::from(origin_y + random.next_int_bounded(3) as i32 - 2);
+        let min_y = f64::from(origin_y + random.next_int(3) as i32 - 2);
+        let max_y = f64::from(origin_y + random.next_int(3) as i32 - 2);
+        // The box the vein is allowed to write in, and its side: the game passes the corner and the side to
+        // `doPlace`, not the three coordinates, and the corner's height is only used for the heightmap check.
         let box_x = origin_x - spread.ceil() as i32 - half;
-        let box_y = origin_y - half;
         let box_z = origin_z - spread.ceil() as i32 - half;
+        let box_size = 2 * (spread.ceil() as i32 + half);
 
         // The steps along the vein, each with a radius.
         let size_usize = size as usize;
@@ -289,11 +318,11 @@ impl FeatureStage {
         }
 
         // The vertical span of every column the vein reaches, as the union of the steps' slices.
-        let columns = (half * half).max(1) as usize;
+        let columns = (box_size * box_size).max(1) as usize;
         let mut lower = vec![i32::MAX; columns];
         let mut upper = vec![i32::MIN; columns];
-        let (mut tracked_min_x, mut tracked_max_x) = (half, -1);
-        let (mut tracked_min_z, mut tracked_max_z) = (half, -1);
+        let (mut tracked_min_x, mut tracked_max_x) = (box_size, -1);
+        let (mut tracked_min_z, mut tracked_max_z) = (box_size, -1);
         for (x, y, z, radius) in &steps {
             if *radius < 0.0 {
                 continue;
@@ -303,8 +332,8 @@ impl FeatureStage {
             let min_cell_z = (z - radius).floor() as i32;
             let min_cell_x = min_cell_x.max(box_x);
             let min_cell_z = min_cell_z.max(box_z);
-            let max_cell_x = ((x + radius).floor() as i32).clamp(min_cell_x, box_x + half - 1);
-            let max_cell_z = ((z + radius).floor() as i32).clamp(min_cell_z, box_z + half - 1);
+            let max_cell_x = ((x + radius).floor() as i32).clamp(min_cell_x, box_x + box_size - 1);
+            let max_cell_z = ((z + radius).floor() as i32).clamp(min_cell_z, box_z + box_size - 1);
             tracked_min_x = tracked_min_x.min(min_cell_x - box_x);
             tracked_max_x = tracked_max_x.max(max_cell_x - box_x);
             tracked_min_z = tracked_min_z.min(min_cell_z - box_z);
@@ -327,7 +356,7 @@ impl FeatureStage {
                     if low > high {
                         continue;
                     }
-                    let index = ((cell_x - box_x) * half + (cell_z - box_z)) as usize;
+                    let index = ((cell_x - box_x) * box_size + (cell_z - box_z)) as usize;
                     if index >= columns {
                         continue;
                     }
@@ -340,10 +369,10 @@ impl FeatureStage {
         // Write.
         for offset_x in tracked_min_x..=tracked_max_x {
             for offset_z in tracked_min_z..=tracked_max_z {
-                if offset_x < 0 || offset_z < 0 || offset_x >= half || offset_z >= half {
+                if offset_x < 0 || offset_z < 0 || offset_x >= box_size || offset_z >= box_size {
                     continue;
                 }
-                let index = (offset_x * half + offset_z) as usize;
+                let index = (offset_x * box_size + offset_z) as usize;
                 let low = lower[index];
                 if low == i32::MAX {
                     continue;
@@ -366,7 +395,7 @@ impl FeatureStage {
                     let at = column * height + slot;
                     let current = blocks[at].as_deref().unwrap_or("minecraft:air");
                     for target in &ore.targets {
-                        if !target.predicate.test(&self.tags, current) {
+                        if !target.predicate.test(&self.tags, current, y) {
                             continue;
                         }
                         if ore.discard_on_air > 0.0 && random.next_float() < ore.discard_on_air {
@@ -378,7 +407,6 @@ impl FeatureStage {
                 }
             }
         }
-        let _ = box_y;
     }
 }
 

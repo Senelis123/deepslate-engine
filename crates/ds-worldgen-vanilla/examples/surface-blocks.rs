@@ -22,6 +22,7 @@ use ds_nbt::Tag;
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::carving::CarverGeometry;
 use ds_worldgen_vanilla::climate::load_parameter_list;
+use ds_worldgen_vanilla::feature_stage::FeatureStage;
 use ds_worldgen_vanilla::generate::VanillaStages;
 
 /// The three classes the aquifer comparison reports, so the pass can be checked against the same baseline.
@@ -106,6 +107,15 @@ fn main() {
         stages.conditions().len()
     );
 
+    // The features: only the ores, and only for the biome the fixture world is in.
+    let tags = pack
+        .parent()
+        .map(|data| data.join("tags/block"))
+        .unwrap_or_else(|| PathBuf::from("/tmp/packx/data/minecraft/tags/block"));
+    let features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
+        .expect("the feature stage");
+    println!("features: {} placed ore features", features.placed_count());
+
     // The two cave carvers the overworld's biomes list, in the order the game draws them.
     let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
         .iter()
@@ -127,6 +137,22 @@ fn main() {
     // The class of every block, which is the baseline the aquifer comparison reports and must not move.
     let mut classes = (0_usize, 0_usize);
     let mut differences: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // Every difference in the chunk, not only the band, which is where the ore stage's mistakes show.
+    let mut whole_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // How many blocks of each ore-ish name each side has, which tells a volume error from a position error.
+    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let watched = [
+        "minecraft:andesite",
+        "minecraft:diorite",
+        "minecraft:granite",
+        "minecraft:tuff",
+        "minecraft:deepslate",
+        "minecraft:gravel",
+        "minecraft:coal_ore",
+        "minecraft:copper_ore",
+        "minecraft:iron_ore",
+        "minecraft:dirt",
+    ];
     // How far under the column's own terrain top a disagreement sits, per pair, because a dirt layer that is one
     // block too thick or too thin shows up as a spike at one offset rather than as a scatter.
     let mut offsets: BTreeMap<(String, String), [usize; 12]> = BTreeMap::new();
@@ -157,7 +183,19 @@ fn main() {
         let chunk_z = coordinate(&root, "zPos");
         let started = Instant::now();
         let (mask, _) = stages.mask((chunk_x, chunk_z), &carvers);
-        let blocks = stages.blocks((chunk_x, chunk_z), Some(&mask));
+        let mut blocks = stages.blocks((chunk_x, chunk_z), Some(&mask));
+        // The ore stage is off unless asked for: it is not matching the game yet, and a comparison that quietly
+        // includes it would report a worse number than the stages under test deserve.
+        let before = blocks.clone();
+        if std::env::var("DS_ORES").is_ok() {
+            features.apply((chunk_x, chunk_z), "minecraft:plains", &mut blocks);
+        }
+        let changed = before
+            .iter()
+            .zip(blocks.iter())
+            .filter(|(was, now)| was != now)
+            .count();
+        println!("  the feature stage changed {changed} blocks");
         generation += started.elapsed().as_secs_f64() * 1000.0;
         let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
         let mut chunk_whole = (0_usize, 0_usize);
@@ -211,6 +249,18 @@ fn main() {
                     if same {
                         whole.1 += 1;
                         chunk_whole.1 += 1;
+                    } else {
+                        *whole_differences
+                            .entry((ours.to_owned(), game.to_owned()))
+                            .or_default() += 1;
+                    }
+                    if watched.contains(&ours) || watched.contains(&game) {
+                        if watched.contains(&ours) {
+                            counts.entry(ours.to_owned()).or_default().0 += 1;
+                        }
+                        if watched.contains(&game) {
+                            counts.entry(game.to_owned()).or_default().1 += 1;
+                        }
                     }
                     if y <= top && y > top - BAND {
                         band.0 += 1;
@@ -318,6 +368,16 @@ fn main() {
         percent(rules_only),
         rules_only.0
     );
+    let mut worst_whole: Vec<((String, String), usize)> = whole_differences.into_iter().collect();
+    worst_whole.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    println!("counts by name, ours and the game's:");
+    for (name, (ours, game)) in &counts {
+        println!("  {name}: ours {ours} game {game}");
+    }
+    println!("whole chunk, biggest differences:");
+    for ((ours, game), count) in worst_whole.iter().take(10) {
+        println!("  {count} ours {ours} game {game}");
+    }
     if detail {
         println!("dirt thickness, game and ours, for the columns that differ:");
         for ((game, ours), count) in &thickness {

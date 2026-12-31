@@ -191,6 +191,33 @@ two `nextInt(3) - 2` draws for the y of each end, and a box built from the sprea
 `doPlace` is the walk inside that box: a lerp along the vein for each of `size` steps, a radius from a
 `nextDouble`, and then the ellipsoid it sweeps.
 
+## Where the ore stage stands
+
+The stage is written and runs: `feature.rs` reads the pack and `feature_stage.rs` places, and `surface-blocks` puts
+it behind `DS_ORES=1` because it is not matching yet. Measured on the same four chunks:
+
+| | whole chunk | class | surface band | rules only |
+| --- | --- | --- | --- | --- |
+| without the ore stage | 94.07% | 99.42% | 86.50% | 100.00% |
+| with it | 91.14% | 99.42% | 84.00% | 99.39% |
+
+So it is net negative: it writes about 4,400 blocks a chunk and gets more of them wrong than right. The volumes are
+close - andesite 829 against the game's 1,317, diorite 729 against 600, granite 960 against 794, coal 50 against 43,
+iron 59 against 64 - so the blobs are the right size and in the wrong places, or the right places with the wrong
+shape. The class agreement does not move, which says nothing here is spilling into air or water.
+
+Three things were fixed by measuring and are worth keeping:
+
+- the feature random is a **Xoroshiro** source, not the legacy one the carvers use, and it is seeded with
+  `mixStafford13` and the two-half derivation `upgradeSeedTo128bit` makes;
+- the decoration seed takes **block** coordinates, `chunkX * 16` and `chunkZ * 16`, not the chunk's;
+- the position a feature starts from is the chunk origin **at the bottom of the world**, `(minBlockX, minY, minBlockZ)`.
+
+What is still open: whether the per-column span should be the union of the steps' slices or each step's own slice
+(the bytecode reads as a union, and the bytecode is what was written), whether the vein's pruning pass runs before
+the span as it does here, and whether the game's veins that cross a chunk edge matter more than they look - a vein
+started in the neighbouring chunk writes into this one, and this stage does not.
+
 ## What measures it
 
 `surface-blocks` already counts every block by name, and it already prints the biggest differences with where under

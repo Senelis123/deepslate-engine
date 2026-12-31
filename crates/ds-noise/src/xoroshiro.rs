@@ -32,6 +32,16 @@ impl Xoroshiro {
         (self.low, self.high)
     }
 
+    /// A generator from one seed, the way the game seeds a `XoroshiroRandomSource`: the seed is mixed, the two
+    /// halves are derived from it, and the pair is the generator's state.
+    #[must_use]
+    pub fn from_seed(seed: i64) -> Self {
+        let mixed = mix_stafford13(seed);
+        let low = mixed ^ 7_640_891_576_956_012_809;
+        let high = low.wrapping_add(-7_046_029_254_386_353_131);
+        Self::new(low as u64, high as u64)
+    }
+
     /// The next 64 bits.
     pub fn next_long(&mut self) -> u64 {
         let low = self.low;
@@ -76,4 +86,12 @@ impl Xoroshiro {
             return (product >> 32) as u32;
         }
     }
+}
+
+/// The game's `RandomSupport.mixStafford13`, which is what a seed is put through before it becomes a generator.
+fn mix_stafford13(seed: i64) -> i64 {
+    let mut value = seed;
+    value = (value ^ ((value as u64 >> 30) as i64)).wrapping_mul(-4_658_895_280_553_007_687);
+    value = (value ^ ((value as u64 >> 27) as i64)).wrapping_mul(-7_723_592_293_110_705_685);
+    value ^ ((value as u64 >> 31) as i64)
 }

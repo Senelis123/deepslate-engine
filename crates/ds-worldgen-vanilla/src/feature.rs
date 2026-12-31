@@ -77,17 +77,31 @@ impl Tags {
 pub enum Predicate {
     /// The block is in this tag.
     Tag(String),
+    /// The block is exactly this one.
+    Block(String),
     /// Every one of these holds.
     AllOf(Vec<Predicate>),
+    /// One of these holds.
+    AnyOf(Vec<Predicate>),
+    /// The position's height is inside this range, which is how the pack keeps an ore to a depth.
+    HeightMatch {
+        /// The lowest height that passes.
+        min: i32,
+        /// The highest.
+        max: i32,
+    },
 }
 
 impl Predicate {
     /// Whether the block satisfies the predicate.
     #[must_use]
-    pub fn test(&self, tags: &Tags, block: &str) -> bool {
+    pub fn test(&self, tags: &Tags, block: &str, y: i32) -> bool {
         match self {
             Predicate::Tag(tag) => tags.contains(tag, block),
-            Predicate::AllOf(items) => items.iter().all(|item| item.test(tags, block)),
+            Predicate::Block(id) => id == block,
+            Predicate::AllOf(items) => items.iter().all(|item| item.test(tags, block, y)),
+            Predicate::AnyOf(items) => items.iter().any(|item| item.test(tags, block, y)),
+            Predicate::HeightMatch { min, max } => y >= *min && y <= *max,
         }
     }
 
@@ -109,19 +123,44 @@ impl Predicate {
                     .ok_or_else(|| "a tag match has no tag".to_owned())?
                     .to_owned(),
             )),
+            "minecraft:height_match" => Ok(Predicate::HeightMatch {
+                min: value
+                    .get("min_inclusive")
+                    .and_then(ds_json::Value::as_i64)
+                    .unwrap_or(i64::from(i32::MIN)) as i32,
+                max: value
+                    .get("max_inclusive")
+                    .and_then(ds_json::Value::as_i64)
+                    .unwrap_or(i64::from(i32::MAX)) as i32,
+            }),
+            "minecraft:block_match" => Ok(Predicate::Block(
+                value
+                    .get("block")
+                    .and_then(ds_json::Value::as_str)
+                    .ok_or_else(|| "a block match has no block".to_owned())?
+                    .to_owned(),
+            )),
+            "minecraft:any_of" => {
+                let rules = value
+                    .get("rules")
+                    .and_then(ds_json::Value::as_array)
+                    .ok_or_else(|| "an any_of has no rules".to_owned())?;
+                Ok(Predicate::AnyOf(
+                    rules
+                        .iter()
+                        .map(Self::parse)
+                        .collect::<Result<Vec<_>, _>>()?,
+                ))
+            }
             "minecraft:all_of" => {
                 let rules = value
                     .get("rules")
                     .and_then(ds_json::Value::as_array)
                     .ok_or_else(|| "an all_of has no rules".to_owned())?;
-                // A rule that is only a height bound does not narrow which blocks are replaced, so it is read as
-                // always true here and named in the docs as not applied.
-                let mut items = Vec::new();
-                for rule in rules {
-                    if rule.get("predicate_type").is_some() {
-                        items.push(Self::parse(rule)?);
-                    }
-                }
+                let items = rules
+                    .iter()
+                    .map(Self::parse)
+                    .collect::<Result<Vec<_>, _>>()?;
                 Ok(Predicate::AllOf(items))
             }
             other => Err(format!("{other} is not a block predicate this reads yet")),
@@ -247,11 +286,57 @@ impl HeightProvider {
     }
 }
 
+/// How many times a count modifier repeats a position.
+#[derive(Debug, Clone, Copy)]
+pub enum Count {
+    /// Always this many.
+    Constant(i32),
+    /// Evenly between two numbers.
+    Uniform {
+        /// The fewest.
+        min: i32,
+        /// The most.
+        max: i32,
+    },
+}
+
+impl Count {
+    /// Read a count from the pack's json, which writes either a number or a provider.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider this code cannot read yet.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        if let Some(count) = value.as_i64() {
+            return Ok(Count::Constant(count as i32));
+        }
+        let kind = value
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        let field = |key: &str| -> Result<i32, String> {
+            value
+                .get(key)
+                .and_then(ds_json::Value::as_i64)
+                .map(|number| number as i32)
+                .ok_or_else(|| format!("a count provider has no {key}"))
+        };
+        match kind {
+            "minecraft:constant" => Ok(Count::Constant(field("value")?)),
+            "minecraft:uniform" => Ok(Count::Uniform {
+                min: field("min_inclusive")?,
+                max: field("max_inclusive")?,
+            }),
+            other => Err(format!("{other} is not a count provider this reads yet")),
+        }
+    }
+}
+
 /// One placement modifier a placed feature asks for.
 #[derive(Debug, Clone)]
 pub enum Modifier {
     /// Repeat each position this many times.
-    Count(i32),
+    Count(Count),
     /// Keep the position with a chance of one in this many.
     Rarity(f32),
     /// Move the position within its block of sixteen.
@@ -274,12 +359,11 @@ impl Modifier {
             .and_then(ds_json::Value::as_str)
             .unwrap_or_default();
         match kind {
-            "minecraft:count" => Ok(Modifier::Count(
+            "minecraft:count" => Ok(Modifier::Count(Count::parse(
                 value
                     .get("count")
-                    .and_then(ds_json::Value::as_i64)
-                    .ok_or_else(|| "a count has no count".to_owned())? as i32,
-            )),
+                    .ok_or_else(|| "a count has no count".to_owned())?,
+            )?)),
             "minecraft:rarity_filter" => Ok(Modifier::Rarity(
                 value
                     .get("chance")
@@ -331,6 +415,27 @@ impl PlacedFeature {
             feature,
             modifiers,
         })
+    }
+}
+
+/// Whether a configured feature is an ore, or a sequence of ores: the only ones this stage runs.
+#[must_use]
+pub fn is_ore(value: &ds_json::Value) -> bool {
+    match value
+        .get("type")
+        .and_then(ds_json::Value::as_str)
+        .unwrap_or_default()
+    {
+        "minecraft:ore" => true,
+        "minecraft:sequence" => value
+            .get("features")
+            .and_then(ds_json::Value::as_array)
+            .is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| is_ore(item.get("feature").unwrap_or(item)))
+            }),
+        _ => false,
     }
 }
 
@@ -443,7 +548,7 @@ mod tests {
         ))
         .expect("a placed feature");
         assert_eq!(placed.feature, "minecraft:ore_coal");
-        assert!(matches!(placed.modifiers[0], Modifier::Count(20)));
+        assert!(matches!(placed.modifiers[0], Modifier::Count(Count::Constant(20))));
         assert!(matches!(placed.modifiers[1], Modifier::InSquare));
         assert!(matches!(
             placed.modifiers[2],
