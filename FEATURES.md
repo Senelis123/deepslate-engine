@@ -386,6 +386,13 @@ is 1.3% wrong (1,753 blocks against the game's 3,359 on our terrain, 4,616 again
 coal bug, it is the cascade. The lever is the terrain - the trial chamber and the 3,431 blocks we over-carve - and
 the ore stage follows it to 99.82%.
 
+Dropping the band the chambers actually occupy - their blocks run from y -23 to 20 in that world, so y -24..20 -
+leaves 3,124,224 blocks of which **99.51%** match (class 99.86%, surface band 98.52%), and what is left outside the
+band is the ore cascade, not the terrain: stone to coal_ore 2,345, stone to air 1,406, stone to dirt 711, deepslate
+to cave_air 677, air to deepslate 626, coal_ore to stone 532, stone to copper_ore 501, deepslate to tuff 455. The
+terrain stages this generator has are within half a point of the jar's everywhere a structure is not, and the ore
+stage is 99.82% when the terrain under it is right.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
