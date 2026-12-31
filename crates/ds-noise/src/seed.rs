@@ -100,6 +100,16 @@ impl NoiseSource {
 }
 
 impl WorldNoise {
+    /// The world's own positional factory, before any name is mixed in.
+    ///
+    /// The game keeps one of these for the whole level and draws from it where a value is not tied to a named
+    /// noise - the surface depth's quarter-block jitter, for one.
+    #[must_use]
+    pub fn positional(&self) -> NoiseSource {
+        let (low, high) = self.pair();
+        NoiseSource { low, high }
+    }
+
     /// Derive a world's noise pair from its seed.
     #[must_use]
     pub fn new(world_seed: i64) -> Self {

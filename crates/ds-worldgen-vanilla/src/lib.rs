@@ -20,6 +20,7 @@ pub mod density;
 pub mod generate;
 pub mod provider;
 pub mod surface;
+pub mod surface_pass;
 pub mod trig;
 
 use std::collections::{BTreeMap, BTreeSet};

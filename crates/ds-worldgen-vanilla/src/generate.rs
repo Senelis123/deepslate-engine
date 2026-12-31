@@ -18,7 +18,9 @@ use std::cell::RefCell;
 
 use crate::compile::{NoiseLookup, Node, compile, eval};
 use crate::provider::AnchorContext;
+use crate::climate::BiomeEntry;
 use crate::surface::{Conditions, Rule, Rules, insert, parse_rule, parse_test};
+use crate::surface_pass::SurfaceInputs;
 use crate::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
 
 /// Every stage the vanilla generator needs, compiled once and reused for every chunk.
@@ -41,9 +43,49 @@ pub struct VanillaStages {
     root_rule: Rule,
     /// The pack's named material conditions, which the rules ask about a column.
     conditions: Conditions,
+    /// The six climate axes, in the order the game builds its climate sampler.
+    axes: [Node; 6],
+    /// The pack's preliminary surface level, which the `above_preliminary_surface` condition reads.
+    preliminary_surface: Node,
+    /// The biome parameter list, when the caller supplies one.
+    parameters: Vec<BiomeEntry>,
     sea_level: i32,
     min_y: i32,
     max_y: i32,
+}
+
+/// Every json file under a directory, following subdirectories, in a stable order.
+fn json_files(root: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(directory) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(std::ffi::OsStr::to_str) == Some("json") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The id a pack file goes by: its path under the directory it was found in, without the extension.
+fn id_for(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    format!(
+        "minecraft:{}",
+        relative
+            .with_extension("")
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    )
 }
 
 /// The aquifer's own noises, in the settings' names, as a list so a missing one names itself.
@@ -294,39 +336,23 @@ impl VanillaStages {
         // The surface rule set: every rule file the pack holds, then the one the settings name. Loading them here
         // means a pack with a rule or a condition this code cannot read fails at load, loudly, rather than at
         // generation time.
+        // The rules are nested by directory and their ids keep the path - `overworld/surface` is
+        // `minecraft:overworld/surface`, which is how the root rule names it - so the walk keeps the relative path.
         let mut rules = Rules::new();
-        if let Ok(entries) = std::fs::read_dir(pack.join("material_rule")) {
-            for entry in entries {
-                let path = entry.map_err(|error| error.to_string())?.path();
-                if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
-                    continue;
-                }
-                let name = path
-                    .file_stem()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .unwrap_or_default();
-                let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-                let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
-                insert(&mut rules, &format!("minecraft:{name}"), &value)?;
-            }
+        let rule_root = pack.join("material_rule");
+        for path in json_files(&rule_root)? {
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
+            insert(&mut rules, &id_for(&rule_root, &path), &value)?;
         }
         // The pack's named conditions, which the rules above ask by id. Loaded for the same reason the rules are:
         // a condition this code cannot read should fail here, naming itself, rather than during generation.
         let mut conditions = Conditions::new();
-        if let Ok(entries) = std::fs::read_dir(pack.join("material_condition")) {
-            for entry in entries {
-                let path = entry.map_err(|error| error.to_string())?.path();
-                if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
-                    continue;
-                }
-                let name = path
-                    .file_stem()
-                    .and_then(std::ffi::OsStr::to_str)
-                    .unwrap_or_default();
-                let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
-                let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
-                conditions.insert(format!("minecraft:{name}"), parse_test(&value)?);
-            }
+        let condition_root = pack.join("material_condition");
+        for path in json_files(&condition_root)? {
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{error:?}"))?;
+            conditions.insert(id_for(&condition_root, &path), parse_test(&value)?);
         }
         let root_rule = match settings.document.get("material_rule") {
             Some(ds_json::Value::String(id)) => rules
@@ -336,6 +362,22 @@ impl VanillaStages {
             Some(value) => parse_rule(value)?,
             None => return Err("the settings name no material rule".to_owned()),
         };
+        let axes = ["temperature", "vegetation", "continents", "erosion", "depth", "ridges"]
+            .map(|name| {
+                settings.router.get(name).map_or_else(
+                    || Err(format!("the settings have no {name}")),
+                    |value| compile(value, &functions, &noises).map_err(|error| format!("{name}: {error:?}")),
+                )
+            })
+            .into_iter()
+            .collect::<Result<Vec<_>, _>>()?;
+        let axes: [Node; 6] = axes.try_into().map_err(|_| "six climate axes".to_owned())?;
+        let preliminary_surface = compile(
+            &ds_json::Value::String("minecraft:overworld/preliminary_surface_level".to_owned()),
+            &functions,
+            &noises,
+        )
+        .map_err(|error| format!("preliminary_surface_level: {error:?}"))?;
         Ok(Self {
             noises,
             world_seed,
@@ -349,6 +391,9 @@ impl VanillaStages {
             rules,
             root_rule,
             conditions,
+            axes,
+            preliminary_surface,
+            parameters: Vec::new(),
             sea_level: settings.sea_level,
             min_y: -64,
             max_y: 320,
@@ -368,6 +413,33 @@ impl VanillaStages {
     #[must_use]
     pub fn root_rule(&self) -> &Rule {
         &self.root_rule
+    }
+
+    /// Give the stages a biome parameter list, so a column can say which biome it is in.
+    ///
+    /// The list is game data rather than pack data - the pack names a preset and the points live in the jar - so a
+    /// caller supplies it, and without it every column answers `minecraft:plains`.
+    pub fn with_parameters(&mut self, parameters: Vec<BiomeEntry>) {
+        self.parameters = parameters;
+    }
+
+    /// The block state of every block of one chunk, after the surface pass, column-major as [`Self::substances`]
+    /// returns them. Nothing means air.
+    #[must_use]
+    pub fn blocks(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Option<String>> {
+        let substances = self.substances(chunk, mask);
+        SurfaceInputs {
+            noises: &self.noises,
+            rules: &self.rules,
+            root_rule: &self.root_rule,
+            conditions: &self.conditions,
+            axes: &self.axes,
+            parameters: &self.parameters,
+            preliminary_surface: &self.preliminary_surface,
+            min_y: self.min_y,
+            max_y: self.max_y,
+        }
+        .blocks(chunk, &substances, mask)
     }
 
     /// The pack's named material conditions, by id.

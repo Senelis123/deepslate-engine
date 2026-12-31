@@ -59,6 +59,8 @@ pub enum Test {
         min: f64,
         /// The highest value that passes.
         max: f64,
+        /// Whether the noise is sampled in three dimensions, which the pack writes as `is_3d`.
+        three_d: bool,
     },
     /// The position is above an anchor, counting surface depth.
     YAbove {
@@ -217,6 +219,7 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
             noise: text(value, "noise")?,
             min: number(value, "min_threshold")?,
             max: number(value, "max_threshold")?,
+            three_d: value.get("is_3d").and_then(Value::as_bool).unwrap_or(false),
         }),
         "minecraft:y_above" => Ok(Test::YAbove {
             anchor: parse_anchor(field(value, "anchor")?)?,
@@ -313,8 +316,9 @@ pub trait Context {
     /// The height of the water in this column, or nothing when it holds none. The pack's water conditions compare
     /// against this rather than asking about a block, and a column with no water passes them.
     fn water_height(&self) -> Option<i32>;
-    /// A named noise's value at this position.
-    fn noise(&self, id: &str) -> f64;
+    /// A named noise's value at this position, sampled in three dimensions when the condition asks for it and at
+    /// height zero when it does not - which is the difference between a 3D noise and a 2D one in the game.
+    fn noise(&self, id: &str, three_d: bool) -> f64;
     /// A named positional random's next float at this position, which the gradient condition draws fresh.
     fn random_float(&self, name: &str) -> f32;
 }
@@ -349,8 +353,13 @@ impl Test {
                     Verdict::DoesNotHold
                 }
             }
-            Test::NoiseThreshold { noise, min, max } => {
-                let value = ctx.noise(noise);
+            Test::NoiseThreshold {
+                noise,
+                min,
+                max,
+                three_d,
+            } => {
+                let value = ctx.noise(noise, *three_d);
                 if value >= *min && value <= *max {
                     Verdict::Holds
                 } else {
@@ -567,9 +576,21 @@ pub trait Column: Context {
     /// What the aquifer puts at a carved index.
     fn aquifer_block(&self, index: i32) -> Block;
     /// Move the context to a height, with the counts the pass has worked out.
-    fn set_position(&mut self, block_y: i32, stone_depth_above: i32, stone_depth_below: i32);
+    fn set_position(
+        &mut self,
+        block_y: i32,
+        stone_depth_above: i32,
+        stone_depth_below: i32,
+        water_height: Option<i32>,
+    );
     /// Place a block at an index.
     fn place(&mut self, index: i32, state: &str);
+}
+
+/// The water height as the context sees it: the game's sentinel for "no water in this column" is a height no
+/// position can have, which is why it is turned into nothing here.
+fn water_height_of(water_height: i32) -> Option<i32> {
+    (water_height != i32::MIN).then_some(water_height)
 }
 
 /// Run the surface rule down one column, from its topmost block to the bottom.
@@ -614,7 +635,7 @@ pub fn build_column(
                 }
                 stone_above += 1;
                 let stone_below = index - ceiling_index + 1;
-                column.set_position(y, stone_above, stone_below);
+                column.set_position(y, stone_above, stone_below, water_height_of(water_height));
                 let mut placed = rule.apply(column, rules, conditions);
                 let mut carved_away = false;
                 if carved {
@@ -646,7 +667,7 @@ pub fn build_column(
                         None => false,
                     };
                     if dirt {
-                        column.set_position(y, 1, stone_below);
+                        column.set_position(y, 1, stone_below, water_height_of(water_height));
                         placed = rule.apply(column, rules, conditions);
                     }
                     carved_first = false;
@@ -731,7 +752,7 @@ mod tests {
                 max_y: 320,
             }
         }
-        fn noise(&self, _id: &str) -> f64 {
+        fn noise(&self, _id: &str, _three_d: bool) -> f64 {
             self.noise
         }
         fn water_height(&self) -> Option<i32> {
@@ -1013,8 +1034,8 @@ mod tests {
         fn anchor_context(&self) -> AnchorContext {
             self.fake.anchor_context()
         }
-        fn noise(&self, id: &str) -> f64 {
-            self.fake.noise(id)
+        fn noise(&self, id: &str, three_d: bool) -> f64 {
+            self.fake.noise(id, three_d)
         }
         fn water_height(&self) -> Option<i32> {
             self.fake.water_height()
@@ -1025,10 +1046,17 @@ mod tests {
     }
 
     impl Column for FakeColumn {
-        fn set_position(&mut self, block_y: i32, stone_depth_above: i32, stone_depth_below: i32) {
+        fn set_position(
+            &mut self,
+            block_y: i32,
+            stone_depth_above: i32,
+            stone_depth_below: i32,
+            water_height: Option<i32>,
+        ) {
             self.y = block_y;
             self.above = stone_depth_above;
             self.below = stone_depth_below;
+            self.fake.water_height = water_height;
         }
         fn top_index(&self) -> Option<i32> {
             Some(self.solid_top - self.bottom_y)

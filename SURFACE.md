@@ -179,14 +179,31 @@ column is therefore free after the first position.
 with the rule asked only below the first solid block from the top and the aquifer's answer winning over the rule
 wherever a carver removed a block.
 
+## What it measures
+
+`surface-blocks` runs the generator and then the pass over the chunks of a world the game generated, and compares
+the block states by name. Four chunks of the fixture region, seed -1125427926:
+
+- **94.05% of every block in the chunk is the same block**, by name, over 393,216 blocks;
+- **85.84% of the surface band is the same block** over 8,192 blocks, where the band is the eight blocks under each
+  column's own terrain top and is the only place a material rule acts;
+- the pass costs about 23 ms a chunk on top of the generator's 59.8 ms, and the generator's own class parity is
+  unchanged, because the pass is a separate stage and not yet part of the default path.
+
+What is left in the band is almost entirely blocks no stage here builds: snow layers (1,003), short grass (21),
+gravel and ore blobs (21 gravel, 20 copper, 19 andesite, 11 diorite, 5 coal) and six blocks a carver should have
+removed. The rules' own blocks - grass over dirt over stone - match, with 35 stone-where-dirt and 19 dirt-where-stone
+disagreements left to explain.
+
 ## What is not
 
-The `Column` implementation over a generated chunk. The pass, the conditions and the counts are the game's; what
-is missing is the wiring that answers the context's questions from our own generator - the surface depth noise and
-its positional draw, the gradients off the neighbouring columns' terrain tops, the minimum surface level, and the
-biome at the position. Until that exists, no block-identity number for the surface pass exists either, and this
-file should not claim one.
-
-The check when it does is the same as everywhere else in this repository: a chunk the game generated, block by
-block, against ours. Four such chunks are already produced by `scripts/fetch-vanilla-fixtures.sh --world`, which
-is what makes the surface rule checkable at all.
+- **The biome is per column, not per position.** The game resolves it per block position, so a column whose biome
+  changes with height answers here with the biome at its surface. The fixture world is plains throughout, so this
+  does not show up in the numbers above, and it will in another world.
+- **The gradients are clamped to the chunk.** The game reads the neighbouring columns of its density volume, which
+  reaches past the chunk edge; here the edge column stands in for the neighbour, so the steep condition is asked
+  with a smaller slope along the four edge columns.
+- **The surface depth's jitter is one draw from the world's positional factory**, which is the shape the game uses;
+  it is not yet checked against the game's own value at a position.
+- **The pass is not in the generator's default path.** `VanillaStages::blocks` is where it runs, and the class
+  comparison still measures the substances.

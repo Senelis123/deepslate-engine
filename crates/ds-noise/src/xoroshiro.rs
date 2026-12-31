@@ -49,6 +49,12 @@ impl Xoroshiro {
         (self.next_long() >> 11) as f64 * (1.0 / 9_007_199_254_740_992.0)
     }
 
+    /// A value in `[0, 1)` with the precision of a float, which is the draw the game's `nextFloat` makes: the top
+    /// 24 bits scaled by 2^-24.
+    pub fn next_float(&mut self) -> f32 {
+        (self.next_long() >> 40) as f32 * (1.0 / 16_777_216.0)
+    }
+
     /// A value in `[0, bound)`.
     ///
     /// The game does not take a remainder: it multiplies the 32-bit draw by the bound and keeps the high half,
