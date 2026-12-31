@@ -227,6 +227,9 @@ fn main() {
     let mut differences: BTreeMap<(String, String), usize> = BTreeMap::new();
     // Every difference in the chunk, not only the band, which is where the ore stage's mistakes show.
     let mut whole_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // Where the differences sit in height: a pair that is one stage's shape shows a band, a pair that is one
+    // stage's edge shows a line.
+    let mut differences_by_y: BTreeMap<(i32, String, String), usize> = BTreeMap::new();
     // How many blocks of each ore-ish name each side has, which tells a volume error from a position error.
     // Ours, the game's, and how many positions hold that name on both sides: the overlap is what says whether a
     // stage puts its blocks where the game puts its own.
@@ -650,6 +653,9 @@ fn main() {
                         *whole_differences
                             .entry((ours.to_owned(), game.to_owned()))
                             .or_default() += 1;
+                        *differences_by_y
+                            .entry((y, ours.to_owned(), game.to_owned()))
+                            .or_default() += 1;
                     }
                     if only.is_some() {
                         // Did this feature's writes land where the game's own did? A write on a block the game left
@@ -941,6 +947,12 @@ fn main() {
             mean(ours_y, *ours),
             mean(game_y, *game)
         );
+    }
+    if std::env::var("DS_DIFF_Y").is_ok() {
+        println!("differences by y:");
+        for ((y, ours, game), count) in &differences_by_y {
+            println!("  {y} {ours} {game} {count}");
+        }
     }
     println!("whole chunk, biggest differences:");
     for ((ours, game), count) in worst_whole.iter().take(10) {

@@ -332,6 +332,13 @@ the comparison, so the number describes the stages that exist. Those sixteen chu
 the snow layer, and the ores the terrain costs us: coal is 900 blocks with our terrain against the game's 1817 and
 2556 against 1817 on the game's, so the veins are right and the rock under them is not.
 
+The differences by height say where that is: `DS_DIFF_Y` prints them per y and per block pair, and 16,402 of the
+39,928 sit at **y 0..15**, which is where the trial chambers are - every `tuff_bricks` block in these chunks lies
+between y 0 and 15. So the chamber is counted twice, once for the blocks it is made of, which `DS_SKIP` takes out,
+and once for the plain air inside it, which no skip can take out without also dropping the sky. After the blocks
+that are rock in our world and air in the game's (12,356, mostly that air), what is left of the terrain proper is
+the snow layer and the ores the terrain costs us.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
