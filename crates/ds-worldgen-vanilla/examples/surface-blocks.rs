@@ -286,8 +286,7 @@ fn main() {
     // Blocks the game placed that no stage here can: a structure, say. Their positions leave every comparison, so
     // the number describes the stages that exist instead of the ones that do not.
     let skipped: Vec<String> = std::env::var("DS_SKIP")
-        .map(|list| list.split(',').map(|name| name.trim().to_owned()).collect())
-        .unwrap_or_default();
+        .map_or_default(|list| list.split(',').map(|name| name.trim().to_owned()).collect());
     let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
     if game_blocks {
         // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
