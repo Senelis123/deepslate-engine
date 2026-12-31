@@ -293,8 +293,16 @@ cell's middle 99.67-99.93%, the quart coordinate read as a block coordinate 98.5
 region's own stored biomes the same map is 93.7-97.8%: the world in the fixture holds biomes a build with a
 different biome parameter list would have written, while its terrain matches this generator at 99.97%. That, and not
 the map, is what the cave band's edges were: the dripstone band's top sits one to two quart cells higher in the
-fixture than the 26.4.1 parameters put it. The fixture's stored biomes stay the right answer key for what that
-world's surface rules and feature filter actually did; the map is right for the jar.
+fixture than the 26.4.1 parameters put it.
+
+**And the filter does better with our own map than with the fixture's stored biomes.** Over four chunks with every
+ore feature on, copper is 586 blocks against the game's 574 with **98.0%** of ours in the game's places when the
+filter asks this generator's map, 73.2% when it asks the fixture's stored biomes and 68.3% when it asks the
+mislabelled dump; the whole chunk is 99.34% against 99.22% and 99.19%. Over twelve chunks our map gives copper 1761
+against the game's 1469, 81.3% in place, and 97.95% whole chunk. So the stored biomes in the fixture were written by
+a build whose parameter list differs from the jar's while the jar that decorated the world used the current one: the
+oracle was answering for the wrong world. `DS_BIOME_ORACLE` stays for what it is good for, showing what the stage
+does on the game's own terrain, but the biome the filter asks is the one this generator computes.
 
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
