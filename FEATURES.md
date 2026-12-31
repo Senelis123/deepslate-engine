@@ -358,6 +358,12 @@ against 6031 with 6012, coal 6441 against 4761 with 4686. What is left in the te
 12,441 blocks of rock where the game has air (the trial chamber's interior), 9,026 where the game has snow and we
 have air, and the ores the terrain costs us.
 
+The snow is placed at generation, not by the weather tick: a second world from the same jar on the same seed,
+generated with `doWeatherCycle false`, `weather clear` and `randomTickSpeed 0`, holds the same 9,025 snow blocks in
+those chunks. `ServerLevel.tickPrecipitation` is where the bytecode calls `Biome.shouldSnow`, but that is the weather
+path; the layer the terrain comparison sees is the one the generation left, and it is sometimes one block above the
+ground rather than on it, which is the `MOTION_BLOCKING` heightmap position rather than the top block.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
