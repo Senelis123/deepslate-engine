@@ -13,6 +13,28 @@ use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::carving::CarverGeometry;
 use ds_worldgen_vanilla::generate::VanillaStages;
 
+fn run(
+    stages: &VanillaStages,
+    carvers: &[(f32, CarverGeometry)],
+    chunks: i32,
+    side: i32,
+) -> (f64, f64, usize) {
+    let mut mask_seconds = 0.0_f64;
+    let mut block_seconds = 0.0_f64;
+    let mut blocks = 0_usize;
+    for index in 0..chunks {
+        let chunk = (index % side, index / side);
+        let started = Instant::now();
+        let (mask, _stats) = stages.mask(chunk, carvers);
+        mask_seconds += started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        let substances = stages.substances(chunk, Some(&mask));
+        block_seconds += started.elapsed().as_secs_f64();
+        blocks += substances.len();
+    }
+    (mask_seconds, block_seconds, blocks)
+}
+
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let (Some(pack), Some(seed)) = (arguments.next(), arguments.next()) else {
@@ -45,20 +67,62 @@ fn main() {
         })
         .collect();
 
+    // A thread count, because the stages are per worker: the noise set caches inside itself, so it is Send but not
+    // Sync, and each worker owning its own copy is the same ownership pattern the engine uses everywhere else.
+    let threads: usize = arguments
+        .next()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1)
+        .max(1);
     let side = (f64::from(chunks).sqrt().ceil()) as i32;
-    let mut mask_seconds = 0.0_f64;
-    let mut block_seconds = 0.0_f64;
-    let mut blocks = 0_usize;
-    for index in 0..chunks {
-        let chunk = (index % side, index / side);
-        let started = Instant::now();
-        let (mask, _stats) = stages.mask(chunk, &carvers);
-        mask_seconds += started.elapsed().as_secs_f64();
-        let started = Instant::now();
-        let substances = stages.substances(chunk, Some(&mask));
-        block_seconds += started.elapsed().as_secs_f64();
-        blocks += substances.len();
-    }
+    let started_all = Instant::now();
+    let per_worker = if threads == 1 {
+        let (mask_seconds, block_seconds, blocks) =
+            run(&stages, &carvers, chunks, side);
+        (mask_seconds, block_seconds, blocks)
+    } else {
+        let mut results = Vec::new();
+        std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for worker in 0..threads {
+                let carvers = &carvers;
+                let pack = &pack;
+                handles.push(scope.spawn(move || {
+                    let own = VanillaStages::load(&pack, world_seed).expect("the vanilla stages");
+                    let mut mask_seconds = 0.0_f64;
+                    let mut block_seconds = 0.0_f64;
+                    let mut blocks = 0_usize;
+                    let mut index = worker as i32;
+                    while index < chunks {
+                        let chunk = (index % side, index / side);
+                        let started = Instant::now();
+                        let (mask, _stats) = own.mask(chunk, carvers);
+                        mask_seconds += started.elapsed().as_secs_f64();
+                        let started = Instant::now();
+                        let substances = own.substances(chunk, Some(&mask));
+                        block_seconds += started.elapsed().as_secs_f64();
+                        blocks += substances.len();
+                        index += threads as i32;
+                    }
+                    (mask_seconds, block_seconds, blocks)
+                }));
+            }
+            for handle in handles {
+                results.push(handle.join().expect("a worker"));
+            }
+        });
+        let mut mask_seconds = 0.0;
+        let mut block_seconds = 0.0;
+        let mut blocks = 0;
+        for (mask, block, count) in results {
+            mask_seconds += mask;
+            block_seconds += block;
+            blocks += count;
+        }
+        (mask_seconds, block_seconds, blocks)
+    };
+    let (mask_seconds, block_seconds, blocks) = per_worker;
+    let _ = started_all;
     let elapsed = mask_seconds + block_seconds;
     println!(
         "mask: {:.2} ms a chunk, blocks: {:.2} ms a chunk",
