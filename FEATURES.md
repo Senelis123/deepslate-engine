@@ -377,6 +377,15 @@ the band the trial chambers occupy - leaves 3,237,557 blocks of which **99.19%**
 them. Outside the chamber's band this generator's terrain is within half a point of the jar's, and the chamber is
 the one stage in that band that does not exist here.
 
+**And the ore stage's parity is bounded by the terrain's, not by the ore code.** The game's placement is a lazy
+stream: each position is drawn, placed - which consumes draws for the vein's steps - and only then is the next
+position drawn. So a vein whose writes go differently shifts every position after it in that chunk. Running
+`ore_coal_lower` alone draws 180 positions on our terrain and 180 on the game's, and the two lists are entirely
+different, with the same seed and the same chunk. That is why coal is the ore that suffers most from a terrain that
+is 1.3% wrong (1,753 blocks against the game's 3,359 on our terrain, 4,616 against 3,359 on the game's): it is not a
+coal bug, it is the cascade. The lever is the terrain - the trial chamber and the 3,431 blocks we over-carve - and
+the ore stage follows it to 99.82%.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
