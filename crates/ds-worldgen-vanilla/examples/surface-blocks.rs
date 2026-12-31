@@ -581,7 +581,7 @@ fn main() {
             let (game_blobs, game_mean, game_max) = veins(&game_positions);
             println!(
                 "  {dump}: ours at {:?}",
-                our_positions.iter().take(6).collect::<Vec<_>>()
+                our_positions.iter().take(700).collect::<Vec<_>>()
             );
             println!(
                 "  {dump}: game at {:?}",
