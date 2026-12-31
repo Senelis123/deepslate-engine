@@ -658,6 +658,25 @@ impl FromSeed for LegacyRandom {
     }
 }
 
+/// Read a per-step feature order file: one `step index id` per line, `#` starting a comment.
+///
+/// The file is the game's own answer for a version, printed from its sorter; see `data/feature_order_26.4.1.txt`.
+#[must_use]
+pub fn parse_feature_order(text: &str) -> BTreeMap<(usize, String), usize> {
+    let mut order = BTreeMap::new();
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        let mut parts = line.split_whitespace();
+        let (Some(step), Some(index), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
+            continue;
+        };
+        let (Ok(step), Ok(index)) = (step.parse::<usize>(), index.parse::<usize>()) else {
+            continue;
+        };
+        order.insert((step, format!("minecraft:{id}")), index);
+    }
+    order
+}
+
 /// A height from a provider, with the draws the game makes.
 fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: AnchorContext) -> i32 {
     let between = |random: &mut R, low: i32, high: i32| -> i32 {
@@ -838,5 +857,23 @@ mod tests {
                 .collect();
             assert_eq!(drawn, want.to_vec(), "bound {name}");
         }
+    }
+
+    /// The shipped order is the game's own, so the numbers this stage depends on must not drift.
+    #[test]
+    fn the_feature_order_is_the_games() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt");
+        let text = std::fs::read_to_string(path).expect("the shipped order");
+        let order = super::parse_feature_order(&text);
+        let at = |step: usize, id: &str| order.get(&(step, format!("minecraft:{id}"))).copied();
+        assert_eq!(at(6, "ore_dirt"), Some(0));
+        assert_eq!(at(6, "ore_tuff"), Some(8));
+        // The ice caves' own ores come in at index 9, so everything after them shifts.
+        assert_eq!(at(6, "ice_cave_ore_coal_upper"), Some(9));
+        assert_eq!(at(6, "ore_coal_lower"), Some(31));
+        assert_eq!(at(6, "ore_iron_middle"), Some(33));
+        assert_eq!(at(6, "ore_iron_small"), Some(34));
+        assert_eq!(at(6, "ore_copper_large"), Some(45));
+        assert_eq!(at(6, "ore_copper"), Some(46));
     }
 }
