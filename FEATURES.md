@@ -284,8 +284,16 @@ those.
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
-and its seed are right, and what is left is its shape: our ellipsoid reaches a little further than the game's, which
-for a size-64 vein is a hundred-odd blocks in a chunk.
+and its seed are right, and what is left is where two veins of different features meet.
+
+**The extra blocks are at the chunk border, and they are another feature's.** Printing the positions of the 137
+extra andesite blocks in that chunk: every one of them sits where the game has granite (123) or diorite (14), and 116
+of the 137 are within two blocks of a chunk edge. `stone_ore_replaceables` does name granite and diorite, so our
+andesite vein replaces the granite a neighbouring chunk's vein wrote there, and in the game the other order won. The
+order the nine chunks are decorated in is therefore a lever: decorating the chunk under test last, which is the order
+a world generated outward from spawn leaves it in, measures slightly **worse** (98.78% against 98.80% whole chunk,
+andesite 98.3% against 98.5%), so the fixed order stays and this is a border effect the comparison cannot remove -
+the game's own answer depends on the order its chunks happened to be generated in.
 
 **A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
 sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the

@@ -552,6 +552,32 @@ fn main() {
         println!("  the feature stage changed {changed} blocks");
         generation += started.elapsed().as_secs_f64() * 1000.0;
         let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
+        // The blocks a single feature wrote where the game has something else, position by position: a shell
+        // around the game's own vein and a cluster somewhere else are different faults.
+        if let Ok(wanted) = std::env::var("DS_ORE_EXTRA") {
+            let mut extra = 0_usize;
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        let column = ((z as usize) * 16 + x as usize) * height;
+                        let at =
+                            column + usize::try_from(y - stages.min_y()).expect("inside the span");
+                        if blocks[at].as_deref() != Some(wanted.as_str()) {
+                            continue;
+                        }
+                        let theirs = sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                            .map_or("?", |section| section.name_at(x, y & 15, z));
+                        if theirs != wanted {
+                            extra += 1;
+                            println!("extra {x} {y} {z} {theirs}");
+                        }
+                    }
+                }
+            }
+            println!("  {extra} extra blocks of {wanted}");
+        }
         let mut chunk_whole = (0_usize, 0_usize);
         // Every position of one name on each side, for the nearest-neighbour check below.
         let dump = std::env::var("DS_DUMP").ok();
