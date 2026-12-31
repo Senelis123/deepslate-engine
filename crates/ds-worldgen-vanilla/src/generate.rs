@@ -315,9 +315,7 @@ impl NoiseLookup for CellNoise<'_> {
 
 /// Each biome's base temperature, which is what `Biome.shouldSnow` reads through the precipitation it implies:
 /// below 0.15 the precipitation is snow, and a snow layer goes at the column's motion-blocking height.
-fn biome_temperatures(
-    pack: &Path,
-) -> Result<std::collections::BTreeMap<String, f32>, String> {
+fn biome_temperatures(pack: &Path) -> Result<std::collections::BTreeMap<String, f32>, String> {
     let mut out: std::collections::BTreeMap<String, f32> = std::collections::BTreeMap::new();
     for path in crate::feature_stage::json_files(&pack.join("biome"))? {
         let name = crate::feature_stage::id_for(&pack.join("biome"), &path);
