@@ -24,6 +24,27 @@ use ds_worldgen_vanilla::carving::CarverGeometry;
 use ds_worldgen_vanilla::climate::load_parameter_list;
 use ds_worldgen_vanilla::generate::VanillaStages;
 
+/// The three classes the aquifer comparison reports, so the pass can be checked against the same baseline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Solid,
+    Fluid,
+    Air,
+}
+
+fn kind_of(name: &str) -> Kind {
+    if matches!(
+        name,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+    ) {
+        Kind::Air
+    } else if matches!(name, "minecraft:water" | "minecraft:lava") {
+        Kind::Fluid
+    } else {
+        Kind::Solid
+    }
+}
+
 /// How far under a column's terrain top the surface band reaches.
 const BAND: i32 = 8;
 
@@ -103,6 +124,8 @@ fn main() {
     let mut band = (0_usize, 0_usize);
     // The band without the blocks features leave, which is the number the rules own.
     let mut rules_only = (0_usize, 0_usize);
+    // The class of every block, which is the baseline the aquifer comparison reports and must not move.
+    let mut classes = (0_usize, 0_usize);
     let mut differences: BTreeMap<(String, String), usize> = BTreeMap::new();
     // How far under the column's own terrain top a disagreement sits, per pair, because a dirt layer that is one
     // block too thick or too thin shows up as a spike at one offset rather than as a scatter.
@@ -178,6 +201,10 @@ fn main() {
                     if y <= top && (top - y) < 12 {
                         game_column.push(game);
                         our_column.push(ours);
+                    }
+                    classes.0 += 1;
+                    if kind_of(ours) == kind_of(game) {
+                        classes.1 += 1;
                     }
                     whole.0 += 1;
                     chunk_whole.0 += 1;
@@ -279,9 +306,11 @@ fn main() {
         }
     };
     println!(
-        "{chunks} chunks, {:.1} ms a chunk: whole {:.2}% of {} blocks, surface band {:.2}% of {} blocks, \
-         rules only {:.2}% of {} blocks",
+        "{chunks} chunks, {:.1} ms a chunk: class {:.2}% of {} blocks, whole {:.2}% of {} blocks, \
+         surface band {:.2}% of {} blocks, rules only {:.2}% of {} blocks",
         generation / chunks.max(1) as f64,
+        percent(classes),
+        classes.0,
         percent(whole),
         whole.0,
         percent(band),

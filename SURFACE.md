@@ -213,4 +213,5 @@ block out in 54 of 1,024 columns - five per cent - and the rules' own number at 
   comparison still measures the substances. Wiring it in means the generator's own output gains the surface layer,
   and that is a change to make with the class parity in front of it.
 - **The blocks no stage builds are still missing**, which is what the 94.07% whole-chunk number is made of: features,
-  structures, and the ore blobs a density-driven ore stage would place.
+  structures, and the ore blobs a density-driven ore stage would place. `FEATURES.md` scopes that work: what the
+  pack holds, which classes decide it, and the order to build it in.
