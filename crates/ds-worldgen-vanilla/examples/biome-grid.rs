@@ -33,7 +33,9 @@ fn main() {
         .collect();
     assert!(mode.len() == 3, "DS_BIOME_MODE is three letters, b or q");
     let climate = std::env::var("DS_CLIMATE").is_ok();
-    let rest: Vec<i32> = arguments.map(|value| value.parse().expect("a chunk coordinate")).collect();
+    let rest: Vec<i32> = arguments
+        .map(|value| value.parse().expect("a chunk coordinate"))
+        .collect();
     for pair in rest.chunks(2) {
         let (chunk_x, chunk_z) = (pair[0], pair[1]);
         for quart_y in stages.min_y() / 4..stages.max_y() / 4 {
@@ -62,6 +64,9 @@ fn main() {
                     // conventions can be measured against the game instead of argued about.
                     let axis = |mode: char, block: i32, quart: i32| match mode {
                         'q' => f64::from(quart),
+                        // The middle of the cell, which is where a resolver that samples one point per cell
+                        // without touching the cell's edges would land.
+                        'c' => f64::from(block + 2),
                         _ => f64::from(block),
                     };
                     let name = stages.biome_of(&stages.climate_at(

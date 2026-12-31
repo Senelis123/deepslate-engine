@@ -291,10 +291,7 @@ impl FeatureStage {
             };
             for step in &found.steps {
                 for id in step {
-                    allowed
-                        .entry(id.clone())
-                        .or_default()
-                        .insert(biome.clone());
+                    allowed.entry(id.clone()).or_default().insert(biome.clone());
                 }
             }
         }
@@ -860,12 +857,30 @@ fn walk<R: Draw>(
                 }
             };
             for _ in 0..times {
-                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
+                walk(
+                    modifiers,
+                    at + 1,
+                    position,
+                    random,
+                    anchor,
+                    sink,
+                    allowed,
+                    biome_at,
+                );
             }
         }
         Modifier::Rarity(chance) => {
             if random.next_float() < 1.0 / *chance {
-                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
+                walk(
+                    modifiers,
+                    at + 1,
+                    position,
+                    random,
+                    anchor,
+                    sink,
+                    allowed,
+                    biome_at,
+                );
             }
         }
         Modifier::InSquare => {
@@ -898,11 +913,19 @@ fn walk<R: Draw>(
         // The game's biome filter: the position survives only where the biome there is one of the biomes that hold
         // this feature. A single-biome run has nothing to filter, and answers without asking.
         Modifier::Biome => {
-            let keep = allowed.is_none_or(|names| {
-                biome_at(x, y, z).is_some_and(|name| names.contains(&name))
-            });
+            let keep = allowed
+                .is_none_or(|names| biome_at(x, y, z).is_some_and(|name| names.contains(&name)));
             if keep {
-                walk(modifiers, at + 1, position, random, anchor, sink, allowed, biome_at);
+                walk(
+                    modifiers,
+                    at + 1,
+                    position,
+                    random,
+                    anchor,
+                    sink,
+                    allowed,
+                    biome_at,
+                );
             }
         }
     }
