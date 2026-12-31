@@ -275,11 +275,26 @@ chunk: coal goes from 57.7% to **87.8%** of its blocks in the game's places, iro
 **What the ore stage owns and what the terrain under it owns.** `DS_BIOME_ORACLE` feeds the filter a dump of the
 game's own stored biomes, and `DS_ORE_GAME_BLOCKS` runs the stage on the game's chunks instead of on the terrain this
 generator produced. With both: gravel 100.0% of ours in the game's places, tuff 99.5%, iron 99.7%, andesite 98.5%,
-dirt 98.7%, and the whole chunk 98.80% against 98.50% with our own biome map. So with a perfect biome map and a
-perfect world the stage is close to exact, and what is left is the biome map's cave-band edges, the large veins,
+dirt 98.7%, and the whole chunk 98.80% against 98.50% with our own biome map. So with the game's biome grid and a
+perfect world the stage is close to exact, and what is left is the large veins
 and coal - which at identical vein starts writes 57 blocks in a chunk on the game's terrain against 14 on ours,
 because the earlier features put andesite and tuff where the game leaves plain stone and a coal vein cannot replace
 those.
+
+**The biome map matches the game's own resolver cell for cell, and the fixture's stored biomes do not.**
+`MultiNoiseBiomeSource.createResolverForChunk` takes a quart origin and quart sizes, not block coordinates: its
+bytecode builds `DensityVolume(iload5, iload6, iload7, QuartPos.toBlock(iload2..4), 4, 4, 4)`, so
+`createResolverForChunk(sampler, cx*4, -16, cz*4, 4, 96, 4)` resolves a whole chunk, and calling it with block
+coordinates throws in `DensityBuffer.get`. `ClimateProbe.java` prints, per quart cell, the sampler's climate, the
+parameter list's pick and the biome the resolver returns, and the last two agree on every cell of three chunks. Our
+`biome-grid` at the cell-corner convention (`DS_BIOME_MODE bbb`, the climate sampled at the cell's block corner)
+matches that answer **100.00%** on chunks (2,2), (3,2) and (4,3), 4608 cells; the other conventions are worse - the
+cell's middle 99.67-99.93%, the quart coordinate read as a block coordinate 98.50-99.09%. Against the fixture
+region's own stored biomes the same map is 93.7-97.8%: the world in the fixture holds biomes a build with a
+different biome parameter list would have written, while its terrain matches this generator at 99.97%. That, and not
+the map, is what the cave band's edges were: the dripstone band's top sits one to two quart cells higher in the
+fixture than the 26.4.1 parameters put it. The fixture's stored biomes stay the right answer key for what that
+world's surface rules and feature filter actually did; the map is right for the jar.
 
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
