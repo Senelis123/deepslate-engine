@@ -304,6 +304,15 @@ a build whose parameter list differs from the jar's while the jar that decorated
 oracle was answering for the wrong world. `DS_BIOME_ORACLE` stays for what it is good for, showing what the stage
 does on the game's own terrain, but the biome the filter asks is the one this generator computes.
 
+**Every ore covers the game's blocks, and what is left is extras.** On the game's own terrain with this generator's
+biome map, twelve chunks: copper 1777 blocks against the game's 1469 with **all 1469** in the game's places, coal
+1506 against 1125 with all 1125, gravel 6018 against 4881 with all 4881, dirt 12897 against 12304 with all 12304,
+iron 649 against 572 with all 572, tuff 13842 against 11711 with 11698. The whole chunk is **98.96%** and nothing
+outside a feature block differs (`rules only 100.00%`), so the ore stage misses none of the game's blocks and its
+error is entirely over-writing: each vein starts where the game's does and then writes more blocks than the game's
+did, which is the border effect above. The same run filtered by the fixture's stored biomes covers the same 1469
+copper blocks but writes 2421 instead of 1777.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
