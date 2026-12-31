@@ -467,3 +467,33 @@ one stops a run only if it would have run.
 the terrain top they sit, so an ore stage shows up as the `ours stone game copper_ore` line shrinking and the
 whole-chunk number rising. Nothing about the measurement has to change to add a stage; the comparison is the same
 one.
+
+## What the answer key says now, and what a whole-chunk number is allowed to mean
+
+Measured on a world the 26.4.1 jar generated itself on seed -1125427926, cut to the chunks whose whole
+neighbourhood is inside the file, with the trial-chamber band dropped (`DS_SKIP="*:-24:20"`) and the ore stage on:
+**99.25%** of the blocks match, surface band 98.51%. The same nine chunks with the ore stage fed the game's own
+terrain instead of ours read **99.57%** and **class 100.00%**: every ore and blob block the game placed is placed
+here, in the game's position, and nothing extra.
+
+Those two numbers together are the honest statement of where this generator stands. The ore stage is not the
+remaining difference; the terrain under it is. A chunk whose cave shape is off by a few hundred blocks reads two
+points worse than it should, because the placement stream is lazy: a vein's start is gated on a heightmap, so one
+block of cave difference moves every vein after it in that chunk. `DS_ORE_GAME_BLOCKS=1` is what separates the two
+causes, and it should be run before any ore difference is called an ore bug - it was run here, and it says the ore
+stage is exact.
+
+The same cascade is why a structure this generator does not build costs more than its own blocks. A trial chamber
+is air where this generator has rock, the ore stream diverges at the first vein inside it, and the chunk then shows
+thousands of displaced blob blocks. Chunks that contain one are not a measurement of the ore stage, whatever the
+flags; measure on chunks without one, or feed the stage the game's terrain.
+
+The carver itself is exact, which is worth recording because it is the part that used to be suspected. For chunk
+(3,2), the game's own carver reports two source chunks reaching it - (3,2) with 1440 positions and (4,1) with 9 -
+and this generator produces the same two sets, block for block, no difference. Of those 1440 positions the finished
+game world has air at 1439 and one pointed dripstone; this generator matches 1439 and misses the dripstone. So the
+cave gap is not the carver's geometry, its start test, or its neighbourhood radius, all of which are the game's.
+
+What is left after that, in order: cave shape in the dripstone-cave chunks, the dripstone features themselves
+(`dripstone_cluster` and `pointed_dripstone`, about 619 blocks in the sample, not implemented), and a small snow
+over-fire - 2299 positions with snow where the game has air, 94 where it has grass.
