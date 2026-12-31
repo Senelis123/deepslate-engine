@@ -210,6 +210,24 @@ fn main() {
     let mut one_ours = 0_usize;
     let mut one_landed = 0_usize;
     let only = std::env::var("DS_ORES_ONE").ok();
+    // The game's own biome grid, when a dump of it is supplied: a filter fed the game's biomes instead of ours says
+    // how much of the ore stage's remaining error is the biome map and how much is the ore stage itself.
+    let oracle: Option<BTreeMap<(i32, i32, i32), String>> =
+        std::env::var("DS_BIOME_ORACLE").ok().map(|path| {
+            let text = std::fs::read_to_string(path).expect("a biome dump");
+            text.lines()
+                .filter_map(|line| {
+                    let mut parts = line.split_whitespace();
+                    let _chunk_x = parts.next()?.parse::<i32>().ok()?;
+                    let _chunk_z = parts.next()?.parse::<i32>().ok()?;
+                    let x = parts.next()?.parse::<i32>().ok()?;
+                    let y = parts.next()?.parse::<i32>().ok()?;
+                    let z = parts.next()?.parse::<i32>().ok()?;
+                    let name = parts.next()?.to_owned();
+                    Some(((x, y, z), name))
+                })
+                .collect()
+        });
     let watched = [
         "minecraft:andesite",
         "minecraft:diorite",
@@ -346,7 +364,10 @@ fn main() {
                         // actually there, which is the game's own filter. Without it every biome's features run
                         // everywhere, which over-places.
                         if std::env::var("DS_BIOME_FILTER").is_ok() {
-                            let biome_at = |x: i32, y: i32, z: i32| Some(stages.biome_at(x, y, z));
+                            let biome_at = |x: i32, y: i32, z: i32| match &oracle {
+                                Some(grid) => grid.get(&(x >> 2, y >> 2, z >> 2)).cloned(),
+                                None => Some(stages.biome_at(x, y, z)),
+                            };
                             features.apply_world_biomes_with(
                                 (chunk_x + dx, chunk_z + dz),
                                 &biomes,
