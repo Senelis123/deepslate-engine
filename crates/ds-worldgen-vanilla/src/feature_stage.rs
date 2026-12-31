@@ -677,6 +677,7 @@ impl FeatureStage {
             );
         }
         // Write.
+        let mut written = 0_usize;
         for offset_x in tracked_min_x..=tracked_max_x {
             for offset_z in tracked_min_z..=tracked_max_z {
                 if offset_x < 0 || offset_z < 0 || offset_x >= box_size || offset_z >= box_size {
@@ -700,10 +701,14 @@ impl FeatureStage {
                             break;
                         }
                         world.set(x, y, z, &target.state);
+                        written += 1;
                         break;
                     }
                 }
             }
+        }
+        if debug {
+            println!("  vein at {origin:?} wrote {written} blocks");
         }
     }
 }
