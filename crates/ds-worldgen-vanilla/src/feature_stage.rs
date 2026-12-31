@@ -344,14 +344,7 @@ impl FeatureStage {
                         self.place_ore(ore, position, world, random);
                     }
                 };
-                walk(
-                    &placed.modifiers,
-                    0,
-                    origin,
-                    &mut random,
-                    anchor,
-                    &mut sink,
-                );
+                walk(&placed.modifiers, 0, origin, &mut random, anchor, &mut sink);
             }
         }
     }
