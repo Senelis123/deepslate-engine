@@ -339,6 +339,8 @@ pub type Conditions = BTreeMap<String, Test>;
 
 impl Test {
     /// Ask the condition. `NotRead` means this code does not know, not that it is false.
+    // One arm per test kind, and each arm is the condition's own rule written out; splitting them would scatter it.
+    #[allow(clippy::too_many_lines)]
     #[must_use]
     pub fn verdict(&self, ctx: &dyn Context, conditions: &Conditions) -> Verdict {
         match self {
@@ -439,7 +441,7 @@ impl Test {
                     } else if secondary >= 1.0 {
                         *secondary_depth_range
                     } else {
-                        (((secondary + 1.0) / 2.0) * f64::from(*secondary_depth_range)) as i32
+                        (((secondary + 1.0) * 0.5) * f64::from(*secondary_depth_range)) as i32
                     };
                 }
                 if depth <= limit {

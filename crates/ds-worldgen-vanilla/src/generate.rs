@@ -125,8 +125,11 @@ struct CellNoise<'a> {
     rows: usize,
     /// One grid per noise node, keyed by the node's identity: two nodes over the same field with different scales
     /// or different shift terms do not share samples.
-    grids: RefCell<Vec<((usize, u64, u64, usize, usize), Vec<f64>)>>,
+    grids: RefCell<Grids>,
 }
+
+/// One sampled grid per noise node: the node's identity and the values over the chunk's cells.
+type Grids = Vec<((usize, u64, u64, usize, usize), Vec<f64>)>;
 
 impl<'a> CellNoise<'a> {
     fn new(noises: &'a NoiseSet, chunk: (i32, i32), min_y: i32, max_y: i32) -> Self {
@@ -140,7 +143,7 @@ impl<'a> CellNoise<'a> {
     }
 }
 
-impl<'a> CellNoise<'a> {
+impl CellNoise<'_> {
     /// Where a block sits in the cell grid, or `None` when it is outside the chunk and has to be answered exactly.
     fn local(&self, x: f64, y: f64, z: f64) -> Option<(f64, f64, f64)> {
         let local_x = (x - f64::from(self.chunk.0 * 16)) / 4.0;

@@ -61,6 +61,7 @@ fn stops_motion(state: &str) -> bool {
 }
 
 /// One chunk's blocks as a [`World`]: the layout the generator returns, `(z * 16 + x) * height + (y - min_y)`.
+#[derive(Debug)]
 pub struct ChunkWorld<'a> {
     /// The blocks, column-major.
     pub blocks: &'a mut [Option<String>],
@@ -348,7 +349,7 @@ impl FeatureStage {
                     0,
                     origin,
                     &mut random,
-                    &anchor,
+                    anchor,
                     &mut sink,
                 );
             }
@@ -368,6 +369,8 @@ impl FeatureStage {
     }
 
     /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
+    // The body is the game's own `place` and `doPlace` in order, and splitting it would hide which draw is which.
+    #[allow(clippy::too_many_lines)]
     fn place_ore<R: Draw, W: World>(
         &self,
         ore: &Ore,
@@ -382,7 +385,7 @@ impl FeatureStage {
         let (origin_x, origin_y, origin_z) = origin;
         let angle = random.next_float() * std::f32::consts::PI;
         let spread = size as f32 / 8.0;
-        let half = (((size as f32 / 16.0) * 2.0 + 1.0) / 2.0).ceil() as i32;
+        let half = (((size as f32 / 16.0) * 2.0 + 1.0) * 0.5).ceil() as i32;
         let min_x = f64::from(origin_x) + f64::from(angle.sin()) * f64::from(spread);
         let max_x = f64::from(origin_x) - f64::from(angle.sin()) * f64::from(spread);
         let min_z = f64::from(origin_z) + f64::from(angle.cos()) * f64::from(spread);
@@ -426,7 +429,7 @@ impl FeatureStage {
             let z = lerp(f64::from(along), min_z, max_z);
             let drawn = random.next_double() * f64::from(size) / 16.0;
             let radius =
-                ((f64::from((std::f32::consts::PI * along).sin()) + 1.0) * drawn + 1.0) / 2.0;
+                ((f64::from((std::f32::consts::PI * along).sin()) + 1.0) * drawn + 1.0) * 0.5;
             widest = widest.max(radius);
             steps.push((x, y, z, radius));
         }
@@ -624,11 +627,7 @@ impl FromSeed for LegacyRandom {
 }
 
 /// A height from a provider, with the draws the game makes.
-fn sample_height<R: Draw>(
-    provider: &HeightProvider,
-    random: &mut R,
-    anchor: &AnchorContext,
-) -> i32 {
+fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: AnchorContext) -> i32 {
     let between = |random: &mut R, low: i32, high: i32| -> i32 {
         if high < low {
             return low;
@@ -637,11 +636,11 @@ fn sample_height<R: Draw>(
     };
     match provider {
         HeightProvider::Uniform { min, max } => {
-            between(random, min.resolve(anchor), max.resolve(anchor))
+            between(random, min.resolve(&anchor), max.resolve(&anchor))
         }
         HeightProvider::Trapezoid { min, max, plateau } => {
-            let low = min.resolve(anchor);
-            let high = max.resolve(anchor);
+            let low = min.resolve(&anchor);
+            let high = max.resolve(&anchor);
             if low > high {
                 return low;
             }
@@ -665,7 +664,7 @@ fn walk<R: Draw>(
     at: usize,
     position: Position,
     random: &mut R,
-    anchor: &AnchorContext,
+    anchor: AnchorContext,
     sink: &mut impl FnMut(Position, &mut R),
 ) {
     let Some(modifier) = modifiers.get(at) else {
@@ -776,12 +775,12 @@ mod tests {
         };
         let mut random = LegacyRandom::new(987_654_321);
         let drawn: Vec<i32> = (0..8)
-            .map(|_| sample_height(&trapezoid, &mut random, &anchor))
+            .map(|_| sample_height(&trapezoid, &mut random, anchor))
             .collect();
         assert_eq!(drawn, vec![90, 133, 47, 33, 88, 45, 73, 115], "trapezoid");
         let mut random = LegacyRandom::new(987_654_321);
         let drawn: Vec<i32> = (0..8)
-            .map(|_| sample_height(&uniform, &mut random, &anchor))
+            .map(|_| sample_height(&uniform, &mut random, anchor))
             .collect();
         assert_eq!(drawn, vec![-16, 35, -14, 21, 16, 29, 65, 17], "uniform");
     }

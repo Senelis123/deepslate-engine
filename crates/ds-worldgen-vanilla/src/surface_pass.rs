@@ -77,12 +77,12 @@ impl SurfaceInputs<'_> {
         let mut out = vec![None; 256 * height];
         // The top of the terrain in every column, which the steep condition reads off the neighbours.
         let mut tops = [[self.min_y; 16]; 16];
-        for z in 0..16_usize {
-            for x in 0..16_usize {
+        for (z, row) in tops.iter_mut().enumerate() {
+            for (x, slot) in row.iter_mut().enumerate() {
                 let base = (z * 16 + x) * height;
                 for index in (0..height).rev() {
                     if substances[base + index] == Substance::Solid {
-                        tops[z][x] = self.min_y + index as i32;
+                        *slot = self.min_y + index as i32;
                         break;
                     }
                 }

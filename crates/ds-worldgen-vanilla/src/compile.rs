@@ -432,6 +432,8 @@ pub trait NoiseLookup {
     ///
     /// The shift terms arrive as nodes rather than as values because a provider that samples the noise on a cell
     /// grid has to evaluate them at the corners too, and it cannot do that from a value taken at the block.
+    // The arguments are the node's own terms: its index, the three shift nodes and the scale, which travel together.
+    #[allow(clippy::too_many_arguments)]
     fn noise_node(
         &self,
         index: usize,
@@ -499,6 +501,8 @@ impl NoiseLookup for NoiseSet {
     }
 }
 
+// One arm per node kind, each two lines: the match is the compiler's shape, not a long story to split up.
+#[allow(clippy::too_many_lines)]
 pub fn eval<L: NoiseLookup + ?Sized>(node: &Node, x: f64, y: f64, z: f64, noises: &L) -> f64 {
     match node {
         Node::Constant(value) => *value,
