@@ -65,6 +65,24 @@ which steps run at all, which is why the biome source has to be exact before any
 3. **Everything else.** Monster rooms, lakes, geodes and structures are step four and beyond; they are worth
    leaving until the first two are measured.
 
+## Reading it again
+
+The bytecode is the source of truth and it is one command away:
+
+```
+export PATH="/workspace/jdk25/bin:$PATH"
+javap -c -p -cp /tmp/mcdata/versions/26.4.1/server-26.4.1.jar \
+    net.minecraft.world.level.levelgen.feature.OreFeature
+javap -c -p -cp /tmp/mcdata/versions/26.4.1/server-26.4.1.jar \
+    net.minecraft.world.level.levelgen.feature.AbstractOreFeature
+```
+
+`OreFeature.place` is already read and is the shape the pack's numbers imply: one `nextFloat` for the angle, the
+size divided by eight for the spread, `sin` on the angle across x and `cos` across z for the two ends of the vein,
+two `nextInt(3) - 2` draws for the y of each end, and a box built from the spread plus `ceil(size/16*2+1)/2`.
+`doPlace` is the walk inside that box: a lerp along the vein for each of `size` steps, a radius from a
+`nextDouble`, and then the ellipsoid it sweeps.
+
 ## What measures it
 
 `surface-blocks` already counts every block by name, and it already prints the biggest differences with where under
