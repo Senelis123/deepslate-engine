@@ -332,7 +332,11 @@ impl FeatureStage {
                 let debug = std::env::var("DS_ORE_POSITIONS").is_ok() && only.is_some();
                 let mut seen = 0_usize;
                 let mut sink = |position: Position, random: &mut R| {
-                    if debug && seen < 12 {
+                    if debug
+                        && seen < 400
+                        && position.0.div_euclid(16) == chunk.0
+                        && position.2.div_euclid(16) == chunk.1
+                    {
                         seen += 1;
                         println!("  position {position:?}");
                     }
