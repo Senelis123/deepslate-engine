@@ -222,6 +222,14 @@ does, it returns without running the vein, which means it also draws nothing. We
 above the terrain shifted the stream for the rest of the chunk. With the check in place, dirt goes from 30% of its
 own blocks in the right place to 100%: all 482 of its blocks, exactly where the game has them.
 
+**The biome filter is a filter, and this stage does not run it.** `BiomeFilter.shouldPlace` asks the biome at the
+position whether its generation settings hold this placed feature, and a position it refuses is dropped before
+`Feature.place` is called at all - so it draws nothing and every later vein in the chunk shifts. The stage treats
+the biome modifier as a pass-through, which is right only for a feature whose positions all land in the surface
+biome: dirt matches the game block for block, and the ores whose height range reaches underground do not. Running
+it properly needs the biome at a position, which means the six climate parameters at depth, and this crate has the
+parameter arithmetic but not the sampling.
+
 **The skip rule is not the heightmap alone.** For iron small (ten veins a chunk), our first vein's position matches
 the game's exactly in two different chunks, and then the streams part: the game draws only the three values
 `place` draws before a vein and nothing for the vein itself, while we draw the vein's four. The box's columns have
