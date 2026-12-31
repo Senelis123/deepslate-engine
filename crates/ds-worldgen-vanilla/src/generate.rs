@@ -14,7 +14,10 @@ use std::path::Path;
 
 use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y};
 use crate::carving::{CarveStats, CarverGeometry, CarvingMask, generate_carving_mask};
-use crate::compile::{Node, compile, eval};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use crate::compile::{NoiseLookup, Node, compile, eval};
 use crate::provider::AnchorContext;
 use crate::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
 
@@ -59,6 +62,132 @@ impl std::fmt::Debug for VanillaStages {
             .field("min_y", &self.min_y)
             .field("max_y", &self.max_y)
             .finish_non_exhaustive()
+    }
+}
+
+
+/// A chunk's noise values, sampled on the cell grid and interpolated between corners.
+///
+/// The game does not sample a noise per block. It samples it at the corners of a cell grid - every four blocks in
+/// x and z, every eight in y - and trilinearly interpolates. Doing the same turns a chunk's worth of noise
+/// evaluations into 5 x 49 x 5 of them, and because the density tree is still walked per block on the interpolated
+/// values, the arithmetic that decides rock from air is unchanged.
+struct CellNoise<'a> {
+    noises: &'a NoiseSet,
+    chunk: (i32, i32),
+    min_y: i32,
+    rows: usize,
+    /// One grid per noise node, keyed by the node's identity: two nodes over the same field with different scales
+    /// or different shift terms do not share samples.
+    grids: RefCell<HashMap<(usize, u64, u64, usize, usize), Vec<f64>>>,
+}
+
+impl<'a> CellNoise<'a> {
+    fn new(noises: &'a NoiseSet, chunk: (i32, i32), min_y: i32, max_y: i32) -> Self {
+        Self {
+            noises,
+            chunk,
+            min_y,
+            rows: ((max_y - min_y) / 8 + 1) as usize,
+            grids: RefCell::new(HashMap::new()),
+        }
+    }
+
+    fn corner(&self, index: usize, xz_scale: f64, y_scale: f64, shift_x: &Node, shift_z: &Node) -> Vec<f64> {
+        let mut grid = Vec::with_capacity(5 * self.rows * 5);
+        for cell_x in 0..5_i32 {
+            let block_x = f64::from(self.chunk.0 * 16 + cell_x * 4);
+            for row in 0..self.rows {
+                let block_y = f64::from(self.min_y + row as i32 * 8);
+                for cell_z in 0..5_i32 {
+                    let block_z = f64::from(self.chunk.1 * 16 + cell_z * 4);
+                    // The shift terms are part of the sample, so they are evaluated at the corner as well.
+                    let shift_x = eval(shift_x, block_x, block_y, block_z, self.noises);
+                    let shift_z = eval(shift_z, block_x, block_y, block_z, self.noises);
+                    grid.push(self.noises.noise_value(
+                        index,
+                        block_x * xz_scale + shift_x,
+                        block_y * y_scale,
+                        block_z * xz_scale + shift_z,
+                    ));
+                }
+            }
+        }
+        grid
+    }
+}
+
+impl NoiseLookup for CellNoise<'_> {
+    fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64 {
+        self.noises.noise_value(index, x, y, z)
+    }
+
+    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64 {
+        self.noises.blended(parameters, x, y, z)
+    }
+
+    fn end_islands(&self, x: f64, z: f64) -> f64 {
+        self.noises.end_islands(x, z)
+    }
+
+    fn noise_node(
+        &self,
+        index: usize,
+        xz_scale: f64,
+        y_scale: f64,
+        shift_x: &Node,
+        shift_z: &Node,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
+        let local_x = (x - f64::from(self.chunk.0 * 16)) / 4.0;
+        let local_z = (z - f64::from(self.chunk.1 * 16)) / 4.0;
+        let local_y = (y - f64::from(self.min_y)) / 8.0;
+        // A node that reads somewhere else - an upscale samples its input at other coordinates - is answered
+        // exactly rather than interpolated, because the grid only covers this chunk.
+        if !(0.0..4.0).contains(&local_x)
+            || !(0.0..4.0).contains(&local_z)
+            || !(0.0..(self.rows - 1) as f64).contains(&local_y)
+        {
+            let shift_x = eval(shift_x, x, y, z, self.noises);
+            let shift_z = eval(shift_z, x, y, z, self.noises);
+            return self.noises.noise_value(
+                index,
+                x * xz_scale + shift_x,
+                y * y_scale,
+                z * xz_scale + shift_z,
+            );
+        }
+        let key = (
+            index,
+            xz_scale.to_bits(),
+            y_scale.to_bits(),
+            std::ptr::from_ref(shift_x) as usize,
+            std::ptr::from_ref(shift_z) as usize,
+        );
+        let mut grids = self.grids.borrow_mut();
+        let grid = grids
+            .entry(key)
+            .or_insert_with(|| self.corner(index, xz_scale, y_scale, shift_x, shift_z));
+        let cell_x = local_x.floor() as usize;
+        let cell_z = local_z.floor() as usize;
+        let cell_y = local_y.floor() as usize;
+        let fraction_x = local_x - cell_x as f64;
+        let fraction_z = local_z - cell_z as f64;
+        let fraction_y = local_y - cell_y as f64;
+        let at = |dy: usize, dx: usize, dz: usize| {
+            grid[((cell_x + dx) * self.rows + cell_y + dy) * 5 + cell_z + dz]
+        };
+        let low = at(0, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
+            + at(0, 1, 0) * fraction_x * (1.0 - fraction_z)
+            + at(0, 0, 1) * (1.0 - fraction_x) * fraction_z
+            + at(0, 1, 1) * fraction_x * fraction_z;
+        let high = at(1, 0, 0) * (1.0 - fraction_x) * (1.0 - fraction_z)
+            + at(1, 1, 0) * fraction_x * (1.0 - fraction_z)
+            + at(1, 0, 1) * (1.0 - fraction_x) * fraction_z
+            + at(1, 1, 1) * fraction_x * fraction_z;
+        low * (1.0 - fraction_y) + high * fraction_y
     }
 }
 
@@ -163,16 +292,17 @@ impl VanillaStages {
             chunk.1 * 16 + 25,
         );
         let skip = skip_sampling_above_y(highest);
+        let cell = CellNoise::new(&self.noises, chunk, self.min_y, self.max_y);
         let floodedness =
-            |x: i32, y: i32, z: i32| eval(&self.floodedness, f64::from(x), f64::from(y), f64::from(z), noises);
+            |x: i32, y: i32, z: i32| eval(&self.floodedness, f64::from(x), f64::from(y), f64::from(z), &cell);
         let spread =
-            |x: i32, y: i32, z: i32| eval(&self.spread, f64::from(x), f64::from(y), f64::from(z), noises);
+            |x: i32, y: i32, z: i32| eval(&self.spread, f64::from(x), f64::from(y), f64::from(z), &cell);
         let barrier =
-            |x: i32, y: i32, z: i32| eval(&self.barrier, f64::from(x), f64::from(y), f64::from(z), noises);
+            |x: i32, y: i32, z: i32| eval(&self.barrier, f64::from(x), f64::from(y), f64::from(z), &cell);
         let lava =
-            |x: i32, y: i32, z: i32| eval(&self.lava, f64::from(x), f64::from(y), f64::from(z), noises);
+            |x: i32, y: i32, z: i32| eval(&self.lava, f64::from(x), f64::from(y), f64::from(z), &cell);
         let exclusion =
-            |x: i32, y: i32, z: i32| eval(&self.exclusion, f64::from(x), f64::from(y), f64::from(z), noises);
+            |x: i32, y: i32, z: i32| eval(&self.exclusion, f64::from(x), f64::from(y), f64::from(z), &cell);
         let factory = self
             .noises
             .world()
@@ -201,7 +331,7 @@ impl VanillaStages {
                     let density = if carved {
                         0.0
                     } else {
-                        eval(&self.density, f64::from(block_x), f64::from(y), f64::from(block_z), noises)
+                        eval(&self.density, f64::from(block_x), f64::from(y), f64::from(block_z), &cell)
                     };
                     out.push(aquifer.substance(block_x, y, block_z, density));
                 }

@@ -372,6 +372,25 @@ fn compile_spline(
 pub trait NoiseLookup {
     /// A noise field's value, by the index the tree was compiled with.
     fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64;
+    /// A noise node's value at a block position, given the node's own scaling and shift terms.
+    ///
+    /// The shift terms arrive as nodes rather than as values because a provider that samples the noise on a cell
+    /// grid has to evaluate them at the corners too, and it cannot do that from a value taken at the block.
+    fn noise_node(
+        &self,
+        index: usize,
+        xz_scale: f64,
+        y_scale: f64,
+        shift_x: &Node,
+        shift_z: &Node,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
+        let shift_x = eval(shift_x, x, y, z, self);
+        let shift_z = eval(shift_z, x, y, z, self);
+        self.noise_value(index, x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+    }
     /// The blended noise's value.
     fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64;
     /// The End's outer island field.
@@ -392,7 +411,7 @@ impl NoiseLookup for NoiseSet {
     }
 }
 
-pub fn eval<L: NoiseLookup>(node: &Node, x: f64, y: f64, z: f64, noises: &L) -> f64 {
+pub fn eval<L: NoiseLookup + ?Sized>(node: &Node, x: f64, y: f64, z: f64, noises: &L) -> f64 {
     match node {
         Node::Constant(value) => *value,
         Node::Coordinate(axis) => match axis {
@@ -566,9 +585,7 @@ pub fn eval<L: NoiseLookup>(node: &Node, x: f64, y: f64, z: f64, noises: &L) -> 
             shift_x,
             shift_z,
         } => {
-            let shift_x = eval(shift_x, x, y, z, noises);
-            let shift_z = eval(shift_z, x, y, z, noises);
-            noises.noise_value(*field, x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+            noises.noise_node(*field, *xz_scale, *y_scale, shift_x, shift_z, x, y, z)
         }
         Node::Shift { field, swap } => {
             if *swap {
