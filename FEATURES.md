@@ -202,6 +202,8 @@ line. Measured on the same four chunks:
 | with it, one chunk | 96.21% | 99.42% | 84.33% | 98.64% |
 | with it, over the neighbourhood | 97.24% | 99.42% | 84.27% | 98.64% |
 | with it, and the floor check | 97.62% | 99.42% | 86.40% | 100.00% |
+| the same, over eight chunks | 97.22% | 99.56% | 87.24% | 98.86% |
+| no ore stage, over eight chunks | 94.70% | 99.56% | 87.56% | 99.01% |
 
 So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
 same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92.5%. The ores themselves - coal,
