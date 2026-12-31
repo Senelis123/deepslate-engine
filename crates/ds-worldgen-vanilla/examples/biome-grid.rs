@@ -47,7 +47,7 @@ fn main() {
                     if climate {
                         let target = stages.climate_at(
                             f64::from((block_x >> 2) * 4),
-                            f64::from((quart_y * 4 >> 2) * 4),
+                            f64::from(quart_y * 4),
                             f64::from((block_z >> 2) * 4),
                         );
                         values = format!(
