@@ -154,11 +154,7 @@ fn main() {
     // The game numbers a step's features across every biome, not within one, so a caller that has that order can
     // hand it over. Without it the stage falls back to the biome's own list order, which agrees only at the start.
     let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
-        concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/data/feature_order_26.4.1.txt"
-        )
-        .to_owned()
+        concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt").to_owned()
     });
     {
         let path = order_path;
@@ -166,7 +162,8 @@ fn main() {
         let mut order = std::collections::BTreeMap::new();
         for line in text.lines().filter(|line| !line.starts_with('#')) {
             let mut parts = line.split_whitespace();
-            let (Some(step), Some(index), Some(id)) = (parts.next(), parts.next(), parts.next()) else {
+            let (Some(step), Some(index), Some(id)) = (parts.next(), parts.next(), parts.next())
+            else {
                 continue;
             };
             order.insert(
