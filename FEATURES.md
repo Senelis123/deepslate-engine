@@ -222,13 +222,18 @@ does, it returns without running the vein, which means it also draws nothing. We
 above the terrain shifted the stream for the rest of the chunk. With the check in place, dirt goes from 30% of its
 own blocks in the right place to 100%: all 482 of its blocks, exactly where the game has them.
 
-**The biome filter is a filter, and this stage does not run it.** `BiomeFilter.shouldPlace` asks the biome at the
-position whether its generation settings hold this placed feature, and a position it refuses is dropped before
-`Feature.place` is called at all - so it draws nothing and every later vein in the chunk shifts. The stage treats
-the biome modifier as a pass-through, which is right only for a feature whose positions all land in the surface
-biome: dirt matches the game block for block, and the ores whose height range reaches underground do not. Running
-it properly needs the biome at a position, which means the six climate parameters at depth, and this crate has the
-parameter arithmetic but not the sampling.
+**The biome filter is a filter, and this stage does not run it - but it only bites one ore here.**
+`BiomeFilter.shouldPlace` asks the biome at the position whether its generation settings hold this placed feature,
+and a position it refuses is dropped before `Feature.place` is called at all, so it draws nothing and every later
+vein in the chunk shifts. The stage treats the biome modifier as a pass-through. Measured against the packs, that
+is wrong for exactly one ore in this chunk: `minecraft:dripstone_caves` lists `ore_copper_large` at the index where
+the overworld biomes list `ore_copper`, so a copper vein landing in a dripstone cave is refused while ours runs.
+`deep_dark`, `lush_caves` and `snowy_plains` list every ore the chunk's own biome does, so the filter refuses
+nothing for iron, coal or gravel. It does not explain those, and the skip question below is still open.
+
+The fixture chunk's biome is `minecraft:snowy_plains`, read from the region file's own biome palette, not the
+`minecraft:plains` the example defaults to. Their feature lists differ only in the surface vegetation step, so the
+ore numbers are the same either way; the label was still wrong and the example's default is only a stand-in.
 
 **The skip rule is not the heightmap alone.** For iron small (ten veins a chunk), our first vein's position matches
 the game's exactly in two different chunks, and then the streams part: the game draws only the three values
