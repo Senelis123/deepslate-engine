@@ -497,3 +497,47 @@ cave gap is not the carver's geometry, its start test, or its neighbourhood radi
 What is left after that, in order: cave shape in the dripstone-cave chunks, the dripstone features themselves
 (`dripstone_cluster` and `pointed_dripstone`, about 619 blocks in the sample, not implemented), and a small snow
 over-fire - 2299 positions with snow where the game has air, 94 where it has grass.
+
+## Block states: the world-model change the dripstone features need
+
+Every block this engine writes is a name. `ds_chunk::Section::name_at` returns a `&str`, the vanilla generator's
+buffers are `Option<String>`, and a feature stage writes a name into them. That is enough for every stage built so
+far, because stone, deepslate, tuff and the ores have no properties worth carrying.
+
+It is not enough for the dripstone features, and it will not be enough for vines, stairs, logs with an axis, or
+anything else that hangs off a block state. In 26.x the features that place dripstone are data-driven
+(`minecraft:speleothem` and `minecraft:speleothem_cluster`, wrapped by `minecraft:simple_random_selector`), and
+every block they write carries `tip_direction`, `thickness` and `waterlogged`. The comparison reads names only, so
+a port that wrote plain `minecraft:pointed_dripstone` would report a match while placing the wrong block in every
+cave it touched.
+
+**The shape of the change.** One value type, `BlockState { name, properties }`, where `properties` is empty for
+almost every block and costs nothing when it is: a `Box<[(&str, &str)]>` sorted by key, or an interned index into a
+per-pack table. `Section::name_at` keeps working for the callers that only want a name; a new `state_at` returns the
+whole state. The generator's buffers become `Vec<Option<BlockState>>`, and `World::state` in the feature stage
+returns `Option<BlockState>` instead of `Option<String>`.
+
+**The comparison rule, which matters more than the type.** Names are compared always; properties are compared only
+for a block whose stage claims to model them. Today no stage models a property, so every property the game carries
+would be ignored exactly as it is ignored now, and the numbers must not move: the 99.25% / 99.57% pair is the
+regression test for step one. When the speleothem stage lands, `pointed_dripstone` joins the modelled set and its
+properties are compared; anything else stays name-only until its stage exists.
+
+**The migration, in four steps, each of which ends green.**
+
+1. Add `BlockState` and make the world model, the generator, the feature stage, the comparison and the dump tools
+   carry it, with no behaviour change and properties always empty. The compiler drives this; the only judgement is
+   where to keep a name-only convenience so the diff does not spread into every call site.
+2. Read `Properties` from the game's chunk palettes into the same type, and count property mismatches separately in
+   the comparison. That count must be zero while nothing models a property, and it becomes the measurement the
+   dripstone work is judged by.
+3. Let a stage write a full state, and add the three feature types and two placement modifiers the dripstone
+   configs use (`simple_random_selector`, `environment_scan`, `offset`). The decompiled sources and a written spec
+   of `SpeleothemFeature.place` are in `/workspace/parity-cache/reference/` with `NOTES.md`.
+4. Teach the dumps (`DS_DUMP_CHUNK`, `DS_DUMP_ROCK_AIR`) to print `name[properties]` so a wrong state is visible
+   where a wrong name was visible before.
+
+**What it costs.** Touching the block plumbing of `ds-chunk`, `ds-worldgen-vanilla` and the measurement examples: a
+day of mechanical, compiler-guided work, with one real design choice (how a state is stored) and one real risk (the
+comparison quietly starting to compare properties early and reporting a worse number that is not a regression). The
+dripstone features are not the reason to do it; they are the first thing that cannot be done without it.
