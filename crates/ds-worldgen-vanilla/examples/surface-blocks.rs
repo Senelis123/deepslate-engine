@@ -161,6 +161,14 @@ fn main() {
     println!("  feature order: {} entries", order.len());
     features.with_feature_order(order);
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
+    // Every biome the chunk holds, for the runs that want the game's whole decoration rather than one biome's.
+    let biomes: Vec<String> = std::env::var("DS_BIOMES")
+        .map(|list| {
+            list.split(',')
+                .map(|name| format!("minecraft:{}", name.trim().trim_start_matches("minecraft:")))
+                .collect()
+        })
+        .unwrap_or_else(|_| vec![biome.clone()]);
     println!(
         "features: min_y {} max_y {}, {} placed ore features, {} biomes, {biome} asks for {}",
         stages.min_y(),
@@ -335,12 +343,21 @@ fn main() {
             };
             for dz in -1..=1 {
                 for dx in -1..=1 {
-                    features.apply_world(
-                        (chunk_x + dx, chunk_z + dz),
-                        &biome,
-                        &mut area,
-                        only.as_deref(),
-                    );
+                    if std::env::var("DS_BIOMES").is_ok() {
+                        features.apply_world_biomes(
+                            (chunk_x + dx, chunk_z + dz),
+                            &biomes,
+                            &mut area,
+                            only.as_deref(),
+                        );
+                    } else {
+                        features.apply_world(
+                            (chunk_x + dx, chunk_z + dz),
+                            &biome,
+                            &mut area,
+                            only.as_deref(),
+                        );
+                    }
                 }
             }
             for z in 0..16_i32 {

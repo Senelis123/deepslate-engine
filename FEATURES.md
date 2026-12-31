@@ -247,6 +247,13 @@ used to claim it showed the game skipping a vein; it does not. What is actually 
 land where the game's do for copper, iron, coal and gravel, and dirt - the same code path, a wider vein - matches
 block for block.
 
+**A chunk runs every biome's features, and that only helps with the filter in place.** The game decorates a chunk
+with the features of every biome in it, so a chunk of snowy plains with a dripstone cave under it also runs the
+cave's own ores - `ore_copper_large`, which no overworld biome lists. The stage can run that union now (`DS_BIOMES`),
+and measured on its own it makes the chunk **worse**: 98.78% down to 98.48%, because `ore_copper_large` then places
+365 copper blocks in a chunk where the game has 148. The biome filter is what confines it to the cave, so the two
+have to land together and neither is worth having alone.
+
 **`below_top` counts from the top block, not from one past it.** `max_y` is one past the highest block, so
 `below_top(0)` is 319 in a world of 320 and not 320. One block is the whole difference between a height range of
 384 values and one of 385, and a different bound draws different heights for every vein: gravel was at 0% and is

@@ -229,6 +229,44 @@ impl FeatureStage {
         self.tags.contains(tag, block)
     }
 
+    /// Every feature of every biome the chunk holds, step by step, the way the game runs a chunk.
+    ///
+    /// The game decorates a chunk with the features of *all* the biomes in it, not only the one at its centre, and
+    /// the biome filter then keeps each position to the biomes that hold that feature. A chunk of plains with a
+    /// dripstone cave under it therefore also runs the cave's own ores.
+    #[must_use]
+    pub fn steps_of(&self, biomes: &[String]) -> BiomeFeatures {
+        let mut steps: Vec<Vec<String>> = Vec::new();
+        for biome in biomes {
+            let Some(found) = self.biomes.get(biome) else {
+                continue;
+            };
+            for (index, step) in found.steps.iter().enumerate() {
+                if steps.len() <= index {
+                    steps.resize(index + 1, Vec::new());
+                }
+                for id in step {
+                    if !steps[index].contains(id) {
+                        steps[index].push(id.clone());
+                    }
+                }
+            }
+        }
+        BiomeFeatures { steps }
+    }
+
+    /// Run the features of every biome a chunk holds.
+    pub fn apply_world_biomes<W: World>(
+        &self,
+        chunk: (i32, i32),
+        biomes: &[String],
+        world: &mut W,
+        only: Option<&str>,
+    ) {
+        let steps = self.steps_of(biomes);
+        self.run_steps::<WorldgenRandom, _>(chunk, world, &steps, only, None);
+    }
+
     /// Use the game's own per-step feature order instead of a single biome's list order.
     ///
     /// The seed a feature takes is its position in the step's list **across every biome**, not its position in the
