@@ -245,11 +245,12 @@ used to claim it showed the game skipping a vein; it does not. What is actually 
 land where the game's do for copper, iron, coal and gravel, and dirt - the same code path, a wider vein - matches
 block for block.
 
-**Gravel, the one that is still wrong, by height.** In one chunk, our gravel against the game's, in 32-block bands:
-ours 140 / 35 / 98 / 274 from y -64 upward, the game's 0 / 18 / 50 / 2. The game has **no gravel at all below y
--33** in a chunk whose deep is deepslate, and almost none above 31 either: its gravel lives in the stone layer
-around the surface, and ours is spread over the whole world the height range names. That is the shape of the
-question now - not where our veins start, but why the game's never end up deep.
+**Gravel is still wrong, and the numbers there are too small to read a distribution from.** One chunk holds about
+nine gravel veins, so the band counts (ours 140 / 35 / 98 / 274 from y -64 upward, the game's 0 / 18 / 50 / 2) are a
+handful of veins each, not a distribution, and the earlier note here read a rule into them. What is solid is the
+per-vein comparison: our veins are about the same size as the game's (mean 42 against 33, largest 108 against 110)
+and none of them is in the same place. A single chunk is not enough to say more than that; a measurement over many
+chunks, counting veins rather than blocks, is what would.
 
 **A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
 sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the
