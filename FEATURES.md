@@ -371,6 +371,12 @@ chunk from **98.46% to 98.72%**, the class from 98.95% to 99.21%, and the 9,025 
 The surface band was the worst number in every measurement this generator had - 86 to 88% while everything else was
 98 to 99% - and it was one missing block on top of the ground.
 
+`DS_SKIP` also takes `*` with a band, which drops every position in that band whatever the game has there, so a
+structure's whole volume can leave the comparison instead of just the blocks it is built from. Dropping y -16..15 -
+the band the trial chambers occupy - leaves 3,237,557 blocks of which **99.19%** match, against 98.72% over all of
+them. Outside the chamber's band this generator's terrain is within half a point of the jar's, and the chamber is
+the one stage in that band that does not exist here.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state

@@ -649,7 +649,8 @@ fn main() {
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
                     if skipped.iter().any(|(name, band)| {
-                        name == game && band.is_none_or(|(low, high)| y >= low && y <= high)
+                        (name == game || name == "*")
+                            && band.is_none_or(|(low, high)| y >= low && y <= high)
                     }) {
                         continue;
                     }
