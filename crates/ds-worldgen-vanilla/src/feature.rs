@@ -49,10 +49,11 @@ impl Tags {
             for item in values {
                 // An entry is either an id or an object naming one; a tag that names another tag keeps the
                 // reference and is expanded once every tag has been read.
-                let id = item
-                    .as_str()
-                    .map(str::to_owned)
-                    .or_else(|| item.get("id").and_then(ds_json::Value::as_str).map(str::to_owned));
+                let id = item.as_str().map(str::to_owned).or_else(|| {
+                    item.get("id")
+                        .and_then(ds_json::Value::as_str)
+                        .map(str::to_owned)
+                });
                 if let Some(id) = id {
                     blocks.push(id);
                 }
@@ -72,23 +73,28 @@ impl Tags {
     }
 
     /// Collect the ids a tag covers, following a tag that names another tag.
-fn expand(tags: &BTreeMap<String, Vec<String>>, name: &str, into: &mut Vec<String>, depth: usize) {
-    // A pack could name tags in a circle; a depth cap ends it without trusting the pack.
-    if depth > 8 {
-        return;
-    }
-    let Some(values) = tags.get(name) else {
-        return;
-    };
-    for value in values {
-        match value.strip_prefix('#') {
-            Some(inner) => Self::expand(tags, inner, into, depth + 1),
-            None => into.push(value.clone()),
+    fn expand(
+        tags: &BTreeMap<String, Vec<String>>,
+        name: &str,
+        into: &mut Vec<String>,
+        depth: usize,
+    ) {
+        // A pack could name tags in a circle; a depth cap ends it without trusting the pack.
+        if depth > 8 {
+            return;
+        }
+        let Some(values) = tags.get(name) else {
+            return;
+        };
+        for value in values {
+            match value.strip_prefix('#') {
+                Some(inner) => Self::expand(tags, inner, into, depth + 1),
+                None => into.push(value.clone()),
+            }
         }
     }
-}
 
-/// Whether a block is in a tag.
+    /// Whether a block is in a tag.
     #[must_use]
     pub fn contains(&self, tag: &str, block: &str) -> bool {
         self.tags
@@ -393,7 +399,8 @@ impl Modifier {
                 value
                     .get("chance")
                     .and_then(ds_json::Value::as_f64)
-                    .ok_or_else(|| "a rarity filter has no chance".to_owned())? as f32,
+                    .ok_or_else(|| "a rarity filter has no chance".to_owned())?
+                    as f32,
             )),
             "minecraft:in_square" => Ok(Modifier::InSquare),
             "minecraft:height_range" => Ok(Modifier::HeightRange(HeightProvider::parse(
@@ -402,7 +409,9 @@ impl Modifier {
                     .ok_or_else(|| "a height range has no height".to_owned())?,
             )?)),
             "minecraft:biome" => Ok(Modifier::Biome),
-            other => Err(format!("{other} is not a placement modifier this reads yet")),
+            other => Err(format!(
+                "{other} is not a placement modifier this reads yet"
+            )),
         }
     }
 }
@@ -436,10 +445,7 @@ impl PlacedFeature {
             .iter()
             .map(Modifier::parse)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            feature,
-            modifiers,
-        })
+        Ok(Self { feature, modifiers })
     }
 }
 
@@ -488,7 +494,9 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Ore>, String> {
             }
             Ok(out)
         }
-        other => Err(format!("{other} is not a configured feature this reads yet")),
+        other => Err(format!(
+            "{other} is not a configured feature this reads yet"
+        )),
     }
 }
 
@@ -573,7 +581,10 @@ mod tests {
         ))
         .expect("a placed feature");
         assert_eq!(placed.feature, "minecraft:ore_coal");
-        assert!(matches!(placed.modifiers[0], Modifier::Count(Count::Constant(20))));
+        assert!(matches!(
+            placed.modifiers[0],
+            Modifier::Count(Count::Constant(20))
+        ));
         assert!(matches!(placed.modifiers[1], Modifier::InSquare));
         assert!(matches!(
             placed.modifiers[2],

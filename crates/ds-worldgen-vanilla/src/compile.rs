@@ -374,48 +374,48 @@ pub fn upscale_exact<L: NoiseLookup + ?Sized>(
     z: f64,
     noises: &L,
 ) -> f64 {
-        let mut coordinates = [x, y, z];
-        let mut axes = axes;
-        for (index, axis) in axes.iter_mut().enumerate() {
-            if axis.mode == crate::density::UpscaleMode::CellIndex {
-                coordinates[index] = (coordinates[index] / axis.cell_size).floor();
-                *axis = crate::density::UpscaleAxis {
-                    cell_size: 1.0,
-                    mode: crate::density::UpscaleMode::NearestNeighbor,
-                };
-            }
+    let mut coordinates = [x, y, z];
+    let mut axes = axes;
+    for (index, axis) in axes.iter_mut().enumerate() {
+        if axis.mode == crate::density::UpscaleMode::CellIndex {
+            coordinates[index] = (coordinates[index] / axis.cell_size).floor();
+            *axis = crate::density::UpscaleAxis {
+                cell_size: 1.0,
+                mode: crate::density::UpscaleMode::NearestNeighbor,
+            };
         }
-        let mut starts = [0.0_f64; 3];
-        let mut fractions = [0.0_f64; 3];
-        for (index, axis) in axes.iter().enumerate() {
-            let (start, fraction) = axis.locate(coordinates[index]);
-            starts[index] = start;
-            fractions[index] = fraction;
-        }
-        if fractions.iter().all(|fraction| *fraction == 0.0) {
-            return eval(input, starts[0], starts[1], starts[2], noises);
-        }
-        let mut total = 0.0;
-        for corner_x in 0..2 {
-            for corner_y in 0..2 {
-                for corner_z in 0..2 {
-                    let weight = axes[0].weight(fractions[0], corner_x)
-                        * axes[1].weight(fractions[1], corner_y)
-                        * axes[2].weight(fractions[2], corner_z);
-                    if weight == 0.0 {
-                        continue;
-                    }
-                    total += weight
-                        * eval(
-                            input,
-                            starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
-                            starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
-                            starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
-                            noises,
-                        );
+    }
+    let mut starts = [0.0_f64; 3];
+    let mut fractions = [0.0_f64; 3];
+    for (index, axis) in axes.iter().enumerate() {
+        let (start, fraction) = axis.locate(coordinates[index]);
+        starts[index] = start;
+        fractions[index] = fraction;
+    }
+    if fractions.iter().all(|fraction| *fraction == 0.0) {
+        return eval(input, starts[0], starts[1], starts[2], noises);
+    }
+    let mut total = 0.0;
+    for corner_x in 0..2 {
+        for corner_y in 0..2 {
+            for corner_z in 0..2 {
+                let weight = axes[0].weight(fractions[0], corner_x)
+                    * axes[1].weight(fractions[1], corner_y)
+                    * axes[2].weight(fractions[2], corner_z);
+                if weight == 0.0 {
+                    continue;
                 }
+                total += weight
+                    * eval(
+                        input,
+                        starts[0] + f64::from(corner_x as u8) * axes[0].cell_size,
+                        starts[1] + f64::from(corner_y as u8) * axes[1].cell_size,
+                        starts[2] + f64::from(corner_z as u8) * axes[2].cell_size,
+                        noises,
+                    );
             }
         }
+    }
     total
 }
 
@@ -445,10 +445,21 @@ pub trait NoiseLookup {
     ) -> f64 {
         let shift_x = eval(shift_x, x, y, z, self);
         let shift_z = eval(shift_z, x, y, z, self);
-        self.noise_value(index, x * xz_scale + shift_x, y * y_scale, z * xz_scale + shift_z)
+        self.noise_value(
+            index,
+            x * xz_scale + shift_x,
+            y * y_scale,
+            z * xz_scale + shift_z,
+        )
     }
     /// The blended noise's value.
-    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64;
+    fn blended(
+        &self,
+        parameters: ds_noise::blended::BlendParameters,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64;
     /// The End's outer island field.
     fn end_islands(&self, x: f64, z: f64) -> f64;
     /// An upscale node's value at a block position.
@@ -469,10 +480,17 @@ pub trait NoiseLookup {
 
 impl NoiseLookup for NoiseSet {
     fn noise_value(&self, index: usize, x: f64, y: f64, z: f64) -> f64 {
-        self.field(index).map_or(0.0, |noise| f64::from(noise.at(x, y, z)))
+        self.field(index)
+            .map_or(0.0, |noise| f64::from(noise.at(x, y, z)))
     }
 
-    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64 {
+    fn blended(
+        &self,
+        parameters: ds_noise::blended::BlendParameters,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
         f64::from(self.blended_value(parameters, x, y, z))
     }
 
@@ -610,9 +628,7 @@ pub fn eval<L: NoiseLookup + ?Sized>(node: &Node, x: f64, y: f64, z: f64, noises
             y_scale,
             shift_x,
             shift_z,
-        } => {
-            noises.noise_node(*field, *xz_scale, *y_scale, shift_x, shift_z, x, y, z)
-        }
+        } => noises.noise_node(*field, *xz_scale, *y_scale, shift_x, shift_z, x, y, z),
         Node::Shift { field, swap } => {
             if *swap {
                 noises.noise_value(*field, z * 0.25, x * 0.25, 0.0) * 4.0

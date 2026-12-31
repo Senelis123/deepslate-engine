@@ -21,10 +21,10 @@ use ds_chunk::decode_chunk as decode_sections;
 use ds_nbt::Tag;
 use ds_worldgen_vanilla::aquifer::{Fluid, Substance};
 use ds_worldgen_vanilla::carver::parse_config;
-use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::carving::{
     CarveStats, CarverGeometry, CarvingMask, carve, generate_carving_mask,
 };
+use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::compile::{compile, eval};
 use ds_worldgen_vanilla::generate::VanillaStages;
 use ds_worldgen_vanilla::provider::AnchorContext;
@@ -123,9 +123,9 @@ fn main() {
     // The carvers a source chunk starts come from the biome at that chunk's corner, sampled in quart coordinates
     // (the game asks for quart x, zero, quart z, which is the chunk's minimum block column at height zero), and
     // the order of that biome's carver list is part of the seed.
-    let parameters = parameters_path.as_ref().map(|path| {
-        load_parameter_list(path).expect("the parameter list")
-    });
+    let parameters = parameters_path
+        .as_ref()
+        .map(|path| load_parameter_list(path).expect("the parameter list"));
     let axes = [
         "temperature",
         "vegetation",
@@ -166,7 +166,9 @@ fn main() {
                 // because the index in the biome's carver list is part of the seed, so it goes in with a
                 // probability of zero: the draw happens and nothing is carved.
                 match parse_config(&carver_value) {
-                    Ok(config) => carvers_here.push((config.probability, CarverGeometry::from(&config))),
+                    Ok(config) => {
+                        carvers_here.push((config.probability, CarverGeometry::from(&config)))
+                    }
                     Err(_) => {
                         let placeholder = parse_config(
                             &ds_json::parse(
@@ -307,7 +309,11 @@ fn main() {
                         }
                     };
                     for (index, (probability, geometry)) in list.iter().enumerate() {
-                        random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
+                        random.set_large_feature_seed(
+                            world_seed + index as i64,
+                            source.0,
+                            source.1,
+                        );
                         if random.next_float() > *probability {
                             continue;
                         }
@@ -361,7 +367,11 @@ fn main() {
         let chunk_z = coordinate(&root, "zPos");
         let substances = stages.substances(
             (chunk_x, chunk_z_for_mask),
-            if carvers.is_empty() { None } else { Some(&mask) },
+            if carvers.is_empty() {
+                None
+            } else {
+                Some(&mask)
+            },
         );
         let span = usize::try_from(stages.max_y() - stages.min_y()).expect("a positive span");
         for section in &sections {

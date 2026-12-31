@@ -8,13 +8,13 @@
 //! Nothing here decides a block the pass did not touch: a solid block the rules say nothing about stays stone,
 //! which is the state the game's own noise column starts from.
 
+use crate::NoiseSet;
 use crate::aquifer::Substance;
 use crate::carving::CarvingMask;
 use crate::climate::{BiomeEntry, TargetPoint, nearest_biome, quantize};
 use crate::compile::{Node, eval};
 use crate::provider::AnchorContext;
 use crate::surface::{Block, Column, Conditions, Context, Rule, Rules, build_column};
-use crate::NoiseSet;
 use ds_noise::seed::WorldNoise;
 
 /// The stone a solid block is when the rules say nothing about it, which is what the game's noise column holds.
@@ -137,14 +137,15 @@ impl SurfaceInputs<'_> {
                 };
                 build_column(&mut column, self.root_rule, self.rules, self.conditions);
                 for index in 0..height {
-                    out[base + index] = column.placed[index].clone().or_else(|| {
-                        match substances[base + index] {
-                            Substance::Solid => Some(STONE.to_owned()),
-                            Substance::Water => Some("minecraft:water".to_owned()),
-                            Substance::Lava => Some("minecraft:lava".to_owned()),
-                            Substance::Air => None,
-                        }
-                    });
+                    out[base + index] =
+                        column.placed[index]
+                            .clone()
+                            .or_else(|| match substances[base + index] {
+                                Substance::Solid => Some(STONE.to_owned()),
+                                Substance::Water => Some("minecraft:water".to_owned()),
+                                Substance::Lava => Some("minecraft:lava".to_owned()),
+                                Substance::Air => None,
+                            });
                 }
             }
         }
@@ -161,23 +162,30 @@ impl SurfaceInputs<'_> {
         }
         let mut values = [0_i64; 6];
         for (index, axis) in self.axes.iter().enumerate() {
-            let value = eval(axis, f64::from(block_x), f64::from(top), f64::from(block_z), self.noises);
+            let value = eval(
+                axis,
+                f64::from(block_x),
+                f64::from(top),
+                f64::from(block_z),
+                self.noises,
+            );
             values[index] = quantize(value as f32);
         }
         let target = TargetPoint::new(
             values[0], values[1], values[2], values[3], values[4], values[5],
         );
-        nearest_biome(self.parameters, &target)
-            .map_or_else(|| "minecraft:plains".to_owned(), |entry| entry.biome.clone())
+        nearest_biome(self.parameters, &target).map_or_else(
+            || "minecraft:plains".to_owned(),
+            |entry| entry.biome.clone(),
+        )
     }
 
     /// The surface depth the pack's conditions count: a noise, a floor of three, and a quarter-block jitter from
     /// the world's own positional random.
     fn surface_depth(&self, block_x: i32, block_z: i32, world: Option<&WorldNoise>) -> i32 {
-        let noise = self
-            .noises
-            .get("minecraft:surface")
-            .map_or(0.0, |noise| f64::from(noise.at(f64::from(block_x), 0.0, f64::from(block_z))));
+        let noise = self.noises.get("minecraft:surface").map_or(0.0, |noise| {
+            f64::from(noise.at(f64::from(block_x), 0.0, f64::from(block_z)))
+        });
         let jitter = world.map_or(0.0, |world| {
             world.positional_at(block_x, 0, block_z).next_double()
         });
@@ -188,7 +196,9 @@ impl SurfaceInputs<'_> {
     fn surface_secondary(&self, block_x: i32, block_z: i32) -> f64 {
         self.noises
             .get("minecraft:surface_secondary")
-            .map_or(0.0, |noise| f64::from(noise.at(f64::from(block_x), 0.0, f64::from(block_z))))
+            .map_or(0.0, |noise| {
+                f64::from(noise.at(f64::from(block_x), 0.0, f64::from(block_z)))
+            })
     }
 }
 

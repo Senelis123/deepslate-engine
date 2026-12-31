@@ -16,9 +16,9 @@ use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampli
 use crate::carving::{CarveStats, CarverGeometry, CarvingMask, generate_carving_mask};
 use std::cell::RefCell;
 
-use crate::compile::{NoiseLookup, Node, compile, eval};
-use crate::provider::AnchorContext;
 use crate::climate::BiomeEntry;
+use crate::compile::{Node, NoiseLookup, compile, eval};
+use crate::provider::AnchorContext;
 use crate::surface::{Conditions, Rule, Rules, insert, parse_rule, parse_test};
 use crate::surface_pass::SurfaceInputs;
 use crate::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
@@ -112,7 +112,6 @@ impl std::fmt::Debug for VanillaStages {
     }
 }
 
-
 /// A chunk's noise values, sampled on the cell grid and interpolated between corners.
 ///
 /// The game does not sample a noise per block. It samples it at the corners of a cell grid - every four blocks in
@@ -139,7 +138,6 @@ impl<'a> CellNoise<'a> {
             grids: RefCell::new(Vec::new()),
         }
     }
-
 }
 
 impl<'a> CellNoise<'a> {
@@ -162,7 +160,11 @@ impl<'a> CellNoise<'a> {
     ///
     /// A plain vector searched by key rather than a map: a chunk uses a couple of dozen of these, and hashing a
     /// five-part key once per block costs more than comparing a few dozen entries.
-    fn grid_index(&self, key: (usize, u64, u64, usize, usize), build: impl Fn(f64, f64, f64) -> f64) -> usize {
+    fn grid_index(
+        &self,
+        key: (usize, u64, u64, usize, usize),
+        build: impl Fn(f64, f64, f64) -> f64,
+    ) -> usize {
         let mut grids = self.grids.borrow_mut();
         if let Some(index) = grids.iter().position(|(candidate, _)| *candidate == key) {
             return index;
@@ -211,7 +213,13 @@ impl NoiseLookup for CellNoise<'_> {
         self.noises.noise_value(index, x, y, z)
     }
 
-    fn blended(&self, parameters: ds_noise::blended::BlendParameters, x: f64, y: f64, z: f64) -> f64 {
+    fn blended(
+        &self,
+        parameters: ds_noise::blended::BlendParameters,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> f64 {
         self.noises.blended(parameters, x, y, z)
     }
 
@@ -323,16 +331,18 @@ impl VanillaStages {
             let value = aquifers
                 .get(name)
                 .ok_or_else(|| format!("the settings name no aquifer {name}"))?;
-            compiled.push(compile(value, &functions, &noises).map_err(|e| format!("{name}: {e:?}"))?);
+            compiled
+                .push(compile(value, &functions, &noises).map_err(|e| format!("{name}: {e:?}"))?);
         }
         let density = settings
             .router
             .get("final_density")
             .ok_or_else(|| "the settings have no final_density".to_owned())?;
-        let density =
-            compile(density, &functions, &noises).map_err(|error| format!("final_density: {error:?}"))?;
-        let [barrier, floodedness, spread, lava, exclusion, surface_level]: [Node; 6] =
-            compiled.try_into().map_err(|_| "six aquifer nodes".to_owned())?;
+        let density = compile(density, &functions, &noises)
+            .map_err(|error| format!("final_density: {error:?}"))?;
+        let [barrier, floodedness, spread, lava, exclusion, surface_level]: [Node; 6] = compiled
+            .try_into()
+            .map_err(|_| "six aquifer nodes".to_owned())?;
         // The surface rule set: every rule file the pack holds, then the one the settings name. Loading them here
         // means a pack with a rule or a condition this code cannot read fails at load, loudly, rather than at
         // generation time.
@@ -362,15 +372,25 @@ impl VanillaStages {
             Some(value) => parse_rule(value)?,
             None => return Err("the settings name no material rule".to_owned()),
         };
-        let axes = ["temperature", "vegetation", "continents", "erosion", "depth", "ridges"]
-            .map(|name| {
-                settings.router.get(name).map_or_else(
-                    || Err(format!("the settings have no {name}")),
-                    |value| compile(value, &functions, &noises).map_err(|error| format!("{name}: {error:?}")),
-                )
-            })
-            .into_iter()
-            .collect::<Result<Vec<_>, _>>()?;
+        let axes = [
+            "temperature",
+            "vegetation",
+            "continents",
+            "erosion",
+            "depth",
+            "ridges",
+        ]
+        .map(|name| {
+            settings.router.get(name).map_or_else(
+                || Err(format!("the settings have no {name}")),
+                |value| {
+                    compile(value, &functions, &noises)
+                        .map_err(|error| format!("{name}: {error:?}"))
+                },
+            )
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
         let axes: [Node; 6] = axes.try_into().map_err(|_| "six climate axes".to_owned())?;
         let preliminary_surface = compile(
             &ds_json::Value::String("minecraft:overworld/preliminary_surface_level".to_owned()),
@@ -503,16 +523,45 @@ impl VanillaStages {
         );
         let skip = skip_sampling_above_y(highest);
         let cell = CellNoise::new(&self.noises, chunk, self.min_y, self.max_y);
-        let floodedness =
-            |x: i32, y: i32, z: i32| eval(&self.floodedness, f64::from(x), f64::from(y), f64::from(z), &cell);
-        let spread =
-            |x: i32, y: i32, z: i32| eval(&self.spread, f64::from(x), f64::from(y), f64::from(z), &cell);
-        let barrier =
-            |x: i32, y: i32, z: i32| eval(&self.barrier, f64::from(x), f64::from(y), f64::from(z), &cell);
-        let lava =
-            |x: i32, y: i32, z: i32| eval(&self.lava, f64::from(x), f64::from(y), f64::from(z), &cell);
-        let exclusion =
-            |x: i32, y: i32, z: i32| eval(&self.exclusion, f64::from(x), f64::from(y), f64::from(z), &cell);
+        let floodedness = |x: i32, y: i32, z: i32| {
+            eval(
+                &self.floodedness,
+                f64::from(x),
+                f64::from(y),
+                f64::from(z),
+                &cell,
+            )
+        };
+        let spread = |x: i32, y: i32, z: i32| {
+            eval(
+                &self.spread,
+                f64::from(x),
+                f64::from(y),
+                f64::from(z),
+                &cell,
+            )
+        };
+        let barrier = |x: i32, y: i32, z: i32| {
+            eval(
+                &self.barrier,
+                f64::from(x),
+                f64::from(y),
+                f64::from(z),
+                &cell,
+            )
+        };
+        let lava = |x: i32, y: i32, z: i32| {
+            eval(&self.lava, f64::from(x), f64::from(y), f64::from(z), &cell)
+        };
+        let exclusion = |x: i32, y: i32, z: i32| {
+            eval(
+                &self.exclusion,
+                f64::from(x),
+                f64::from(y),
+                f64::from(z),
+                &cell,
+            )
+        };
         let factory = self
             .noises
             .world()
@@ -541,7 +590,13 @@ impl VanillaStages {
                     let density = if carved {
                         0.0
                     } else {
-                        eval(&self.density, f64::from(block_x), f64::from(y), f64::from(block_z), &cell)
+                        eval(
+                            &self.density,
+                            f64::from(block_x),
+                            f64::from(y),
+                            f64::from(block_z),
+                            &cell,
+                        )
                     };
                     out.push(aquifer.substance(block_x, y, block_z, density));
                 }

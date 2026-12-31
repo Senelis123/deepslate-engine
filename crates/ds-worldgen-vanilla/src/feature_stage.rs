@@ -319,9 +319,8 @@ impl FeatureStage {
                 };
                 // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here
                 // does not move another one's draws.
-                let feature_seed = seed_override.unwrap_or(
-                    decoration_seed + index as i64 + 10_000 * step_index as i64,
-                );
+                let feature_seed = seed_override
+                    .unwrap_or(decoration_seed + index as i64 + 10_000 * step_index as i64);
                 let mut random = R::from_seed(feature_seed);
                 if std::env::var("DS_ORE_DEBUG").is_ok() {
                     println!("  {id} modifiers {:?}", placed.modifiers);
@@ -426,7 +425,8 @@ impl FeatureStage {
             let y = lerp(f64::from(along), min_y, max_y);
             let z = lerp(f64::from(along), min_z, max_z);
             let drawn = random.next_double() * f64::from(size) / 16.0;
-            let radius = ((f64::from((std::f32::consts::PI * along).sin()) + 1.0) * drawn + 1.0) / 2.0;
+            let radius =
+                ((f64::from((std::f32::consts::PI * along).sin()) + 1.0) * drawn + 1.0) / 2.0;
             widest = widest.max(radius);
             steps.push((x, y, z, radius));
         }
@@ -624,7 +624,11 @@ impl FromSeed for LegacyRandom {
 }
 
 /// A height from a provider, with the draws the game makes.
-fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: &AnchorContext) -> i32 {
+fn sample_height<R: Draw>(
+    provider: &HeightProvider,
+    random: &mut R,
+    anchor: &AnchorContext,
+) -> i32 {
     let between = |random: &mut R, low: i32, high: i32| -> i32 {
         if high < low {
             return low;
@@ -750,7 +754,7 @@ fn id_for(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{sample_height, AnchorContext, HeightProvider, LegacyRandom};
+    use super::{AnchorContext, HeightProvider, LegacyRandom, sample_height};
     use crate::feature::VerticalAnchor;
 
     /// The heights the game's own providers draw, from `TrapezoidProbe.java`: `RandomSource.create(987654321L)`

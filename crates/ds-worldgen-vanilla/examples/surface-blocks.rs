@@ -244,17 +244,15 @@ fn main() {
         let before = blocks.clone();
         // A sweep over the seed chain: for one placed feature, try every (index, step) around the chunk's
         // decoration seed and report which reproduces the game's blocks, if any does.
-        if let (Ok(sweep), Ok(name)) = (
-            std::env::var("DS_SWEEP"),
-            std::env::var("DS_SWEEP_NAME"),
-        ) {
+        if let (Ok(sweep), Ok(name)) = (std::env::var("DS_SWEEP"), std::env::var("DS_SWEEP_NAME")) {
             let span = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
             let mut game: Vec<(i32, i32, i32)> = Vec::new();
             for z in 0..16_i32 {
                 for x in 0..16_i32 {
                     for y in stages.min_y()..stages.max_y() {
-                        let Some(section) =
-                            sections.iter().find(|section| i32::from(section.y) == y >> 4)
+                        let Some(section) = sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
                         else {
                             continue;
                         };
@@ -343,8 +341,7 @@ fn main() {
                         let column = ((z as usize) * 16 + x as usize) * height;
                         let at =
                             column + usize::try_from(y - stages.min_y()).expect("inside the span");
-                        blocks[at] = area
-                            .state(chunk_x * 16 + x, y, chunk_z * 16 + z);
+                        blocks[at] = area.state(chunk_x * 16 + x, y, chunk_z * 16 + z);
                     }
                 }
             }
@@ -391,12 +388,16 @@ fn main() {
                 };
                 let _ = &game_column;
                 for y in stages.min_y()..stages.max_y() {
-                    let Some(section) = sections.iter().find(|section| i32::from(section.y) == y >> 4) else {
+                    let Some(section) = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                    else {
                         continue;
                     };
                     let game = section.name_at(x, y & 15, z);
                     let column = ((z as usize) * 16 + x as usize) * height;
-                    let index = column + usize::try_from(y - stages.min_y()).expect("inside the span");
+                    let index =
+                        column + usize::try_from(y - stages.min_y()).expect("inside the span");
                     let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
                     let same = ours == game;
                     if y <= top && (top - y) < 12 {
@@ -521,9 +522,7 @@ fn main() {
             for (x, y, z) in &our_positions {
                 let nearest = game_positions
                     .iter()
-                    .min_by_key(|(gx, gy, gz)| {
-                        (gx - x).abs() + (gy - y).abs() + (gz - z).abs()
-                    });
+                    .min_by_key(|(gx, gy, gz)| (gx - x).abs() + (gy - y).abs() + (gz - z).abs());
                 if let Some((gx, gy, gz)) = nearest {
                     *offsets.entry((gx - x, gy - y, gz - z)).or_default() += 1;
                 }

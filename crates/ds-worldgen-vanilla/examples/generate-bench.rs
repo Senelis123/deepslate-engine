@@ -38,7 +38,9 @@ fn run(
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let (Some(pack), Some(seed)) = (arguments.next(), arguments.next()) else {
-        eprintln!("usage: generate-bench <pack>/data/minecraft/worldgen <seed> [chunks] [carver ids]");
+        eprintln!(
+            "usage: generate-bench <pack>/data/minecraft/worldgen <seed> [chunks] [carver ids]"
+        );
         return;
     };
     let world_seed: i64 = seed.parse().expect("a world seed");
@@ -46,9 +48,9 @@ fn main() {
         .next()
         .and_then(|value| value.parse().ok())
         .unwrap_or(64);
-    let carver_ids: Vec<String> = arguments
-        .next()
-        .map_or_else(Vec::new, |value| value.split(',').map(str::to_owned).collect());
+    let carver_ids: Vec<String> = arguments.next().map_or_else(Vec::new, |value| {
+        value.split(',').map(str::to_owned).collect()
+    });
     let pack = PathBuf::from(pack);
 
     let started = Instant::now();
@@ -59,7 +61,8 @@ fn main() {
         stages.rules().len(),
         stages.conditions().len(),
         match stages.root_rule() {
-            ds_worldgen_vanilla::surface::Rule::Sequence(items) => format!("sequence of {}", items.len()),
+            ds_worldgen_vanilla::surface::Rule::Sequence(items) =>
+                format!("sequence of {}", items.len()),
             other => format!("{other:?}").chars().take(40).collect(),
         }
     );
@@ -86,8 +89,7 @@ fn main() {
     let side = (f64::from(chunks).sqrt().ceil()) as i32;
     let started_all = Instant::now();
     let per_worker = if threads == 1 {
-        let (mask_seconds, block_seconds, blocks) =
-            run(&stages, &carvers, chunks, side);
+        let (mask_seconds, block_seconds, blocks) = run(&stages, &carvers, chunks, side);
         (mask_seconds, block_seconds, blocks)
     } else {
         let mut results = Vec::new();

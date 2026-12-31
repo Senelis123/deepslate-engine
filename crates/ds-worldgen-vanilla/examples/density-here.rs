@@ -10,7 +10,9 @@
 use std::path::PathBuf;
 
 use ds_worldgen_vanilla::compile::{compile, eval};
-use ds_worldgen_vanilla::{DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings};
+use ds_worldgen_vanilla::{
+    DensityFunctions, NoiseSet, load_noise_definitions, load_noise_settings,
+};
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
@@ -31,7 +33,10 @@ fn main() {
         compile(&settings.router["final_density"], &functions, &noises).expect("final density");
     let text = std::fs::read_to_string(&points).expect("the points file");
     for line in text.lines() {
-        let numbers: Vec<f64> = line.split_whitespace().filter_map(|p| p.parse().ok()).collect();
+        let numbers: Vec<f64> = line
+            .split_whitespace()
+            .filter_map(|p| p.parse().ok())
+            .collect();
         if numbers.len() < 3 {
             continue;
         }

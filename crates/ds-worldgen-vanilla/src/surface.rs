@@ -263,8 +263,7 @@ pub fn parse_test(value: &Value) -> Result<Test, String> {
         "minecraft:water" => Ok(Test::Water {
             offset: field(value, "offset")?
                 .as_i64()
-                .ok_or_else(|| "offset is not a number".to_owned())?
-                as i32,
+                .ok_or_else(|| "offset is not a number".to_owned())? as i32,
             surface_depth_multiplier: field(value, "surface_depth_multiplier")?
                 .as_i64()
                 .ok_or_else(|| "surface_depth_multiplier is not a number".to_owned())?
@@ -373,8 +372,8 @@ impl Test {
             } => {
                 // The game adds the stone depth to the position and the surface depth to the anchor; the two are
                 // not on the same side of the comparison, which is easy to get backwards.
-                let height =
-                    anchor.resolve(&ctx.anchor_context()) + ctx.surface_depth() * surface_depth_multiplier;
+                let height = anchor.resolve(&ctx.anchor_context())
+                    + ctx.surface_depth() * surface_depth_multiplier;
                 let mut position = ctx.block_y();
                 if *add_stone_depth {
                     position += ctx.stone_depth_above();
@@ -464,7 +463,8 @@ impl Test {
                 if *add_stone_depth {
                     height += ctx.stone_depth_above();
                 }
-                let water = water_height + *offset + ctx.surface_depth() * *surface_depth_multiplier;
+                let water =
+                    water_height + *offset + ctx.surface_depth() * *surface_depth_multiplier;
                 if height >= water {
                     Verdict::Holds
                 } else {
@@ -599,12 +599,7 @@ fn water_height_of(water_height: i32) -> Option<i32> {
 /// read and every one of them has a subtlety: the stone above is reset by air but not by water, the water height
 /// is the first fluid below the last air, the stone below counts from the top of the solid run, and a carved
 /// position takes the aquifer's answer instead of the rule's unless the rule placed something carving leaves.
-pub fn build_column(
-    column: &mut impl Column,
-    rule: &Rule,
-    rules: &Rules,
-    conditions: &Conditions,
-) {
+pub fn build_column(column: &mut impl Column, rule: &Rule, rules: &Rules, conditions: &Conditions) {
     let Some(top) = column.top_index() else {
         return;
     };
@@ -795,7 +790,10 @@ mod tests {
         let conditions = Conditions::new();
         // The fake has one block of stone above, so a floor check with offset 0 holds. The limit here is
         // 1 + 0 offset + 3 surface depth + 3 for the secondary noise at 0 mapped onto 0..6.
-        assert_eq!(stone_depth.verdict(&Fake::default(), &conditions), Verdict::Holds);
+        assert_eq!(
+            stone_depth.verdict(&Fake::default(), &conditions),
+            Verdict::Holds
+        );
         // At the bottom of the secondary noise the limit is only 1 + 0 offset, so three blocks of stone are past it.
         let deep = Fake {
             stone_above: 3,
@@ -803,7 +801,10 @@ mod tests {
             secondary: -1.0,
             ..Fake::default()
         };
-        assert_eq!(stone_depth.verdict(&deep, &conditions), Verdict::DoesNotHold);
+        assert_eq!(
+            stone_depth.verdict(&deep, &conditions),
+            Verdict::DoesNotHold
+        );
         // A column with no water passes the water condition, which is what keeps the underwater rules off dry
         // ground. With water at 62 and the offset at -1 the position has to reach 61.
         assert_eq!(water.verdict(&Fake::default(), &conditions), Verdict::Holds);

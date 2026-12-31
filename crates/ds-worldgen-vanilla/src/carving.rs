@@ -232,9 +232,7 @@ pub fn carve(
                 size,
                 size * room_vertical,
                 mask,
-                |dx, dy, dz, _| {
-                    skip_below_floor(dx, dy, dz, f64::from(floor_level))
-                },
+                |dx, dy, dz, _| skip_below_floor(dx, dy, dz, f64::from(floor_level)),
             );
             stats.rooms += 1;
             tunnels = 1 + random.next_int_bounded(4);
