@@ -344,6 +344,16 @@ sky leaving it too: those sixteen chunks are then **98.41%** with our own terrai
 on the game's. What is left is the snow layer (4,015), our own over-carving outside the chamber (3,624 blocks where
 we have air and the game has rock), and the ores the terrain costs us.
 
+The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
+snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
+inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
+must be able to survive on what is below - and the snow layer is placed where that holds. In the fixture a snowy
+column reads stone 64, dirt 65, dirt 66, **air 67, snow 68**: the snow is not on the ground, it is one above it, in
+all 248 snow columns of that chunk. So the height it is placed at is not simply the top block, and that is what has
+to be settled before this pass is written - the fixture says the game put it where the density terrain topped out,
+before the surface rule took a block off, and that needs confirming against the bytecode before anything is built on
+it.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
