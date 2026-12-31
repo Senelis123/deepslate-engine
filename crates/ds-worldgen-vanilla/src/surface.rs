@@ -340,7 +340,8 @@ pub type Conditions = BTreeMap<String, Test>;
 impl Test {
     /// Ask the condition. `NotRead` means this code does not know, not that it is false.
     // One arm per test kind, and each arm is the condition's own rule written out; splitting them would scatter it.
-    #[allow(clippy::too_many_lines)]
+    // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
+    #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
     #[must_use]
     pub fn verdict(&self, ctx: &dyn Context, conditions: &Conditions) -> Verdict {
         match self {

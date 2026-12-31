@@ -363,7 +363,8 @@ impl FeatureStage {
 
     /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
     // The body is the game's own `place` and `doPlace` in order, and splitting it would hide which draw is which.
-    #[allow(clippy::too_many_lines)]
+    // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
+    #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
     fn place_ore<R: Draw, W: World>(
         &self,
         ore: &Ore,
