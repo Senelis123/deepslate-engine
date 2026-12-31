@@ -92,28 +92,6 @@ impl<'a> CellNoise<'a> {
         }
     }
 
-    fn corner(&self, index: usize, xz_scale: f64, y_scale: f64, shift_x: &Node, shift_z: &Node) -> Vec<f64> {
-        let mut grid = Vec::with_capacity(5 * self.rows * 5);
-        for cell_x in 0..5_i32 {
-            let block_x = f64::from(self.chunk.0 * 16 + cell_x * 4);
-            for row in 0..self.rows {
-                let block_y = f64::from(self.min_y + row as i32 * 8);
-                for cell_z in 0..5_i32 {
-                    let block_z = f64::from(self.chunk.1 * 16 + cell_z * 4);
-                    // The shift terms are part of the sample, so they are evaluated at the corner as well.
-                    let shift_x = eval(shift_x, block_x, block_y, block_z, self.noises);
-                    let shift_z = eval(shift_z, block_x, block_y, block_z, self.noises);
-                    grid.push(self.noises.noise_value(
-                        index,
-                        block_x * xz_scale + shift_x,
-                        block_y * y_scale,
-                        block_z * xz_scale + shift_z,
-                    ));
-                }
-            }
-        }
-        grid
-    }
 }
 
 impl<'a> CellNoise<'a> {
