@@ -15,7 +15,6 @@ use std::path::Path;
 use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y};
 use crate::carving::{CarveStats, CarverGeometry, CarvingMask, generate_carving_mask};
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use crate::compile::{NoiseLookup, Node, compile, eval};
 use crate::provider::AnchorContext;
