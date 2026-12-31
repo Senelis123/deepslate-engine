@@ -35,6 +35,8 @@ fn run(
     (mask_seconds, block_seconds, blocks)
 }
 
+// One run of one benchmark, kept in one place so the timings it prints are read next to the work they measured.
+#[allow(clippy::too_many_lines)]
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let (Some(pack), Some(seed)) = (arguments.next(), arguments.next()) else {
@@ -99,7 +101,7 @@ fn main() {
                 let carvers = &carvers;
                 let pack = &pack;
                 handles.push(scope.spawn(move || {
-                    let own = VanillaStages::load(&pack, world_seed).expect("the vanilla stages");
+                    let own = VanillaStages::load(pack, world_seed).expect("the vanilla stages");
                     let mut mask_seconds = 0.0_f64;
                     let mut block_seconds = 0.0_f64;
                     let mut blocks = 0_usize;

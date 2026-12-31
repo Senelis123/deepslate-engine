@@ -165,11 +165,9 @@ fn main() {
                 // A canyon does not parse as a cave and is not carved here. It still takes its slot in the list,
                 // because the index in the biome's carver list is part of the seed, so it goes in with a
                 // probability of zero: the draw happens and nothing is carved.
-                match parse_config(&carver_value) {
-                    Ok(config) => {
-                        carvers_here.push((config.probability, CarverGeometry::from(&config)))
-                    }
-                    Err(_) => {
+                if let Ok(config) = parse_config(&carver_value) {
+                    carvers_here.push((config.probability, CarverGeometry::from(&config)));
+                } else {
                         let placeholder = parse_config(
                             &ds_json::parse(
                                 &std::fs::read_to_string(pack.join("carver/cave.json"))
@@ -178,8 +176,7 @@ fn main() {
                             .expect("valid json"),
                         )
                         .expect("a readable carver config");
-                        carvers_here.push((0.0, CarverGeometry::from(&placeholder)));
-                    }
+                    carvers_here.push((0.0, CarverGeometry::from(&placeholder)));
                 }
             }
             biome_carvers.insert(name, carvers_here);
