@@ -100,30 +100,64 @@ happens once per chunk rather than once per block.
 
 ## The column pass, as the bytecode runs it
 
-`ChunkTerrainBuilder.fillColumn` is the pass, and it runs top down, once per column:
+`ChunkTerrainBuilder.fillColumn` is the pass, read from its bytecode, and it runs top down once per column. The
+names are ours; the order and the comparisons are the game's:
 
 ```
-updateXZ(x, z, surfaceGradientX, surfaceGradientZ)      // once per column
-stoneDepthAbove = 0; minSurfaceLevel = MIN; waterHeight = MAX; carved = false
-for index from topIndexY down:
-    blockY = column.blockY(index)
-    if carved(index): carved = true                       // a carver removed this block
-    if index <= waterHeight: waterHeight = column.ceilingBelow(index)
-    stoneDepthAbove += 1
-    if not carved: continue
-    stoneDepthBelow = topIndexY - waterHeight + 1
-    updateY(stoneDepthAbove, stoneDepthBelow, minSurfaceLevel, blockY)
-    state = ruleEvaluator.tryApply(x, blockY, z)
-    if carved and (state is null or state is not UNCARVABLE):
-        state = aquifer.computeSubstance(x, blockY, z, 0)   // carved blocks get water or air
-    place state
+updateXZ(x, z, surfaceGradientX, surfaceGradientZ)          // once per column
+stoneAbove = 0; waterHeight = MIN; ceiling = MAX; carvedFirst = false
+for index from topIndexY down to 0:
+    y = blockY(index); carved = mask.isCarved(y)
+    switch column.getBlockForIndex(index):
+      AIR:   stoneAbove = 0; waterHeight = MIN; carvedFirst &= carved
+      fluid: if waterHeight == MIN { waterHeight = y + 1 }
+             place(state); carvedFirst &= carved
+      SOLID: if index <= ceiling { ceiling = column.getCeilingBelowIndex(index) }
+             stoneAbove += 1
+             stoneBelow = index - ceiling + 1
+             updateY(stoneAbove, stoneBelow, waterHeight, y)
+             placed = rule.tryApply(x, y, z)
+             if carved and (placed == null or not placed.is(UNCARVABLE)):
+                 substance = aquifer.computeSubstance(x, y, z, 0.0)
+                 if substance == AIR:   carvedFirst |= stoneAbove == 1; continue
+                 if substance != SOLID: carvedFirst |= stoneAbove == 1; place(substance); continue
+             if carvedFirst:
+                 if placed != null and placed.is(DIRT):
+                     updateY(1, stoneBelow, waterHeight, y)
+                     placed = rule.tryApply(x, y, z)
+                 carvedFirst = false
+             if placed != null: place(placed)
 ```
 
-Two things there are worth knowing before implementing it: the rule is asked only for positions the carvers
-touched or that the pass has already decided are below the surface, and the aquifer has the last word over any
-block a carver removed, which is why a cave under the sea floor is water rather than air. `stoneDepthAbove`
-counts solid blocks above, `stoneDepthBelow` counts from the water ceiling, and `minSurfaceLevel` is what
-`above_preliminary_surface` compares against.
+Five details there are the whole difference between a pass that matches and one that looks like it should:
+
+- **the stone above is reset by air but not by a fluid**, so a block under water still counts the stone above it;
+- **the water height is the first fluid below the last air**, as `y + 1`, and it is what the pack's water
+  conditions compare against - not a block probe;
+- **the stone below counts from the top of the solid run**: `getCeilingBelowIndex` walks down while the blocks are
+  solid and returns the first non-solid index plus one, so a position one block under the ceiling of a cave has
+  `stoneBelow = 1`;
+- **a carved position takes the aquifer's answer** unless the rule placed a block the game's `uncarved` tag
+  protects; a carved position the aquifer calls rock falls through to the rule like any other;
+- **after a carve removed the first stone under a surface, a placed dirt block is asked about again** with the
+  stone above set to one, which is what puts grass back under a cave mouth.
+
+`surface::build_column` is that pass in code, against a `Column` trait shaped like the game's own column: indices
+from the bottom, a three-way air/solid/fluid block, the ceiling index, the carve mask and the aquifer's answer.
+
+## The inputs a column needs
+
+The context answers these, and the game's own sources are worth writing down because none of them is obvious:
+
+- **surface depth**: `(int)(surfaceNoise.get(x, 0, z) * 2.75 + 3.0 + noiseRandom.at(x, 0, z).nextDouble() * 0.25)`,
+  from the pack's `noise/minecraft/surface.json` and the world's positional random factory;
+- **secondary surface noise**: `surfaceSecondaryNoise.get(x, 0, z)`, from `noise/minecraft/surface_secondary.json`;
+- **the gradients**: `getColumnMaxY(x + 1, z) - getColumnMaxY(x - 1, z)` on the neighbouring columns, clamped to the
+  chunk, which is the difference in the top of the terrain rather than anything sampled per block;
+- **the minimum surface level**: the pack's `preliminary_surface_level` density function, sampled per column;
+- **the biome**: the biome at the position, resolved lazily per position rather than per column;
+- **a named noise**: sampled at `(x, y, z)` for a 3D noise and `(x, 0, z)` for a 2D one;
+- **a named random**: the positional factory's `nextFloat` at `(x, y, z)`.
 
 ## The conditions that are not simple comparisons
 
@@ -147,14 +181,12 @@ wherever a carver removed a block.
 
 ## What is not
 
-Running it on a real chunk. The column loop lives in `NoiseBasedChunkGenerator.buildTerrain`, the same method that builds the
-terrain and applies the carving mask, so the surface pass is not a separate stage with its own class - which is
-the first thing to know before looking for one. What is still unread: in what order `buildTerrain` visits
-positions, how
-`stoneDepthAbove` and `stoneDepthBelow` are counted, how `minSurfaceLevel` is sampled, and the evaluator's own
-details for the steep, hole, vertical-gradient and banding tests. The context above and the compile-then-evaluate
-shape are the half that had to be understood first.
+The `Column` implementation over a generated chunk. The pass, the conditions and the counts are the game's; what
+is missing is the wiring that answers the context's questions from our own generator - the surface depth noise and
+its positional draw, the gradients off the neighbouring columns' terrain tops, the minimum surface level, and the
+biome at the position. Until that exists, no block-identity number for the surface pass exists either, and this
+file should not claim one.
 
-The check when it is done is the same as everywhere else in this repository: a chunk the game generated, block
-by block, against ours. Four such chunks are already produced by `scripts/fetch-vanilla-fixtures.sh --world`,
-which is what makes the surface rule checkable at all.
+The check when it does is the same as everywhere else in this repository: a chunk the game generated, block by
+block, against ours. Four such chunks are already produced by `scripts/fetch-vanilla-fixtures.sh --world`, which
+is what makes the surface rule checkable at all.
