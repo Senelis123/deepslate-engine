@@ -344,6 +344,10 @@ sky leaving it too: those sixteen chunks are then **98.41%** with our own terrai
 on the game's. What is left is the snow layer (4,015), our own over-carving outside the chamber (3,624 blocks where
 we have air and the game has rock), and the ores the terrain costs us.
 
+A wider sample says the same: twenty-eight interior chunks (xPos 2..5, zPos 0..6, the same chamber skip) are
+**98.31%** with our own terrain and **99.69%** on the game's, with copper 4970 against the game's 4402 and all 4402
+in the game's places, coal 4907 against 3548 with all 3548, and tuff 30570 against 30369 with 30297.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
