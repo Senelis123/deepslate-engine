@@ -283,6 +283,11 @@ fn main() {
     // says whether a difference in the ore stage is the stage or the terrain under it.
     let game_blocks = std::env::var("DS_ORE_GAME_BLOCKS").is_ok();
     let strip_features = std::env::var("DS_ORE_STRIP_FEATURES").is_ok();
+    // Blocks the game placed that no stage here can: a structure, say. Their positions leave every comparison, so
+    // the number describes the stages that exist instead of the ones that do not.
+    let skipped: Vec<String> = std::env::var("DS_SKIP")
+        .map(|list| list.split(',').map(|name| name.trim().to_owned()).collect())
+        .unwrap_or_default();
     let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
     if game_blocks {
         // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
@@ -623,6 +628,11 @@ fn main() {
                     let index =
                         column + usize::try_from(y - stages.min_y()).expect("inside the span");
                     let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
+                    // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
+                    // the game placed that nothing here could place, and the position leaves the comparison.
+                    if skipped.iter().any(|name| name == game) {
+                        continue;
+                    }
                     let same = ours == game;
                     if y <= top && (top - y) < 12 {
                         game_column.push(game);

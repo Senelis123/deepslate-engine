@@ -325,6 +325,13 @@ layer, 4,015 blocks where the game has snow and we have air (`freeze_top_layer`,
 of the game's coal that our veins did not write. The surface rules themselves are not in that list: `rules only`
 99.41%, and the differences that are left inside the band are the snow layer and the ore blocks.
 
+**With the blocks no stage here can place taken out, the terrain is 97.95%.** `DS_SKIP` names them - `tuff_bricks`,
+`polished_tuff` and the waxed copper a trial chamber is made of - and every position where the game has one leaves
+the comparison, so the number describes the stages that exist. Those sixteen chunks are then **97.95%** instead of
+96.32%, and the same chunks on the game's own terrain stay at 99.71%. What is left in the terrain is cave shape,
+the snow layer, and the ores the terrain costs us: coal is 900 blocks with our terrain against the game's 1817 and
+2556 against 1817 on the game's, so the veins are right and the rock under them is not.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
