@@ -262,9 +262,9 @@ from its sorter, not reconstructed): coal lower goes from 75 blocks at 0% to 16 
 0% to 58 at **100%**, and copper from 0% to 22.5%. Whole chunk with the ore stage: **97.95%** over four chunks and
 97.52% over eight, against 97.62% and 97.22% before.
 
-**Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
-ours in the same place, dirt 100% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,
-gravel 0.4%. Andesite's two attempts land where the game's do, so the seed, the height draw and the vein shape are
+**Which ores agree, one feature at a time** (one chunk, the game's blocks on the right, except where a chunk is too small a sample): andesite lower 95.7% of
+ours in the same place, tuff 99.0%, dirt 100%, coal lower 100%, iron middle 100%, gravel 93.7%, iron small 79.2%
+over eight chunks (one chunk gives it seven blocks, which is not enough to read), copper 22.5%. Andesite's two attempts land where the game's do, so the seed, the height draw and the vein shape are
 right for it; the ores with ten or more attempts a chunk drift, which points at the draws inside a single vein
 rather than at the placement stream.
 
