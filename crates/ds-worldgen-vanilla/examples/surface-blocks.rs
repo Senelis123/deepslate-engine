@@ -150,12 +150,10 @@ fn main() {
     );
 
     // The features: only the ores, and only for the biome the fixture world is in.
-    let tags = pack
-        .parent()
-        .map_or_else(
-            || PathBuf::from("/tmp/packx/data/minecraft/tags/block"),
-            |data| data.join("tags/block"),
-        );
+    let tags = pack.parent().map_or_else(
+        || PathBuf::from("/tmp/packx/data/minecraft/tags/block"),
+        |data| data.join("tags/block"),
+    );
     let features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
         .expect("the feature stage");
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
@@ -706,17 +704,18 @@ fn main() {
     let mut worst: Vec<((String, String), usize)> = differences.into_iter().collect();
     worst.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for ((ours, game), count) in worst.iter().take(10) {
-        let spread = offsets
-            .get(&(ours.clone(), game.clone()))
-            .map_or_else(String::new, |counts| {
-                counts
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, count)| **count > 0)
-                    .map(|(offset, count)| format!("-{offset}:{count}"))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            });
+        let spread =
+            offsets
+                .get(&(ours.clone(), game.clone()))
+                .map_or_else(String::new, |counts| {
+                    counts
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, count)| **count > 0)
+                        .map(|(offset, count)| format!("-{offset}:{count}"))
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                });
         println!("  {count} ours {ours} game {game}  at {spread}");
     }
 }
