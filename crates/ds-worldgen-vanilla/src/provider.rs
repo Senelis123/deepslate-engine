@@ -120,7 +120,9 @@ impl VerticalAnchor {
         match *self {
             VerticalAnchor::Absolute(height) => height,
             VerticalAnchor::AboveBottom(offset) => context.min_y + offset,
-            VerticalAnchor::BelowTop(offset) => context.max_y - offset,
+            // `max_y` is one past the highest block, so the top block is `max_y - 1`: the game's
+            // `belowTop(0)` is 319 in a world of 320, not 320.
+            VerticalAnchor::BelowTop(offset) => context.max_y - 1 - offset,
         }
     }
 }
@@ -212,7 +214,8 @@ mod tests {
         };
         assert_eq!(VerticalAnchor::Absolute(10).resolve(&context), 10);
         assert_eq!(VerticalAnchor::AboveBottom(8).resolve(&context), -56);
-        assert_eq!(VerticalAnchor::BelowTop(0).resolve(&context), 320);
+        // The game's own answer for `belowTop(0)` in a world from -64 to 320, printed by TrapezoidProbe.java.
+        assert_eq!(VerticalAnchor::BelowTop(0).resolve(&context), 319);
     }
 
     #[test]

@@ -205,6 +205,8 @@ line. Measured on the same four chunks:
 | the same, over eight chunks | 97.22% | 99.56% | 87.24% | 98.86% |
 | with the game's feature order, four chunks | 97.95% | 99.42% | 86.72% | 100.00% |
 | with the game's feature order, eight chunks | 97.52% | 99.56% | 87.26% | 98.94% |
+| and the top anchor corrected, four chunks | 98.78% | 99.42% | 86.98% | 100.00% |
+| and the top anchor corrected, eight chunks | 98.23% | 99.56% | 87.39% | 98.94% |
 | no ore stage, over eight chunks | 94.70% | 99.56% | 87.56% | 99.01% |
 
 So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
@@ -245,12 +247,12 @@ used to claim it showed the game skipping a vein; it does not. What is actually 
 land where the game's do for copper, iron, coal and gravel, and dirt - the same code path, a wider vein - matches
 block for block.
 
-**Gravel is still wrong, and the numbers there are too small to read a distribution from.** One chunk holds about
-nine gravel veins, so the band counts (ours 140 / 35 / 98 / 274 from y -64 upward, the game's 0 / 18 / 50 / 2) are a
-handful of veins each, not a distribution, and the earlier note here read a rule into them. What is solid is the
-per-vein comparison: our veins are about the same size as the game's (mean 42 against 33, largest 108 against 110)
-and none of them is in the same place. A single chunk is not enough to say more than that; a measurement over many
-chunks, counting veins rather than blocks, is what would.
+**`below_top` counts from the top block, not from one past it.** `max_y` is one past the highest block, so
+`below_top(0)` is 319 in a world of 320 and not 320. One block is the whole difference between a height range of
+384 values and one of 385, and a different bound draws different heights for every vein: gravel was at 0% and is
+now 319 blocks against the game's 299, mean y -17.0 against -18.2, **93.7% in the same place**. Whole chunk with the
+ore stage goes from 97.95% to **98.78%** over four chunks and from 97.52% to **98.23%** over eight. A test now
+pins the game's own answer for that anchor (319), taken from `TrapezoidProbe.java`.
 
 **A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
 sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the
