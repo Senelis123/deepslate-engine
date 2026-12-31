@@ -162,13 +162,11 @@ fn main() {
     features.with_feature_order(order);
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
     // Every biome the chunk holds, for the runs that want the game's whole decoration rather than one biome's.
-    let biomes: Vec<String> = std::env::var("DS_BIOMES")
-        .map(|list| {
-            list.split(',')
-                .map(|name| format!("minecraft:{}", name.trim().trim_start_matches("minecraft:")))
-                .collect()
-        })
-        .unwrap_or_else(|_| vec![biome.clone()]);
+    let biome_list = std::env::var("DS_BIOMES").unwrap_or_else(|_| biome.clone());
+    let biomes: Vec<String> = biome_list
+        .split(',')
+        .map(|name| format!("minecraft:{}", name.trim().trim_start_matches("minecraft:")))
+        .collect();
     println!(
         "features: min_y {} max_y {}, {} placed ore features, {} biomes, {biome} asks for {}",
         stages.min_y(),
