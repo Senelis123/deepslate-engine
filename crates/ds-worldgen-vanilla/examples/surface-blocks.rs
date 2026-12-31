@@ -685,9 +685,15 @@ fn main() {
             ("minecraft:base_stone_overworld", "minecraft:deepslate"),
             ("minecraft:base_stone_overworld", "minecraft:stone"),
             ("minecraft:stone_ore_replaceables", "minecraft:andesite"),
-            ("minecraft:deepslate_ore_replaceables", "minecraft:deepslate"),
+            (
+                "minecraft:deepslate_ore_replaceables",
+                "minecraft:deepslate",
+            ),
         ] {
-            println!("  tag {tag} holds {block}: {}", features.tag_contains(tag, block));
+            println!(
+                "  tag {tag} holds {block}: {}",
+                features.tag_contains(tag, block)
+            );
         }
     }
     println!("counts by name, ours and the game's:");
