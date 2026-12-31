@@ -364,6 +364,13 @@ those chunks. `ServerLevel.tickPrecipitation` is where the bytecode calls `Biome
 path; the layer the terrain comparison sees is the one the generation left, and it is sometimes one block above the
 ground rather than on it, which is the `MOTION_BLOCKING` heightmap position rather than the top block.
 
+**The pass is written, and it was the whole surface-band deficit.** Each biome's `temperature` is read with the pack,
+and a column whose biome above its motion-blocking top is below 0.15 gets a snow layer there. Against the world the
+26.4.1 jar generated itself, thirty-six interior chunks: the surface band goes from **86.42% to 98.52%**, the whole
+chunk from **98.46% to 98.72%**, the class from 98.95% to 99.21%, and the 9,025 air-to-snow differences are gone.
+The surface band was the worst number in every measurement this generator had - 86 to 88% while everything else was
+98 to 99% - and it was one missing block on top of the ground.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
