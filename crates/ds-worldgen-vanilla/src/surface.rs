@@ -532,70 +532,129 @@ impl Rule {
     }
 }
 
-/// A column the surface pass runs down.
-///
-/// The pass owns the counting (stone above, stone below, the water ceiling) and the context answers the
-/// questions; this trait is where the two meet and where the blocks land.
-pub trait Column: Context {
-    /// Move the context to a height, with the counts the pass has worked out.
-    fn set_position(&mut self, block_y: i32, stone_depth_above: i32, stone_depth_below: i32);
-    /// Whether a carver removed the block at this height.
-    fn carved(&self, block_y: i32) -> bool;
-    /// The height of the water ceiling below this one.
-    fn water_ceiling_below(&self, block_y: i32) -> i32;
-    /// The block the column holds before the surface pass, or nothing if it is air.
-    fn base_block(&self, block_y: i32) -> Option<String>;
-    /// What the aquifer says belongs at a carved position: water, lava, or nothing for air.
-    fn fluid_at(&self, block_y: i32) -> Option<String>;
-    /// Place a block.
-    fn place(&mut self, block_y: i32, state: &str);
+/// What a column holds at one index, in the game's own three-way split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Block {
+    /// Nothing at all.
+    Air,
+    /// Rock, which the surface rule decides the block for.
+    Solid,
+    /// A fluid the aquifer already decided.
+    Fluid(String),
 }
 
-/// Run the surface rule down one column, from `top_y` down to `bottom_y`.
+/// A column the surface pass runs down.
 ///
-/// The order is the game's: the counts are kept as the pass descends, the rule is asked only where the column is
-/// carved or already decided, and a carved block ends up as whatever the aquifer says rather than as whatever the
-/// rule said. That last part is why a cave under the sea floor is water.
+/// This is the game's own shape: the pass walks indices from the top of the column to the bottom, keeping the
+/// counts, and asks this trait what the column holds and where the blocks go. Index 0 is the bottom.
+pub trait Column: Context {
+    /// The index of the topmost block that is not air, or nothing when the column is all air.
+    fn top_index(&self) -> Option<i32>;
+    /// The height an index stands for. The context's own `block_y` is the height being asked about, which is why
+    /// this one is named for the index.
+    fn height_at(&self, index: i32) -> i32;
+    /// What the column holds at an index, before the surface pass.
+    fn block(&self, index: i32) -> Block;
+    /// The index of the topmost solid block of the run that holds this one, which is how the game counts the
+    /// stone below a position.
+    fn ceiling_below_index(&self, index: i32) -> i32;
+    /// Whether a carver removed the block at this index.
+    fn carved(&self, index: i32) -> bool;
+    /// Whether a block the rule placed survives carving. The game keeps such blocks in a tag.
+    fn uncarvable(&self, state: &str) -> bool;
+    /// Whether a state is dirt, which the game asks the rule about again after a carve.
+    fn is_dirt(&self, state: &str) -> bool;
+    /// What the aquifer puts at a carved index.
+    fn aquifer_block(&self, index: i32) -> Block;
+    /// Move the context to a height, with the counts the pass has worked out.
+    fn set_position(&mut self, block_y: i32, stone_depth_above: i32, stone_depth_below: i32);
+    /// Place a block at an index.
+    fn place(&mut self, index: i32, state: &str);
+}
+
+/// Run the surface rule down one column, from its topmost block to the bottom.
+///
+/// This follows the game's own column pass step for step, because the counts it keeps are what the conditions
+/// read and every one of them has a subtlety: the stone above is reset by air but not by water, the water height
+/// is the first fluid below the last air, the stone below counts from the top of the solid run, and a carved
+/// position takes the aquifer's answer instead of the rule's unless the rule placed something carving leaves.
 pub fn build_column(
     column: &mut impl Column,
     rule: &Rule,
     rules: &Rules,
     conditions: &Conditions,
-    top_y: i32,
-    bottom_y: i32,
 ) {
-    let mut stone_depth_above = 0;
-    let mut water_ceiling = i32::MAX;
-    let mut started = false;
-    for block_y in (bottom_y..=top_y).rev() {
-        if !started && column.base_block(block_y).is_some() {
-            // The first solid block from the top is where the surface pass starts: everything above it is air
-            // and everything below it is what the rule is asked about.
-            started = true;
-        }
-        if block_y <= water_ceiling {
-            water_ceiling = column.water_ceiling_below(block_y);
-        }
-        stone_depth_above += 1;
-        if !started {
-            continue;
-        }
-        let stone_depth_below = top_y - water_ceiling + 1;
-        column.set_position(block_y, stone_depth_above, stone_depth_below);
-        let placed = rule.apply(column, rules, conditions);
-        if column.carved(block_y) {
-            let state = match placed {
-                Some(state) if !state.is_empty() => state,
-                _ => match column.fluid_at(block_y) {
-                    Some(fluid) => fluid,
-                    None => continue,
-                },
-            };
-            column.place(block_y, &state);
-            continue;
-        }
-        if let Some(state) = placed {
-            column.place(block_y, &state);
+    let Some(top) = column.top_index() else {
+        return;
+    };
+    let mut stone_above = 0;
+    let mut water_height = i32::MIN;
+    let mut ceiling_index = i32::MAX;
+    // Set when a carve removed the first stone below a surface; the game then asks the rule again about dirt.
+    let mut carved_first = false;
+    for index in (0..=top).rev() {
+        let y = column.height_at(index);
+        let carved = column.carved(index);
+        match column.block(index) {
+            Block::Air => {
+                stone_above = 0;
+                water_height = i32::MIN;
+                carved_first &= carved;
+            }
+            Block::Fluid(state) => {
+                if water_height == i32::MIN {
+                    water_height = y + 1;
+                }
+                column.place(index, &state);
+                carved_first &= carved;
+            }
+            Block::Solid => {
+                if index <= ceiling_index {
+                    ceiling_index = column.ceiling_below_index(index);
+                }
+                stone_above += 1;
+                let stone_below = index - ceiling_index + 1;
+                column.set_position(y, stone_above, stone_below);
+                let mut placed = rule.apply(column, rules, conditions);
+                let mut carved_away = false;
+                if carved {
+                    let survives = match &placed {
+                        Some(state) => column.uncarvable(state),
+                        None => false,
+                    };
+                    if !survives {
+                        match column.aquifer_block(index) {
+                            Block::Air => {
+                                carved_first |= stone_above == 1;
+                                carved_away = true;
+                            }
+                            Block::Fluid(state) => {
+                                carved_first |= stone_above == 1;
+                                column.place(index, &state);
+                                carved_away = true;
+                            }
+                            Block::Solid => {}
+                        }
+                    }
+                }
+                if carved_away {
+                    continue;
+                }
+                if carved_first {
+                    let dirt = match &placed {
+                        Some(state) => column.is_dirt(state),
+                        None => false,
+                    };
+                    if dirt {
+                        column.set_position(y, 1, stone_below);
+                        placed = rule.apply(column, rules, conditions);
+                    }
+                    carved_first = false;
+                }
+                if let Some(state) = placed {
+                    column.place(index, &state);
+                }
+            }
         }
     }
 }
@@ -902,17 +961,21 @@ mod tests {
         y: i32,
         above: i32,
         below: i32,
+        /// The lowest height of the column; index 0 is here.
+        bottom_y: i32,
+        /// The highest solid block; everything above it is air.
         solid_top: i32,
         placed: Vec<(i32, String)>,
     }
 
     impl FakeColumn {
-        fn new(solid_top: i32) -> Self {
+        fn new(solid_top: i32, bottom_y: i32) -> Self {
             Self {
                 fake: Fake::default(),
                 y: solid_top,
                 above: 0,
                 below: 0,
+                bottom_y,
                 solid_top,
                 placed: Vec::new(),
             }
@@ -967,20 +1030,37 @@ mod tests {
             self.above = stone_depth_above;
             self.below = stone_depth_below;
         }
-        fn carved(&self, _block_y: i32) -> bool {
+        fn top_index(&self) -> Option<i32> {
+            Some(self.solid_top - self.bottom_y)
+        }
+        fn height_at(&self, index: i32) -> i32 {
+            self.bottom_y + index
+        }
+        fn block(&self, index: i32) -> Block {
+            if self.height_at(index) <= self.solid_top {
+                Block::Solid
+            } else {
+                Block::Air
+            }
+        }
+        fn ceiling_below_index(&self, _index: i32) -> i32 {
+            // Every block below the top is solid here, so the run starts at the top of the column.
+            self.solid_top - self.bottom_y
+        }
+        fn carved(&self, _index: i32) -> bool {
             false
         }
-        fn water_ceiling_below(&self, block_y: i32) -> i32 {
-            block_y
+        fn uncarvable(&self, _state: &str) -> bool {
+            false
         }
-        fn base_block(&self, block_y: i32) -> Option<String> {
-            (block_y <= self.solid_top).then(|| "minecraft:stone".to_owned())
+        fn is_dirt(&self, state: &str) -> bool {
+            state == "minecraft:dirt"
         }
-        fn fluid_at(&self, _block_y: i32) -> Option<String> {
-            None
+        fn aquifer_block(&self, _index: i32) -> Block {
+            Block::Solid
         }
-        fn place(&mut self, block_y: i32, state: &str) {
-            self.placed.push((block_y, state.to_owned()));
+        fn place(&mut self, index: i32, state: &str) {
+            self.placed.push((self.height_at(index), state.to_owned()));
         }
     }
 
@@ -994,9 +1074,9 @@ mod tests {
         .expect("a sequence");
         let rules = Rules::new();
         let conditions = Conditions::new();
-        let mut column = FakeColumn::new(70);
+        let mut column = FakeColumn::new(70, 64);
         column.fake.min_surface_level = 70;
-        build_column(&mut column, &rule, &rules, &conditions, 70, 64);
+        build_column(&mut column, &rule, &rules, &conditions);
         assert_eq!(
             column.placed.first(),
             Some(&(70, "minecraft:grass_block".to_owned()))
