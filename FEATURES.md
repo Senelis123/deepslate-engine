@@ -281,6 +281,12 @@ and coal - which at identical vein starts writes 57 blocks in a chunk on the gam
 because the earlier features put andesite and tuff where the game leaves plain stone and a coal vein cannot replace
 those.
 
+The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
+**all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
+game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
+and its seed are right, and what is left is its shape: our ellipsoid reaches a little further than the game's, which
+for a size-64 vein is a hundred-odd blocks in a chunk.
+
 **A feature's seed comes from its place in the step's list across every biome, not within one biome.** The game
 sorts every biome's features for a step into one list and numbers that; the ore step's list is 55 entries, not the
 29 a single biome's file shows, because the ice caves bring their own ores. The two agree for the first nine
