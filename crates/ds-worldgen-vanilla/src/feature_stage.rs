@@ -921,8 +921,14 @@ fn walk<R: Draw>(
         // The game's biome filter: the position survives only where the biome there is one of the biomes that hold
         // this feature. A single-biome run has nothing to filter, and answers without asking.
         Modifier::Biome => {
-            let keep = allowed
-                .is_none_or(|names| biome_at(x, y, z).is_some_and(|name| names.contains(&name)));
+            let found = biome_at(x, y, z);
+            let keep = allowed.is_none_or(|names| {
+                let keep = found.as_ref().is_some_and(|name| names.contains(name));
+                if !keep && std::env::var("DS_BIOME_DEBUG").is_ok() {
+                    println!("  drop {x} {y} {z} biome {found:?}");
+                }
+                keep
+            });
             if keep {
                 walk(
                     modifiers,

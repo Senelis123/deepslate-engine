@@ -250,6 +250,48 @@ fn main() {
     let mut printed_details = 0_usize;
     let mut chunks = 0_usize;
     let mut generation = 0.0_f64;
+    // The game's own blocks for every chunk in the region, when the ore stage is asked to run on them instead of on
+    // the terrain this generator produced: a vein's start gate and its targets both read the world, so this is what
+    // says whether a difference in the ore stage is the stage or the terrain under it.
+    let game_blocks = std::env::var("DS_ORE_GAME_BLOCKS").is_ok();
+    let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
+    if game_blocks {
+        // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
+        // from the game's own blocks there instead of from a guess.
+        let directory = std::path::Path::new(&region)
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_default();
+        let mut files = vec![std::path::PathBuf::from(&region)];
+        if let Ok(entries) = std::fs::read_dir(&directory) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(std::ffi::OsStr::to_str) == Some("mca")
+                    && path != std::path::Path::new(&region)
+                {
+                    files.push(path);
+                }
+            }
+        }
+        for file in files {
+            let Ok(bytes) = std::fs::read(&file) else {
+                continue;
+            };
+            let Ok(regions) = ds_trace::read_region(&bytes) else {
+                continue;
+            };
+            for chunk in &regions {
+                let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+                    continue;
+                };
+                let Ok(sections) = decode_sections(&root) else {
+                    continue;
+                };
+                let at = (coordinate(&root, "xPos"), coordinate(&root, "zPos"));
+                game_sections.insert(at, sections);
+            }
+        }
+    }
     for chunk in &raw {
         if limit.is_some_and(|limit| chunks >= limit) {
             break;
@@ -268,6 +310,16 @@ fn main() {
         }
         let chunk_x = coordinate(&root, "xPos");
         let chunk_z = coordinate(&root, "zPos");
+        // A measurement that needs a chunk's whole three-by-three neighbourhood covered (a biome dump that only
+        // holds part of the world, say) can start the comparison at a chunk away from the edge.
+        if let Ok(bounds) = std::env::var("DS_CHUNK_MIN") {
+            let mut parts = bounds.split(',').map(|value| value.trim().parse::<i32>());
+            if let (Some(Ok(min_x)), Some(Ok(min_z))) = (parts.next(), parts.next()) {
+                if chunk_x < min_x || chunk_z < min_z {
+                    continue;
+                }
+            }
+        }
         let started = Instant::now();
         let (mask, _) = stages.mask((chunk_x, chunk_z), &carvers);
         let mut blocks = stages.blocks((chunk_x, chunk_z), Some(&mask));
@@ -336,18 +388,29 @@ fn main() {
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     let neighbour = (chunk_x + dx, chunk_z + dz);
-                    let (neighbour_mask, _) = stages.mask(neighbour, &carvers);
-                    let neighbour_blocks = stages.blocks(neighbour, Some(&neighbour_mask));
+                    let neighbour_blocks = if game_blocks {
+                        Vec::new()
+                    } else {
+                        let (neighbour_mask, _) = stages.mask(neighbour, &carvers);
+                        stages.blocks(neighbour, Some(&neighbour_mask))
+                    };
                     for z in 0..16_i32 {
                         for x in 0..16_i32 {
                             for y in stages.min_y()..stages.max_y() {
                                 let column = ((z as usize) * 16 + x as usize) * height;
                                 let at = column
                                     + usize::try_from(y - stages.min_y()).expect("inside the span");
-                                area.insert(
-                                    (neighbour.0 * 16 + x, y, neighbour.1 * 16 + z),
-                                    neighbour_blocks[at].clone(),
-                                );
+                                let state = if game_blocks {
+                                    game_sections.get(&neighbour).and_then(|sections| {
+                                        sections
+                                            .iter()
+                                            .find(|section| i32::from(section.y) == y >> 4)
+                                            .map(|section| section.name_at(x, y & 15, z).to_owned())
+                                    })
+                                } else {
+                                    neighbour_blocks[at].clone()
+                                };
+                                area.insert((neighbour.0 * 16 + x, y, neighbour.1 * 16 + z), state);
                             }
                         }
                     }
