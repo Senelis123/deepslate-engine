@@ -19,7 +19,7 @@ use crate::feature::{
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
-use ds_noise::xoroshiro::Xoroshiro;
+use ds_noise::xoroshiro::{WorldgenRandom, Xoroshiro};
 
 /// Every ore feature the pack holds, the placed features that ask for them, and the biomes' steps.
 #[derive(Debug)]
@@ -152,10 +152,32 @@ impl FeatureStage {
         // The game's feature random is a Xoroshiro source. DS_LEGACY runs the same code over the legacy generator so
         // the two can be measured against each other while the stage is being brought into line.
         if std::env::var("DS_LEGACY").is_ok() {
-            self.run_steps::<LegacyRandom>(chunk, blocks, steps, only);
+            self.run_steps::<LegacyRandom>(chunk, blocks, steps, only, None);
         } else {
-            self.run_steps::<Xoroshiro>(chunk, blocks, steps, only);
+            self.run_steps::<WorldgenRandom>(chunk, blocks, steps, only, None);
         }
+    }
+
+    /// Run one placed feature with a seed of the caller's choosing, which is how the seed chain is checked against
+    /// the game: if some seed reproduces the game's blocks, the geometry is right and the seeding is not.
+    pub fn apply_seed(
+        &self,
+        chunk: (i32, i32),
+        biome: &str,
+        blocks: &mut [Option<String>],
+        only: &str,
+        seed: i64,
+    ) {
+        let Some(steps) = self.biomes.get(biome) else {
+            return;
+        };
+        self.run_steps::<WorldgenRandom>(chunk, blocks, steps, Some(only), Some(seed));
+    }
+
+    /// The chunk's decoration seed, for a caller that wants to sweep around it.
+    #[must_use]
+    pub fn decoration_seed_of(&self, chunk: (i32, i32)) -> i64 {
+        self.decoration_seed(chunk)
     }
 
     /// Every step of a biome, in order, over one generator.
@@ -165,6 +187,7 @@ impl FeatureStage {
         blocks: &mut [Option<String>],
         steps: &BiomeFeatures,
         only: Option<&str>,
+        seed_override: Option<i64>,
     ) {
         let height = (self.max_y - self.min_y) as usize;
         let anchor = AnchorContext {
@@ -187,69 +210,39 @@ impl FeatureStage {
                 };
                 // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here
                 // does not move another one's draws.
-                let mut random =
-                    R::from_seed(decoration_seed + index as i64 + 10_000 * step_index as i64);
-                let mut positions = vec![origin];
-                for modifier in &placed.modifiers {
-                    positions = match modifier {
-                        Modifier::Count(count) => {
-                            let count = match count {
-                                Count::Constant(value) => *value,
-                                Count::Uniform { min, max } => {
-                                    if *max < *min {
-                                        *min
-                                    } else {
-                                        *min + random.next_int((*max - *min + 1) as u32) as i32
-                                    }
-                                }
-                            };
-                            let mut out = Vec::with_capacity(positions.len() * count.max(0) as usize);
-                            for position in &positions {
-                                for _ in 0..count {
-                                    out.push(*position);
-                                }
-                            }
-                            out
-                        }
-                        Modifier::Rarity(chance) => positions
-                            .into_iter()
-                            .filter(|_| random.next_float() < 1.0 / *chance)
-                            .collect(),
-                        Modifier::InSquare => positions
-                            .into_iter()
-                            .map(|(x, y, z)| {
-                                (
-                                    x + random.next_int(16) as i32,
-                                    y,
-                                    z + random.next_int(16) as i32,
-                                )
-                            })
-                            .collect(),
-                        Modifier::HeightRange(provider) => positions
-                            .into_iter()
-                            .map(|(x, _, z)| (x, sample_height(provider, &mut random, &anchor), z))
-                            .collect(),
-                        // Every position here comes from this biome's own list, so the biome filter keeps them.
-                        Modifier::Biome => positions,
-                    };
-                    if positions.is_empty() {
-                        break;
-                    }
+                let feature_seed = seed_override.unwrap_or(
+                    decoration_seed + index as i64 + 10_000 * step_index as i64,
+                );
+                let mut random = R::from_seed(feature_seed);
+                if std::env::var("DS_ORE_DEBUG").is_ok() {
+                    println!("  {id} modifiers {:?}", placed.modifiers);
                 }
-                for position in positions {
+                // The game's placement is a lazy stream: each position is produced, placed, and only then is the
+                // next one drawn. Expanding every position first and placing afterwards draws the same numbers in
+                // a different order, which puts every vein somewhere else.
+                let mut sink = |position: Position, random: &mut R| {
                     for ore in ores {
-                        self.place_ore(ore, position, chunk, blocks, height, &mut random);
+                        self.place_ore(ore, position, chunk, blocks, height, random);
                     }
-                }
+                };
+                walk(
+                    &placed.modifiers,
+                    0,
+                    origin,
+                    &mut random,
+                    &anchor,
+                    &mut sink,
+                );
             }
         }
     }
 
     /// The chunk's decoration seed, as the game draws it.
     fn decoration_seed(&self, chunk: (i32, i32)) -> i64 {
-        let mut random = Xoroshiro::from_seed(self.world_seed);
-        let first = (random.next_long() as i64) | 1;
-        let second = (random.next_long() as i64) | 1;
+        // The game's own random, whose draws are not the source's: a `nextLong` here is two top-32-bit draws.
+        let mut random = WorldgenRandom::new(self.world_seed);
+        let first = random.next_long() | 1;
+        let second = random.next_long() | 1;
         // The seed is drawn from the chunk's block coordinates, not from the chunk's.
         let block_x = i64::from(chunk.0) * 16;
         let block_z = i64::from(chunk.1) * 16;
@@ -376,6 +369,20 @@ impl FeatureStage {
             }
         }
 
+        let debug = std::env::var("DS_ORE_DEBUG").is_ok();
+        if debug {
+            let alive = steps.iter().filter(|step| step.3 > 0.0).count();
+            let columns_with_spans = lower
+                .iter()
+                .zip(upper.iter())
+                .filter(|(low, _)| **low != i32::MAX)
+                .count();
+            println!(
+                "  vein at {origin:?}: size {size}, half {half}, box {box_size}, steps alive {alive}/{size_usize}, \
+                 tracked x {tracked_min_x}..={tracked_max_x} z {tracked_min_z}..={tracked_max_z}, \
+                 columns with a span {columns_with_spans}"
+            );
+        }
         // Write.
         for offset_x in tracked_min_x..=tracked_max_x {
             for offset_z in tracked_min_z..=tracked_max_z {
@@ -443,6 +450,18 @@ impl Draw for Xoroshiro {
     }
 }
 
+impl Draw for WorldgenRandom {
+    fn next_float(&mut self) -> f32 {
+        Self::next_float(self)
+    }
+    fn next_double(&mut self) -> f64 {
+        Self::next_double(self)
+    }
+    fn next_int(&mut self, bound: u32) -> u32 {
+        Self::next_int_bounded(self, bound as i32) as u32
+    }
+}
+
 impl Draw for LegacyRandom {
     fn next_float(&mut self) -> f32 {
         Self::next_float(self)
@@ -464,6 +483,12 @@ trait FromSeed {
 impl FromSeed for Xoroshiro {
     fn from_seed(seed: i64) -> Self {
         Self::from_seed(seed)
+    }
+}
+
+impl FromSeed for WorldgenRandom {
+    fn from_seed(seed: i64) -> Self {
+        Self::new(seed)
     }
 }
 
@@ -499,6 +524,58 @@ fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: &An
             let other = range - half;
             low + between(random, 0, other) + between(random, 0, half)
         }
+    }
+}
+
+/// Walk one position through the placement modifiers, placing as soon as the last one has run.
+///
+/// This is the game's own order: a stream of positions, each drawn and then handed to the feature before the next
+/// one is drawn. Batching the expansion and placing afterwards draws the same numbers in a different order.
+fn walk<R: Draw>(
+    modifiers: &[Modifier],
+    at: usize,
+    position: Position,
+    random: &mut R,
+    anchor: &AnchorContext,
+    sink: &mut impl FnMut(Position, &mut R),
+) {
+    let Some(modifier) = modifiers.get(at) else {
+        sink(position, random);
+        return;
+    };
+    let (x, y, z) = position;
+    match modifier {
+        Modifier::Count(count) => {
+            let times = match count {
+                Count::Constant(value) => *value,
+                Count::Uniform { min, max } => {
+                    if *max < *min {
+                        *min
+                    } else {
+                        *min + random.next_int((*max - *min + 1) as u32) as i32
+                    }
+                }
+            };
+            for _ in 0..times {
+                walk(modifiers, at + 1, position, random, anchor, sink);
+            }
+        }
+        Modifier::Rarity(chance) => {
+            if random.next_float() < 1.0 / *chance {
+                walk(modifiers, at + 1, position, random, anchor, sink);
+            }
+        }
+        Modifier::InSquare => {
+            let next_x = x + random.next_int(16) as i32;
+            let next_z = z + random.next_int(16) as i32;
+            walk(modifiers, at + 1, (next_x, y, next_z), random, anchor, sink);
+        }
+        Modifier::HeightRange(provider) => {
+            let next_y = sample_height(provider, random, anchor);
+            walk(modifiers, at + 1, (x, next_y, z), random, anchor, sink);
+        }
+        // Every position here comes from this biome's own list, so the biome filter keeps them.
+        Modifier::Biome => walk(modifiers, at + 1, position, random, anchor, sink),
     }
 }
 

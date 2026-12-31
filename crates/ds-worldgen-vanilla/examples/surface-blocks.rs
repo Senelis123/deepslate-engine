@@ -202,6 +202,61 @@ fn main() {
         // The ore stage is off unless asked for: it is not matching the game yet, and a comparison that quietly
         // includes it would report a worse number than the stages under test deserve.
         let before = blocks.clone();
+        // A sweep over the seed chain: for one placed feature, try every (index, step) around the chunk's
+        // decoration seed and report which reproduces the game's blocks, if any does.
+        if let (Ok(sweep), Ok(name)) = (
+            std::env::var("DS_SWEEP"),
+            std::env::var("DS_SWEEP_NAME"),
+        ) {
+            let span = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
+            let mut game: Vec<(i32, i32, i32)> = Vec::new();
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        let Some(section) =
+                            sections.iter().find(|section| i32::from(section.y) == y >> 4)
+                        else {
+                            continue;
+                        };
+                        if section.name_at(x, y & 15, z) == name {
+                            game.push((x, y, z));
+                        }
+                    }
+                }
+            }
+            let decoration = features.decoration_seed_of((chunk_x, chunk_z));
+            let mut best: Option<(usize, i64, i64)> = None;
+            for step in 0..14_i64 {
+                for index in 0..64_i64 {
+                    let seed = decoration + index + 10_000 * step;
+                    let mut trial = before.clone();
+                    features.apply_seed((chunk_x, chunk_z), &biome, &mut trial, &sweep, seed);
+                    let mut overlap = 0_usize;
+                    for z in 0..16_i32 {
+                        for x in 0..16_i32 {
+                            for y in stages.min_y()..stages.max_y() {
+                                let column = ((z as usize) * 16 + x as usize) * span;
+                                let at = column
+                                    + usize::try_from(y - stages.min_y()).expect("inside the span");
+                                if trial[at].as_deref() == Some(name.as_str())
+                                    && game.contains(&(x, y, z))
+                                {
+                                    overlap += 1;
+                                }
+                            }
+                        }
+                    }
+                    if best.is_none_or(|(count, ..)| overlap > count) {
+                        best = Some((overlap, index, step));
+                    }
+                }
+            }
+            println!(
+                "sweep {sweep} for {name}: the game has {} blocks; best overlap {best:?}",
+                game.len()
+            );
+            return;
+        }
         if std::env::var("DS_ORES").is_ok() || only.is_some() {
             features.apply_only(
                 (chunk_x, chunk_z),
@@ -376,6 +431,80 @@ fn main() {
             }
         }
         if let Some(dump) = &dump {
+            // The offset to the nearest block of the same name on the game's side: a stage whose veins are in the
+            // right place shows a spike at zero, and one placed a chunk out shows a spike at sixteen.
+            let mut offsets: BTreeMap<(i32, i32, i32), usize> = BTreeMap::new();
+            for (x, y, z) in &our_positions {
+                let nearest = game_positions
+                    .iter()
+                    .min_by_key(|(gx, gy, gz)| {
+                        (gx - x).abs() + (gy - y).abs() + (gz - z).abs()
+                    });
+                if let Some((gx, gy, gz)) = nearest {
+                    *offsets.entry((gx - x, gy - y, gz - z)).or_default() += 1;
+                }
+            }
+            let mut ranked: Vec<((i32, i32, i32), usize)> = offsets.into_iter().collect();
+            ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+            // The blobs themselves: how many, and how big. A stage whose blobs are the wrong shape shows it here
+            // even when the positions are wrong, and one whose blobs are the right shape does not.
+            let blobs = |positions: &Vec<(i32, i32, i32)>| -> (usize, f64, i32) {
+                let mut seen: std::collections::BTreeSet<(i32, i32, i32)> =
+                    positions.iter().copied().collect();
+                let mut sizes = Vec::new();
+                while let Some(start) = seen.iter().next().copied() {
+                    let mut stack = vec![start];
+                    seen.remove(&start);
+                    let mut size = 0;
+                    while let Some((x, y, z)) = stack.pop() {
+                        size += 1;
+                        for (dx, dy, dz) in [
+                            (1, 0, 0),
+                            (-1, 0, 0),
+                            (0, 1, 0),
+                            (0, -1, 0),
+                            (0, 0, 1),
+                            (0, 0, -1),
+                        ] {
+                            let next = (x + dx, y + dy, z + dz);
+                            if seen.remove(&next) {
+                                stack.push(next);
+                            }
+                        }
+                    }
+                    sizes.push(size);
+                }
+                let total: i32 = sizes.iter().sum();
+                let mean = if sizes.is_empty() {
+                    0.0
+                } else {
+                    f64::from(total) / sizes.len() as f64
+                };
+                (sizes.len(), mean, sizes.iter().copied().max().unwrap_or(0))
+            };
+            let (our_blobs, our_mean, our_max) = blobs(&our_positions);
+            let (game_blobs, game_mean, game_max) = blobs(&game_positions);
+            println!(
+                "  {dump}: ours at {:?}",
+                our_positions.iter().take(6).collect::<Vec<_>>()
+            );
+            println!(
+                "  {dump}: game at {:?}",
+                game_positions.iter().take(6).collect::<Vec<_>>()
+            );
+            println!(
+                "  {dump}: blobs ours {our_blobs} (mean {our_mean:.1}, largest {our_max}) \
+                 game {game_blobs} (mean {game_mean:.1}, largest {game_max})"
+            );
+            println!(
+                "  {dump}: offsets to the nearest of the game's blocks: {}",
+                ranked
+                    .iter()
+                    .take(6)
+                    .map(|(offset, count)| format!("{offset:?} x{count}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
             let mut distances: Vec<i32> = our_positions
                 .iter()
                 .map(|(x, y, z)| {

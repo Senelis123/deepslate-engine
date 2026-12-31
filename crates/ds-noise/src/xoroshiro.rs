@@ -36,10 +36,11 @@ impl Xoroshiro {
     /// halves are derived from it, and the pair is the generator's state.
     #[must_use]
     pub fn from_seed(seed: i64) -> Self {
-        let mixed = mix_stafford13(seed);
-        let low = mixed ^ 7_640_891_576_956_012_809;
+        // The game's `upgradeSeedTo128bit` splits the seed into two halves and only then mixes each of them; mixing
+        // first and splitting after gives a different world.
+        let low = seed ^ 7_640_891_576_956_012_809;
         let high = low.wrapping_add(-7_046_029_254_386_353_131);
-        Self::new(low as u64, high as u64)
+        Self::new(mix_stafford13(low) as u64, mix_stafford13(high) as u64)
     }
 
     /// The next 64 bits.
@@ -94,4 +95,74 @@ fn mix_stafford13(seed: i64) -> i64 {
     value = (value ^ ((value as u64 >> 30) as i64)).wrapping_mul(-4_658_895_280_553_007_687);
     value = (value ^ ((value as u64 >> 27) as i64)).wrapping_mul(-7_723_592_293_110_705_685);
     value ^ ((value as u64 >> 31) as i64)
+}
+
+/// The game's `WorldgenRandom` over a Xoroshiro source, which is what places features.
+///
+/// It is not the source itself: every draw goes through `next(bits)`, which takes one whole generator output and
+/// keeps its **top** `bits` bits. So a `nextFloat` and a `nextInt(16)` consume one generator output each, and a
+/// `nextLong` consumes two - a different sequence of draws from reading the source directly, which is why a feature
+/// placed through the source lands somewhere else entirely.
+#[derive(Debug, Clone)]
+pub struct WorldgenRandom {
+    source: Xoroshiro,
+}
+
+impl WorldgenRandom {
+    /// Start a stream at a seed.
+    #[must_use]
+    pub fn new(seed: i64) -> Self {
+        Self {
+            source: Xoroshiro::from_seed(seed),
+        }
+    }
+
+    /// Restart the stream at a seed.
+    pub fn set_seed(&mut self, seed: i64) {
+        self.source = Xoroshiro::from_seed(seed);
+    }
+
+    /// The game's `next(bits)`: one generator output, keeping the top bits.
+    pub fn next(&mut self, bits: u32) -> i32 {
+        (self.source.next_long() >> (64 - bits)) as i32
+    }
+
+    /// A signed 32-bit draw.
+    pub fn next_int(&mut self) -> i32 {
+        self.next(32)
+    }
+
+    /// A signed 64-bit draw, which is two `next(32)` calls.
+    pub fn next_long(&mut self) -> i64 {
+        let high = i64::from(self.next(32));
+        let low = i64::from(self.next(32));
+        (high << 32).wrapping_add(low)
+    }
+
+    /// A value in `[0, 1)` with a float's precision.
+    pub fn next_float(&mut self) -> f32 {
+        self.next(24) as f32 * 5.960_464_5e-8
+    }
+
+    /// A value in `[0, 1)` with a double's precision.
+    pub fn next_double(&mut self) -> f64 {
+        let high = i64::from(self.next(26));
+        let low = i64::from(self.next(27));
+        ((high << 27).wrapping_add(low)) as f64 * (1.0 / 9_007_199_254_740_992.0)
+    }
+
+    /// A value in `[0, bound)`, by the game's own rejection loop.
+    pub fn next_int_bounded(&mut self, bound: i32) -> i32 {
+        assert!(bound > 0, "a bound of zero has no values in it");
+        if bound & (bound - 1) == 0 {
+            return ((i64::from(bound) * i64::from(self.next(31))) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let value = bits % bound;
+            if bits.wrapping_sub(value).wrapping_add(bound - 1) >= 0 {
+                return value;
+            }
+        }
+    }
 }

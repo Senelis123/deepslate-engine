@@ -193,46 +193,35 @@ two `nextInt(3) - 2` draws for the y of each end, and a box built from the sprea
 
 ## Where the ore stage stands
 
-The stage is written and runs: `feature.rs` reads the pack and `feature_stage.rs` places, and `surface-blocks` puts
-it behind `DS_ORES=1` because it is not matching yet. Measured on the same four chunks:
+The stage is written and runs, and it is behind `DS_ORES=1` in `surface-blocks` while the last of it is brought into
+line. Measured on the same four chunks:
 
 | | whole chunk | class | surface band | rules only |
 | --- | --- | --- | --- | --- |
 | without the ore stage | 94.07% | 99.42% | 86.50% | 100.00% |
-| with it | 91.14% | 99.42% | 84.00% | 99.39% |
+| with it | 96.21% | 99.42% | 84.33% | 98.64% |
 
-So it is net negative: it writes about 4,400 blocks a chunk and gets more of them wrong than right. The volumes are
-close - andesite 829 against the game's 1,317, diorite 729 against 600, granite 960 against 794, coal 50 against 43,
-iron 59 against 64 - so the blobs are the right size and in the wrong places, or the right places with the wrong
-shape. The class agreement does not move, which says nothing here is spilling into air or water.
+So it adds two points of whole-chunk agreement. By name, in one chunk: andesite 94.5% of ours in the same place as
+the game's, granite 96.4%, tuff 100.0%, diorite 87.8%, deepslate 90.2%. The ores themselves - coal, copper, iron,
+gravel - are still at zero, and our coal comes in more, smaller blobs than the game's (18 of mean 4.0 against 7 of
+mean 6.1), which is the next thing to chase.
 
-Three things were fixed by measuring and are worth keeping:
+Three things measuring fixed, each of which made the stage look plausible and place nothing:
 
-- the feature random is a **Xoroshiro** source, not the legacy one the carvers use, and it is seeded with
-  `mixStafford13` and the two-half derivation `upgradeSeedTo128bit` makes;
-- the decoration seed takes **block** coordinates, `chunkX * 16` and `chunkZ * 16`, not the chunk's;
-- the position a feature starts from is the chunk origin **at the bottom of the world**, `(minBlockX, minY, minBlockZ)`.
+- **the draws are interleaved, not batched.** The game's placement is a lazy stream: a position is drawn, the
+  feature places at it, and only then is the next position drawn. Expanding every position first and placing
+  afterwards draws the same numbers in a different order, which put every vein somewhere else. This one change
+  took andesite from 4% to 94.5% in the same place.
+- **the feature random is the game's `WorldgenRandom`, not the source.** Every draw goes through `next(bits)`,
+  which takes one whole Xoroshiro output and keeps its **top** bits, so a `nextLong` consumes two outputs and a
+  `nextFloat` consumes one. `seed-probe` now prints the same numbers as a Java probe against the jar's own classes,
+  digit for digit: the first two longs, the decoration seed for a chunk, and a feature's first draws.
+- the decoration seed takes **block** coordinates, and a feature starts from the chunk origin at the bottom of the
+  world.
 
-What the measurements say about where it goes wrong, over one chunk of the fixture region:
-
-- the volumes are in the right band but the placements are not: iron 59 against the game's 64, coal 50 against 43,
-  andesite 829 against 1,317, tuff 981 against 701;
-- **the overlap is near zero**: of our iron blocks, none sits where the game has iron; coal 0%, copper 0%, gravel 0%,
-  andesite 0.1%, granite 9.7%. So it is not a vein that is a block out - the veins are somewhere else;
-- the mean heights are close for some names (andesite 26 against 30, iron 16 against 21) and far for others (tuff
-  -10 against -41, diorite 3 against 27), so the height providers are not the single cause either;
-- the nearest-neighbour distance between our blocks and the game's is a median of 10 for iron and 12 for tuff in a
-  16-wide chunk, which for a distribution this dense is close to what a random position would give.
-
-Everything that was measured and fixed along the way - the Xoroshiro source, the block-coordinate decoration seed,
-the chunk origin at the bottom of the world, `height_match`, `any_of`, `block_match`, a provider count - is in the
-code and tested. What is left is the vein itself: its steps, its radii, or the pruning between them, all of which
-shift a vein's centre rather than its blocks one at a time.
-
-What is still open: whether the per-column span should be the union of the steps' slices or each step's own slice
-(the bytecode reads as a union, and the bytecode is what was written), whether the vein's pruning pass runs before
-the span as it does here, and whether the game's veins that cross a chunk edge matter more than they look - a vein
-started in the neighbouring chunk writes into this one, and this stage does not.
+Two more that the pack needed and that fail loudly if unread: `height_match`, `any_of` and `block_match`
+predicates, a count that is a provider rather than a number, and a configured feature read lazily so an unreadable
+one stops a run only if it would have run.
 
 ## What measures it
 
