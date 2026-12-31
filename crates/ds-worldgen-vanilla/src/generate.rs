@@ -79,7 +79,7 @@ struct CellNoise<'a> {
     rows: usize,
     /// One grid per noise node, keyed by the node's identity: two nodes over the same field with different scales
     /// or different shift terms do not share samples.
-    grids: RefCell<HashMap<(usize, u64, u64, usize, usize), Vec<f64>>>,
+    grids: RefCell<Vec<((usize, u64, u64, usize, usize), Vec<f64>)>>,
 }
 
 impl<'a> CellNoise<'a> {
@@ -89,7 +89,7 @@ impl<'a> CellNoise<'a> {
             chunk,
             min_y,
             rows: ((max_y - min_y) / 8 + 1) as usize,
-            grids: RefCell::new(HashMap::new()),
+            grids: RefCell::new(Vec::new()),
         }
     }
 
@@ -133,28 +133,28 @@ impl<'a> CellNoise<'a> {
         }
     }
 
-    /// The grid for one node, built once from the exact value at every corner.
-    fn grid(
-        &self,
-        key: (usize, u64, u64, usize, usize),
-        build: impl Fn(f64, f64, f64) -> f64,
-    ) -> std::cell::RefMut<'_, HashMap<(usize, u64, u64, usize, usize), Vec<f64>>> {
+    /// The index of one node's grid, built once from the exact value at every corner.
+    ///
+    /// A plain vector searched by key rather than a map: a chunk uses a couple of dozen of these, and hashing a
+    /// five-part key once per block costs more than comparing a few dozen entries.
+    fn grid_index(&self, key: (usize, u64, u64, usize, usize), build: impl Fn(f64, f64, f64) -> f64) -> usize {
         let mut grids = self.grids.borrow_mut();
-        grids.entry(key).or_insert_with(|| {
-            let mut grid = Vec::with_capacity(5 * self.rows * 5);
-            for cell_x in 0..5_i32 {
-                let block_x = f64::from(self.chunk.0 * 16 + cell_x * 4);
-                for row in 0..self.rows {
-                    let block_y = f64::from(self.min_y + row as i32 * 8);
-                    for cell_z in 0..5_i32 {
-                        let block_z = f64::from(self.chunk.1 * 16 + cell_z * 4);
-                        grid.push(build(block_x, block_y, block_z));
-                    }
+        if let Some(index) = grids.iter().position(|(candidate, _)| *candidate == key) {
+            return index;
+        }
+        let mut grid = Vec::with_capacity(5 * self.rows * 5);
+        for cell_x in 0..5_i32 {
+            let block_x = f64::from(self.chunk.0 * 16 + cell_x * 4);
+            for row in 0..self.rows {
+                let block_y = f64::from(self.min_y + row as i32 * 8);
+                for cell_z in 0..5_i32 {
+                    let block_z = f64::from(self.chunk.1 * 16 + cell_z * 4);
+                    grid.push(build(block_x, block_y, block_z));
                 }
             }
-            grid
-        });
-        grids
+        }
+        grids.push((key, grid));
+        grids.len() - 1
     }
 
     /// Trilinear interpolation inside one cell of a grid.
@@ -222,7 +222,7 @@ impl NoiseLookup for CellNoise<'_> {
             std::ptr::from_ref(shift_x) as usize,
             std::ptr::from_ref(shift_z) as usize,
         );
-        let grids = self.grid(key, |block_x, block_y, block_z| {
+        let index = self.grid_index(key, |block_x, block_y, block_z| {
             // The shift terms are part of the sample, so they are evaluated at the corner as well.
             let shift_x = eval(shift_x, block_x, block_y, block_z, self.noises);
             let shift_z = eval(shift_z, block_x, block_y, block_z, self.noises);
@@ -233,7 +233,8 @@ impl NoiseLookup for CellNoise<'_> {
                 block_z * xz_scale + shift_z,
             )
         });
-        Self::interpolate(grids.get(&key).expect("just inserted"), self.rows, local)
+        let grids = self.grids.borrow();
+        Self::interpolate(&grids[index].1, self.rows, local)
     }
 
     fn upscale_node(
@@ -266,10 +267,11 @@ impl NoiseLookup for CellNoise<'_> {
         key.4 = u64::from(axes[0].mode == crate::density::UpscaleMode::CellIndex) as usize
             + 2 * u64::from(axes[1].mode == crate::density::UpscaleMode::CellIndex) as usize
             + 4 * u64::from(axes[2].mode == crate::density::UpscaleMode::CellIndex) as usize;
-        let grids = self.grid(key, |block_x, block_y, block_z| {
+        let index = self.grid_index(key, |block_x, block_y, block_z| {
             crate::compile::upscale_exact(input, axes, block_x, block_y, block_z, self.noises)
         });
-        Self::interpolate(grids.get(&key).expect("just inserted"), self.rows, local)
+        let grids = self.grids.borrow();
+        Self::interpolate(&grids[index].1, self.rows, local)
     }
 }
 
