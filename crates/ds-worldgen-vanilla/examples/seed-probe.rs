@@ -24,7 +24,8 @@ fn main() {
         let first = random.next_long() | 1;
         let second = random.next_long() | 1;
         let block_x = chunk_x * 16;
-        let decoration = (block_x * first + 0 * second) ^ seed;
+        let block_z = 0_i64;
+        let decoration = (block_x * first + block_z * second) ^ seed;
         println!("decoration chunk {chunk_x} = {decoration}");
         for (index, step) in [(0_i64, 0_i64), (3, 6)] {
             let mut feature = WorldgenRandom::new(decoration + index + 10_000 * step);

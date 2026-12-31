@@ -119,6 +119,8 @@ fn coordinate(root: &Tag, key: &str) -> i32 {
     }
 }
 
+// One run of the whole comparison, kept in one place because every number it prints is read against another.
+#[allow(clippy::too_many_lines)]
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let (Some(pack), Some(region), Some(seed)) =
@@ -150,8 +152,10 @@ fn main() {
     // The features: only the ores, and only for the biome the fixture world is in.
     let tags = pack
         .parent()
-        .map(|data| data.join("tags/block"))
-        .unwrap_or_else(|| PathBuf::from("/tmp/packx/data/minecraft/tags/block"));
+        .map_or_else(
+            || PathBuf::from("/tmp/packx/data/minecraft/tags/block"),
+            |data| data.join("tags/block"),
+        );
     let features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
         .expect("the feature stage");
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
@@ -531,7 +535,7 @@ fn main() {
             ranked.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
             // The blobs themselves: how many, and how big. A stage whose blobs are the wrong shape shows it here
             // even when the positions are wrong, and one whose blobs are the right shape does not.
-            let blobs = |positions: &Vec<(i32, i32, i32)>| -> (usize, f64, i32) {
+            let veins = |positions: &Vec<(i32, i32, i32)>| -> (usize, f64, i32) {
                 let mut seen: std::collections::BTreeSet<(i32, i32, i32)> =
                     positions.iter().copied().collect();
                 let mut sizes = Vec::new();
@@ -565,8 +569,8 @@ fn main() {
                 };
                 (sizes.len(), mean, sizes.iter().copied().max().unwrap_or(0))
             };
-            let (our_blobs, our_mean, our_max) = blobs(&our_positions);
-            let (game_blobs, game_mean, game_max) = blobs(&game_positions);
+            let (our_blobs, our_mean, our_max) = veins(&our_positions);
+            let (game_blobs, game_mean, game_max) = veins(&game_positions);
             println!(
                 "  {dump}: ours at {:?}",
                 our_positions.iter().take(6).collect::<Vec<_>>()
@@ -704,7 +708,7 @@ fn main() {
     for ((ours, game), count) in worst.iter().take(10) {
         let spread = offsets
             .get(&(ours.clone(), game.clone()))
-            .map(|counts| {
+            .map_or_else(String::new, |counts| {
                 counts
                     .iter()
                     .enumerate()
@@ -712,8 +716,7 @@ fn main() {
                     .map(|(offset, count)| format!("-{offset}:{count}"))
                     .collect::<Vec<_>>()
                     .join(" ")
-            })
-            .unwrap_or_default();
+            });
         println!("  {count} ours {ours} game {game}  at {spread}");
     }
 }
