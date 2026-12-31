@@ -290,6 +290,10 @@ fn main() {
     // the number describes the stages that exist instead of the ones that do not.
     // A name can carry a height band - `minecraft:air:0:15` - so a structure's interior can leave the comparison
     // without the sky leaving it too.
+    // Blocks a structure is built from. Their bounding box in a chunk leaves the comparison whole, walls and air
+    // and all, because a structure this generator does not build cannot be measured block by block.
+    let structure_blocks: Vec<String> = std::env::var("DS_STRUCTURE")
+        .map_or_default(|list| list.split(',').map(|name| name.trim().to_owned()).collect());
     let skipped: Vec<(String, Option<(i32, i32)>)> =
         std::env::var("DS_SKIP").map_or_default(|list| {
             list.split(',')
@@ -603,6 +607,37 @@ fn main() {
         }
         let mut chunk_whole = (0_usize, 0_usize);
         // Every position of one name on each side, for the nearest-neighbour check below.
+        // The box a structure occupies in this chunk, from the blocks it is built of, grown by a block so its
+        // walls and the air just inside them are inside the box too.
+        let mut structure_box: Option<(i32, i32, i32, i32, i32, i32)> = None;
+        if !structure_blocks.is_empty() {
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        let Some(section) = sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                        else {
+                            continue;
+                        };
+                        if !structure_blocks.iter().any(|name| name == section.name_at(x, y & 15, z)) {
+                            continue;
+                        }
+                        structure_box = Some(match structure_box {
+                            None => (x, y, z, x, y, z),
+                            Some((low_x, low_y, low_z, high_x, high_y, high_z)) => (
+                                low_x.min(x),
+                                low_y.min(y),
+                                low_z.min(z),
+                                high_x.max(x),
+                                high_y.max(y),
+                                high_z.max(z),
+                            ),
+                        });
+                    }
+                }
+            }
+        }
         let dump = std::env::var("DS_DUMP").ok();
         let mut our_positions: Vec<(i32, i32, i32)> = Vec::new();
         let mut game_positions: Vec<(i32, i32, i32)> = Vec::new();
@@ -648,6 +683,16 @@ fn main() {
                     let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
+                    if structure_box.is_some_and(|(low_x, low_y, low_z, high_x, high_y, high_z)| {
+                        x >= low_x - 1
+                            && x <= high_x + 1
+                            && y >= low_y - 1
+                            && y <= high_y + 1
+                            && z >= low_z - 1
+                            && z <= high_z + 1
+                    }) {
+                        continue;
+                    }
                     if skipped.iter().any(|(name, band)| {
                         (name == game || name == "*")
                             && band.is_none_or(|(low, high)| y >= low && y <= high)

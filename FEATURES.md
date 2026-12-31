@@ -393,6 +393,13 @@ to cave_air 677, air to deepslate 626, coal_ore to stone 532, stone to copper_or
 terrain stages this generator has are within half a point of the jar's everywhere a structure is not, and the ore
 stage is 99.82% when the terrain under it is right.
 
+`DS_STRUCTURE` does that properly instead of guessing a band: it names the blocks a structure is built of, and each
+chunk's bounding box around them leaves the comparison whole, walls and interior air and all. With the trial
+chambers' boxes dropped, the thirty-six chunks are **99.29%** of 3,416,376 blocks (class 99.68%, surface band
+98.52%). What is left is cave shape - 2,671 stone and 2,009 deepslate where the game has air, 1,527 deepslate where
+it has cave_air, 1,204 the other way - the ore cascade (stone to coal_ore 2,503), and 619 blocks of dripstone the
+cave's own decoration would have placed.
+
 The snow is a pass of its own and the pack has nothing to say about it: the overworld's surface rule tree names no
 snow block at all. `Biome.shouldSnow` is the rule - the position's precipitation must be `SNOW`, the position must be
 inside build height, its block light must be below 10, the block there must be air or snow, and snow's default state
