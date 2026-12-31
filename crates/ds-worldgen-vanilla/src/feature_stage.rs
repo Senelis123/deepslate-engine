@@ -18,6 +18,7 @@ use crate::feature::{
     parse_configured,
 };
 use crate::provider::AnchorContext;
+use ds_noise::legacy::LegacyRandom;
 use ds_noise::xoroshiro::Xoroshiro;
 
 /// Every ore feature the pack holds, the placed features that ask for them, and the biomes' steps.
@@ -108,6 +109,20 @@ impl FeatureStage {
         })
     }
 
+    /// How many biomes the stage read, and how many placed features one of them asks for.
+    #[must_use]
+    pub fn biome_features(&self, biome: &str) -> usize {
+        self.biomes
+            .get(biome)
+            .map_or(0, |steps| steps.steps.iter().map(Vec::len).sum())
+    }
+
+    /// How many biomes the stage read.
+    #[must_use]
+    pub fn biome_count(&self) -> usize {
+        self.biomes.len()
+    }
+
     /// How many placed features the stage can run.
     #[must_use]
     pub fn placed_count(&self) -> usize {
@@ -118,39 +133,62 @@ impl FeatureStage {
     ///
     /// The blocks are column-major as the generator returns them - `(z * 16 + x) * height + (y - min_y)` - and
     /// nothing means air.
-    pub fn apply(
+    pub fn apply(&self, chunk: (i32, i32), biome: &str, blocks: &mut [Option<String>]) {
+        self.apply_only(chunk, biome, blocks, None);
+    }
+
+    /// Run one placed feature of a biome, or every one when `only` is nothing. Used to compare a single vein
+    /// against the game's, where a whole step's worth of veins would hide which one is wrong.
+    pub fn apply_only(
         &self,
         chunk: (i32, i32),
         biome: &str,
         blocks: &mut [Option<String>],
+        only: Option<&str>,
     ) {
         let Some(steps) = self.biomes.get(biome) else {
             return;
         };
+        // The game's feature random is a Xoroshiro source. DS_LEGACY runs the same code over the legacy generator so
+        // the two can be measured against each other while the stage is being brought into line.
+        if std::env::var("DS_LEGACY").is_ok() {
+            self.run_steps::<LegacyRandom>(chunk, blocks, steps, only);
+        } else {
+            self.run_steps::<Xoroshiro>(chunk, blocks, steps, only);
+        }
+    }
+
+    /// Every step of a biome, in order, over one generator.
+    fn run_steps<R: Draw + FromSeed>(
+        &self,
+        chunk: (i32, i32),
+        blocks: &mut [Option<String>],
+        steps: &BiomeFeatures,
+        only: Option<&str>,
+    ) {
         let height = (self.max_y - self.min_y) as usize;
         let anchor = AnchorContext {
             min_y: self.min_y,
             max_y: self.max_y,
         };
         let decoration_seed = self.decoration_seed(chunk);
-        // The position a feature starts from is the chunk's origin, at the bottom of the world, and the decoration
-        // seed is drawn from the same block coordinates rather than from the chunk's.
+        // The position a feature starts from is the chunk's origin, at the bottom of the world.
         let origin = (chunk.0 * 16, self.min_y, chunk.1 * 16);
         for (step_index, step) in steps.steps.iter().enumerate() {
             for (index, id) in step.iter().enumerate() {
+                if only.is_some_and(|only| only != id) {
+                    continue;
+                }
                 let Some(placed) = self.placed.get(id) else {
                     continue;
                 };
                 let Some(ores) = self.ores.get(&placed.feature) else {
                     continue;
                 };
-                // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here does
-                // not move another one's draws.
-                // The game's feature random is a Xoroshiro source, not the legacy one the carvers use, and each
-                // feature takes its own stream off the chunk's decoration seed.
-                let mut random = Xoroshiro::from_seed(
-                    decoration_seed + index as i64 + 10_000 * step_index as i64,
-                );
+                // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here
+                // does not move another one's draws.
+                let mut random =
+                    R::from_seed(decoration_seed + index as i64 + 10_000 * step_index as i64);
                 let mut positions = vec![origin];
                 for modifier in &placed.modifiers {
                     positions = match modifier {
@@ -165,7 +203,7 @@ impl FeatureStage {
                                     }
                                 }
                             };
-                            let mut out = Vec::with_capacity(positions.len() * count as usize);
+                            let mut out = Vec::with_capacity(positions.len() * count.max(0) as usize);
                             for position in &positions {
                                 for _ in 0..count {
                                     out.push(*position);
@@ -179,11 +217,17 @@ impl FeatureStage {
                             .collect(),
                         Modifier::InSquare => positions
                             .into_iter()
-                            .map(|(x, y, z)| (x + random.next_int(16) as i32, y, z + random.next_int(16) as i32))
+                            .map(|(x, y, z)| {
+                                (
+                                    x + random.next_int(16) as i32,
+                                    y,
+                                    z + random.next_int(16) as i32,
+                                )
+                            })
                             .collect(),
                         Modifier::HeightRange(provider) => positions
                             .into_iter()
-                            .map(|(x, _, z)| (x, self.sample_height(provider, &mut random, &anchor), z))
+                            .map(|(x, _, z)| (x, sample_height(provider, &mut random, &anchor), z))
                             .collect(),
                         // Every position here comes from this biome's own list, so the biome filter keeps them.
                         Modifier::Biome => positions,
@@ -206,55 +250,21 @@ impl FeatureStage {
         let mut random = Xoroshiro::from_seed(self.world_seed);
         let first = (random.next_long() as i64) | 1;
         let second = (random.next_long() as i64) | 1;
+        // The seed is drawn from the chunk's block coordinates, not from the chunk's.
         let block_x = i64::from(chunk.0) * 16;
         let block_z = i64::from(chunk.1) * 16;
         (block_x * first + block_z * second) ^ self.world_seed
     }
 
-    /// A height from a provider, with the draws the game makes.
-    fn sample_height(
-        &self,
-        provider: &HeightProvider,
-        random: &mut Xoroshiro,
-        anchor: &AnchorContext,
-    ) -> i32 {
-        let between = |random: &mut Xoroshiro, low: i32, high: i32| -> i32 {
-            if high < low {
-                return low;
-            }
-            low + random.next_int((high - low + 1) as u32) as i32
-        };
-        match provider {
-            HeightProvider::Uniform { min, max } => {
-                between(random, min.resolve(anchor), max.resolve(anchor))
-            }
-            HeightProvider::Trapezoid { min, max, plateau } => {
-                let low = min.resolve(anchor);
-                let high = max.resolve(anchor);
-                if low > high {
-                    return low;
-                }
-                let range = high - low;
-                if *plateau >= range {
-                    return between(random, low, high);
-                }
-                let half = (range - *plateau) / 2;
-                let other = range - half;
-                low + between(random, 0, other) + between(random, 0, half)
-            }
-        }
-    }
-
     /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
-    #[allow(clippy::too_many_arguments)]
-    fn place_ore(
+    fn place_ore<R: Draw>(
         &self,
         ore: &Ore,
         origin: Position,
         chunk: (i32, i32),
         blocks: &mut [Option<String>],
         height: usize,
-        random: &mut Xoroshiro,
+        random: &mut R,
     ) {
         let size = ore.size;
         if size <= 0 {
@@ -406,6 +416,88 @@ impl FeatureStage {
                     }
                 }
             }
+        }
+    }
+}
+
+/// The draws a feature makes. Both generators the game uses for features answer these, so the stage can be run
+/// over either while it is being brought into line with the game.
+trait Draw {
+    /// A value in `[0, 1)` with a float's precision.
+    fn next_float(&mut self) -> f32;
+    /// A value in `[0, 1)` with a double's.
+    fn next_double(&mut self) -> f64;
+    /// A value in `[0, bound)`.
+    fn next_int(&mut self, bound: u32) -> u32;
+}
+
+impl Draw for Xoroshiro {
+    fn next_float(&mut self) -> f32 {
+        Self::next_float(self)
+    }
+    fn next_double(&mut self) -> f64 {
+        Self::next_double(self)
+    }
+    fn next_int(&mut self, bound: u32) -> u32 {
+        Self::next_int(self, bound)
+    }
+}
+
+impl Draw for LegacyRandom {
+    fn next_float(&mut self) -> f32 {
+        Self::next_float(self)
+    }
+    fn next_double(&mut self) -> f64 {
+        Self::next_double(self)
+    }
+    fn next_int(&mut self, bound: u32) -> u32 {
+        Self::next_int_bounded(self, bound as i32) as u32
+    }
+}
+
+/// A generator a feature's stream can be started on.
+trait FromSeed {
+    /// Start the stream at a seed.
+    fn from_seed(seed: i64) -> Self;
+}
+
+impl FromSeed for Xoroshiro {
+    fn from_seed(seed: i64) -> Self {
+        Self::from_seed(seed)
+    }
+}
+
+impl FromSeed for LegacyRandom {
+    fn from_seed(seed: i64) -> Self {
+        Self::new(seed)
+    }
+}
+
+/// A height from a provider, with the draws the game makes.
+fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: &AnchorContext) -> i32 {
+    let between = |random: &mut R, low: i32, high: i32| -> i32 {
+        if high < low {
+            return low;
+        }
+        low + random.next_int((high - low + 1) as u32) as i32
+    };
+    match provider {
+        HeightProvider::Uniform { min, max } => {
+            between(random, min.resolve(anchor), max.resolve(anchor))
+        }
+        HeightProvider::Trapezoid { min, max, plateau } => {
+            let low = min.resolve(anchor);
+            let high = max.resolve(anchor);
+            if low > high {
+                return low;
+            }
+            let range = high - low;
+            if *plateau >= range {
+                return between(random, low, high);
+            }
+            let half = (range - *plateau) / 2;
+            let other = range - half;
+            low + between(random, 0, other) + between(random, 0, half)
         }
     }
 }

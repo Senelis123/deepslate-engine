@@ -114,7 +114,13 @@ fn main() {
         .unwrap_or_else(|| PathBuf::from("/tmp/packx/data/minecraft/tags/block"));
     let features = FeatureStage::load(&pack, &tags, world_seed, stages.min_y(), stages.max_y())
         .expect("the feature stage");
-    println!("features: {} placed ore features", features.placed_count());
+    let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
+    println!(
+        "features: {} placed ore features, {} biomes, {biome} asks for {}",
+        features.placed_count(),
+        features.biome_count(),
+        features.biome_features(&biome)
+    );
 
     // The two cave carvers the overworld's biomes list, in the order the game draws them.
     let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
@@ -140,7 +146,16 @@ fn main() {
     // Every difference in the chunk, not only the band, which is where the ore stage's mistakes show.
     let mut whole_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
     // How many blocks of each ore-ish name each side has, which tells a volume error from a position error.
-    let mut counts: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    // Ours, the game's, and how many positions hold that name on both sides: the overlap is what says whether a
+    // stage puts its blocks where the game puts its own.
+    let mut counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    // The mean height of each name on each side, because a height provider read wrong shows up as the right count
+    // at the wrong depth.
+    let mut heights: BTreeMap<String, (i64, i64)> = BTreeMap::new();
+    // One feature's writes, and how many of them the game agrees with.
+    let mut one_ours = 0_usize;
+    let mut one_landed = 0_usize;
+    let only = std::env::var("DS_ORES_ONE").ok();
     let watched = [
         "minecraft:andesite",
         "minecraft:diorite",
@@ -187,8 +202,13 @@ fn main() {
         // The ore stage is off unless asked for: it is not matching the game yet, and a comparison that quietly
         // includes it would report a worse number than the stages under test deserve.
         let before = blocks.clone();
-        if std::env::var("DS_ORES").is_ok() {
-            features.apply((chunk_x, chunk_z), "minecraft:plains", &mut blocks);
+        if std::env::var("DS_ORES").is_ok() || only.is_some() {
+            features.apply_only(
+                (chunk_x, chunk_z),
+                &biome,
+                &mut blocks,
+                only.as_deref(),
+            );
         }
         let changed = before
             .iter()
@@ -199,6 +219,10 @@ fn main() {
         generation += started.elapsed().as_secs_f64() * 1000.0;
         let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
         let mut chunk_whole = (0_usize, 0_usize);
+        // Every position of one name on each side, for the nearest-neighbour check below.
+        let dump = std::env::var("DS_DUMP").ok();
+        let mut our_positions: Vec<(i32, i32, i32)> = Vec::new();
+        let mut game_positions: Vec<(i32, i32, i32)> = Vec::new();
         let mut chunk_band = (0_usize, 0_usize);
         let mut chunk_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
         for z in 0..16_i32 {
@@ -254,12 +278,36 @@ fn main() {
                             .entry((ours.to_owned(), game.to_owned()))
                             .or_default() += 1;
                     }
+                    if only.is_some() {
+                        // Did this feature's writes land where the game's own did? A write on a block the game left
+                        // alone is a position error; a write where the game wrote something else is a shape error.
+                        let was = before[index].as_deref().unwrap_or("minecraft:air");
+                        if was != ours {
+                            one_ours += 1;
+                            if game != was {
+                                one_landed += 1;
+                            }
+                        }
+                    }
+                    if let Some(dump) = &dump {
+                        if ours == dump {
+                            our_positions.push((x, y, z));
+                        }
+                        if game == dump {
+                            game_positions.push((x, y, z));
+                        }
+                    }
                     if watched.contains(&ours) || watched.contains(&game) {
                         if watched.contains(&ours) {
                             counts.entry(ours.to_owned()).or_default().0 += 1;
+                            heights.entry(ours.to_owned()).or_default().0 += i64::from(y);
                         }
                         if watched.contains(&game) {
                             counts.entry(game.to_owned()).or_default().1 += 1;
+                            heights.entry(game.to_owned()).or_default().1 += i64::from(y);
+                        }
+                        if ours == game && watched.contains(&game) {
+                            counts.entry(game.to_owned()).or_default().2 += 1;
                         }
                     }
                     if y <= top && y > top - BAND {
@@ -327,6 +375,26 @@ fn main() {
                 }
             }
         }
+        if let Some(dump) = &dump {
+            let mut distances: Vec<i32> = our_positions
+                .iter()
+                .map(|(x, y, z)| {
+                    game_positions
+                        .iter()
+                        .map(|(gx, gy, gz)| (gx - x).abs() + (gy - y).abs() + (gz - z).abs())
+                        .min()
+                        .unwrap_or(999)
+                })
+                .collect();
+            distances.sort_unstable();
+            println!(
+                "  {dump}: {} of ours, {} of the game's; nearest-neighbour distance median {}, closest {}",
+                our_positions.len(),
+                game_positions.len(),
+                distances.get(distances.len() / 2).copied().unwrap_or(999),
+                distances.first().copied().unwrap_or(999)
+            );
+        }
         chunks += 1;
         let percent = |pair: (usize, usize)| {
             if pair.0 == 0 {
@@ -370,9 +438,31 @@ fn main() {
     );
     let mut worst_whole: Vec<((String, String), usize)> = whole_differences.into_iter().collect();
     worst_whole.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    if only.is_some() {
+        println!(
+            "one feature: {one_ours} blocks written, {one_landed} of them where the game also changed the block"
+        );
+    }
     println!("counts by name, ours and the game's:");
-    for (name, (ours, game)) in &counts {
-        println!("  {name}: ours {ours} game {game}");
+    for (name, (ours, game, both)) in &counts {
+        let percent = if *ours == 0 {
+            0.0
+        } else {
+            100.0 * *both as f64 / *ours as f64
+        };
+        let (ours_y, game_y) = heights.get(name).copied().unwrap_or((0, 0));
+        let mean = |total: i64, count: usize| {
+            if count == 0 {
+                0.0
+            } else {
+                total as f64 / count as f64
+            }
+        };
+        println!(
+            "  {name}: ours {ours} (mean y {:.1}) game {game} (mean y {:.1}), in the same place {both} ({percent:.1}% of ours)",
+            mean(ours_y, *ours),
+            mean(game_y, *game)
+        );
     }
     println!("whole chunk, biggest differences:");
     for ((ours, game), count) in worst_whole.iter().take(10) {

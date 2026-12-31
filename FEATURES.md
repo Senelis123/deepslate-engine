@@ -213,6 +213,22 @@ Three things were fixed by measuring and are worth keeping:
 - the decoration seed takes **block** coordinates, `chunkX * 16` and `chunkZ * 16`, not the chunk's;
 - the position a feature starts from is the chunk origin **at the bottom of the world**, `(minBlockX, minY, minBlockZ)`.
 
+What the measurements say about where it goes wrong, over one chunk of the fixture region:
+
+- the volumes are in the right band but the placements are not: iron 59 against the game's 64, coal 50 against 43,
+  andesite 829 against 1,317, tuff 981 against 701;
+- **the overlap is near zero**: of our iron blocks, none sits where the game has iron; coal 0%, copper 0%, gravel 0%,
+  andesite 0.1%, granite 9.7%. So it is not a vein that is a block out - the veins are somewhere else;
+- the mean heights are close for some names (andesite 26 against 30, iron 16 against 21) and far for others (tuff
+  -10 against -41, diorite 3 against 27), so the height providers are not the single cause either;
+- the nearest-neighbour distance between our blocks and the game's is a median of 10 for iron and 12 for tuff in a
+  16-wide chunk, which for a distribution this dense is close to what a random position would give.
+
+Everything that was measured and fixed along the way - the Xoroshiro source, the block-coordinate decoration seed,
+the chunk origin at the bottom of the world, `height_match`, `any_of`, `block_match`, a provider count - is in the
+code and tested. What is left is the vein itself: its steps, its radii, or the pruning between them, all of which
+shift a vein's centre rather than its blocks one at a time.
+
 What is still open: whether the per-column span should be the union of the steps' slices or each step's own slice
 (the bytecode reads as a union, and the bytecode is what was written), whether the vein's pruning pass runs before
 the span as it does here, and whether the game's veins that cross a chunk edge matter more than they look - a vein
