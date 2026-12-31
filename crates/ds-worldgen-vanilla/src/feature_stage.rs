@@ -956,7 +956,7 @@ fn lerp(amount: f64, start: f64, end: f64) -> f64 {
 }
 
 /// Every json file under a directory, following subdirectories, in a stable order.
-fn json_files(root: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+pub(crate) fn json_files(root: &Path) -> Result<Vec<std::path::PathBuf>, String> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(directory) = stack.pop() {
@@ -977,7 +977,7 @@ fn json_files(root: &Path) -> Result<Vec<std::path::PathBuf>, String> {
 }
 
 /// The id a pack file goes by: its path under the directory it was found in, without the extension.
-fn id_for(root: &Path, path: &Path) -> String {
+pub(crate) fn id_for(root: &Path, path: &Path) -> String {
     let relative = path.strip_prefix(root).unwrap_or(path);
     format!(
         "minecraft:{}",

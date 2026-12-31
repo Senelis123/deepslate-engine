@@ -52,6 +52,8 @@ pub struct VanillaStages {
     sea_level: i32,
     min_y: i32,
     max_y: i32,
+    /// Each biome's base temperature, which decides whether its surface carries snow.
+    biome_temperature: std::collections::BTreeMap<String, f32>,
 }
 
 /// Every json file under a directory, following subdirectories, in a stable order.
@@ -401,6 +403,18 @@ impl VanillaStages {
             &noises,
         )
         .map_err(|error| format!("preliminary_surface_level: {error:?}"))?;
+        // A biome's temperature is what `Biome.shouldSnow` reads, through the precipitation it implies: below 0.15
+        // the precipitation is snow, and a snow layer is placed at the column's motion-blocking height.
+        let mut biome_temperature: std::collections::BTreeMap<String, f32> =
+            std::collections::BTreeMap::new();
+        for path in crate::feature_stage::json_files(&pack.join("biome"))? {
+            let name = crate::feature_stage::id_for(&pack.join("biome"), &path);
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
+            if let Some(temperature) = value.get("temperature").and_then(ds_json::Value::as_f64) {
+                biome_temperature.insert(name, temperature as f32);
+            }
+        }
         Ok(Self {
             noises,
             world_seed,
@@ -420,6 +434,7 @@ impl VanillaStages {
             sea_level: settings.sea_level,
             min_y: -64,
             max_y: 320,
+            biome_temperature,
         })
     }
 
@@ -479,7 +494,7 @@ impl VanillaStages {
     #[must_use]
     pub fn blocks(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Option<String>> {
         let substances = self.substances(chunk, mask);
-        SurfaceInputs {
+        let mut blocks = SurfaceInputs {
             noises: &self.noises,
             rules: &self.rules,
             root_rule: &self.root_rule,
@@ -490,7 +505,47 @@ impl VanillaStages {
             min_y: self.min_y,
             max_y: self.max_y,
         }
-        .blocks(chunk, &substances, mask)
+        .blocks(chunk, &substances, mask);
+        self.snow(chunk, &mut blocks);
+        blocks
+    }
+
+    /// The snow layer the game leaves on a cold column, at the column's motion-blocking height.
+    ///
+    /// `Biome.shouldSnow` asks the precipitation, which is snow wherever the biome's temperature is below 0.15, and
+    /// the layer goes at the first free height above the column's motion-blocking top - which is the block above a
+    /// plant as readily as the block above the ground, so the height is the column's, not the terrain's.
+    fn snow(&self, chunk: (i32, i32), blocks: &mut [Option<String>]) {
+        let height = usize::try_from(self.max_y - self.min_y).unwrap_or(0);
+        if height == 0 {
+            return;
+        }
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                let column = ((z as usize) * 16 + x as usize) * height;
+                let top = (self.min_y..self.max_y).rev().find(|y| {
+                    let at = column + usize::try_from(*y - self.min_y).unwrap_or(0);
+                    blocks[at].is_some()
+                });
+                let Some(top) = top else { continue };
+                let y = top + 1;
+                if y >= self.max_y {
+                    continue;
+                }
+                let biome = self.biome_at(chunk.0 * 16 + x, y, chunk.1 * 16 + z);
+                let cold = self
+                    .biome_temperature
+                    .get(&biome)
+                    .is_some_and(|temperature| *temperature < 0.15);
+                if !cold {
+                    continue;
+                }
+                let at = column + usize::try_from(y - self.min_y).unwrap_or(0);
+                if blocks[at].is_none() {
+                    blocks[at] = Some("minecraft:snow".to_owned());
+                }
+            }
+        }
     }
 
     /// The pack's named material conditions, by id.
