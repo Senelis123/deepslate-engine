@@ -12,6 +12,7 @@ use std::path::PathBuf;
 
 use ds_chunk::decode_chunk as decode_sections;
 use ds_nbt::Tag;
+use std::fmt::Write as _;
 
 fn coordinate(root: &Tag, key: &str) -> i32 {
     match root.get(key) {
@@ -72,7 +73,7 @@ fn main() {
                         .find(|section| i32::from(section.y) == section_y)
                         .map_or("?", |section| section.name_at(local_x, local_y, local_z));
                     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-                    line.push_str(&format!("{short:>14}"));
+                    let _ = write!(line, "{short:>14}");
                 }
                 println!("y {:>5} z {:>4} {line}", y + dy, z + dz);
             }

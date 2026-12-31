@@ -534,12 +534,12 @@ fn main() {
             // The blobs themselves: how many, and how big. A stage whose blobs are the wrong shape shows it here
             // even when the positions are wrong, and one whose blobs are the right shape does not.
             let veins = |positions: &Vec<(i32, i32, i32)>| -> (usize, f64, i32) {
-                let mut seen: std::collections::BTreeSet<(i32, i32, i32)> =
+                let mut remaining: std::collections::BTreeSet<(i32, i32, i32)> =
                     positions.iter().copied().collect();
                 let mut sizes = Vec::new();
-                while let Some(start) = seen.iter().next().copied() {
+                while let Some(start) = remaining.iter().next().copied() {
                     let mut stack = vec![start];
-                    seen.remove(&start);
+                    remaining.remove(&start);
                     let mut size = 0;
                     while let Some((x, y, z)) = stack.pop() {
                         size += 1;
@@ -552,7 +552,7 @@ fn main() {
                             (0, 0, -1),
                         ] {
                             let next = (x + dx, y + dy, z + dz);
-                            if seen.remove(&next) {
+                            if remaining.remove(&next) {
                                 stack.push(next);
                             }
                         }
