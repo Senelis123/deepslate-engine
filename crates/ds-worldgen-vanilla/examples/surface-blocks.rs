@@ -434,7 +434,9 @@ fn main() {
                                             .iter()
                                             .find(|section| i32::from(section.y) == y >> 4)
                                             .map(|section| section.name_at(x, y & 15, z).to_owned())
-                                            .filter(|name| !(strip_features && is_feature_block(name)))
+                                            .filter(|name| {
+                                                !(strip_features && is_feature_block(name))
+                                            })
                                             // The engine says air by holding nothing, and the heightmap's own
                                             // test does not name air, so air has to be dropped here.
                                             .filter(|name| {
@@ -484,7 +486,9 @@ fn main() {
                                                 | "minecraft:cave_air"
                                                 | "minecraft:void_air"
                                         ) && !is_feature_block(name)
-                                            && ds_worldgen_vanilla::feature_stage::stops_motion(name)
+                                            && ds_worldgen_vanilla::feature_stage::stops_motion(
+                                                name,
+                                            )
                                     })
                             })
                         });
