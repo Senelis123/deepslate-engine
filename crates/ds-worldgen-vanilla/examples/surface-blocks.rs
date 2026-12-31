@@ -290,23 +290,22 @@ fn main() {
     // the number describes the stages that exist instead of the ones that do not.
     // A name can carry a height band - `minecraft:air:0:15` - so a structure's interior can leave the comparison
     // without the sky leaving it too.
-    let skipped: Vec<(String, Option<(i32, i32)>)> = std::env::var("DS_SKIP").map_or_default(|list| {
-        list.split(',')
-            .map(|entry| {
-                let entry = entry.trim();
-                let mut parts = entry.rsplitn(3, ':');
-                let high = parts.next().and_then(|value| value.parse::<i32>().ok());
-                let low = parts.next().and_then(|value| value.parse::<i32>().ok());
-                let name = parts.next();
-                match (name, low, high) {
-                    (Some(name), Some(low), Some(high)) => {
-                        (name.to_owned(), Some((low, high)))
+    let skipped: Vec<(String, Option<(i32, i32)>)> =
+        std::env::var("DS_SKIP").map_or_default(|list| {
+            list.split(',')
+                .map(|entry| {
+                    let entry = entry.trim();
+                    let mut parts = entry.rsplitn(3, ':');
+                    let high = parts.next().and_then(|value| value.parse::<i32>().ok());
+                    let low = parts.next().and_then(|value| value.parse::<i32>().ok());
+                    let name = parts.next();
+                    match (name, low, high) {
+                        (Some(name), Some(low), Some(high)) => (name.to_owned(), Some((low, high))),
+                        _ => (entry.to_owned(), None),
                     }
-                    _ => (entry.to_owned(), None),
-                }
-            })
-            .collect()
-    });
+                })
+                .collect()
+        });
     let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
     if game_blocks {
         // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
