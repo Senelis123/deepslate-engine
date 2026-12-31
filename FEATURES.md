@@ -235,14 +235,13 @@ The fixture chunk's biome is `minecraft:snowy_plains`, read from the region file
 `minecraft:plains` the example defaults to. Their feature lists differ only in the surface vegetation step, so the
 ore numbers are the same either way; the label was still wrong and the example's default is only a stand-in.
 
-**The skip rule is not the heightmap alone.** For iron small (ten veins a chunk), our first vein's position matches
-the game's exactly in two different chunks, and then the streams part: the game draws only the three values
-`place` draws before a vein and nothing for the vein itself, while we draw the vein's four. The box's columns have
-their terrain top at 67 against a skip level of 48, so a floor-check alone does not explain the game skipping it.
-A probe over the shipped jar reconstructs which attempts the game ran by trying every pattern of run-and-skip and
-scoring the positions against the game's own blocks; it does not settle it either. The next thing to read is what
-`WorldGenRegion.getHeight` returns for `OCEAN_FLOOR_WG` while a chunk is at the features stage, and whether the
-biome filter drops the position before the vein runs.
+**What the probe can and cannot say.** A probe that runs the placement modifiers over the shipped jar reproduces the
+positions a feature's stream draws, but it has no vein in it: the moment a vein runs, the real stream moves on by
+the vein's own draws and the probe does not. So a divergence between our stream and the probe's after the first
+vein says nothing about whether the game ran that vein. Comparing the two that way is circular, and the note here
+used to claim it showed the game skipping a vein; it does not. What is actually known is narrower: our veins do not
+land where the game's do for copper, iron, coal and gravel, and dirt - the same code path, a wider vein - matches
+block for block.
 
 **Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
 ours in the same place, dirt 100% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,

@@ -158,7 +158,9 @@ fn main() {
         .expect("the feature stage");
     let biome = std::env::var("DS_BIOME").unwrap_or_else(|_| "minecraft:plains".to_owned());
     println!(
-        "features: {} placed ore features, {} biomes, {biome} asks for {}",
+        "features: min_y {} max_y {}, {} placed ore features, {} biomes, {biome} asks for {}",
+        stages.min_y(),
+        stages.max_y(),
         features.placed_count(),
         features.biome_count(),
         features.biome_features(&biome)

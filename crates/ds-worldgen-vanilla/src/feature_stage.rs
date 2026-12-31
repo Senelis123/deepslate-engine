@@ -747,7 +747,7 @@ fn id_for(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{AnchorContext, HeightProvider, LegacyRandom, sample_height};
+    use super::{AnchorContext, Draw, HeightProvider, LegacyRandom, WorldgenRandom, sample_height};
     use crate::feature::VerticalAnchor;
 
     /// The heights the game's own providers draw, from `TrapezoidProbe.java`: `RandomSource.create(987654321L)`
@@ -777,5 +777,28 @@ mod tests {
             .map(|_| sample_height(&uniform, &mut random, anchor))
             .collect();
         assert_eq!(drawn, vec![-16, 35, -14, 21, 16, 29, 65, 17], "uniform");
+    }
+
+    /// The ints the game's own `WorldgenRandom.nextInt` returns, from `IntProbe.java`.
+    #[test]
+    fn the_random_draws_the_ints_the_game_draws() {
+        let expected: [(&str, i32, [i32; 5]); 9] = [
+            ("3", 3, [1, 2, 0, 2, 1]),
+            ("16", 16, [11, 15, 9, 3, 2]),
+            ("72", 72, [40, 62, 30, 62, 37]),
+            ("97", 97, [93, 59, 90, 35, 28]),
+            ("161", 161, [40, 13, 5, 10, 50]),
+            ("192", 192, [160, 86, 174, 86, 157]),
+            ("320", 320, [224, 150, 174, 86, 29]),
+            ("384", 384, [352, 86, 366, 86, 157]),
+            ("225", 225, [184, 170, 39, 206, 109]),
+        ];
+        for (name, bound, want) in expected {
+            let mut random = WorldgenRandom::new(987_654_321);
+            let drawn: Vec<i32> = (0..5)
+                .map(|_| Draw::next_int(&mut random, bound as u32) as i32)
+                .collect();
+            assert_eq!(drawn, want.to_vec(), "bound {name}");
+        }
     }
 }
