@@ -75,10 +75,6 @@ impl SurfaceInputs<'_> {
             }
         }
         let world_noise = self.noises.world();
-        let world = world_noise.map_or_else(
-            || WorldNoise::new(0).positional(),
-            WorldNoise::positional,
-        );
         for z in 0..16_i32 {
             for x in 0..16_i32 {
                 let base = ((z as usize) * 16 + x as usize) * height;
@@ -107,7 +103,7 @@ impl SurfaceInputs<'_> {
                     below: 0,
                     water_height: None,
                     biome: self.biome(block_x, block_z, tops[z as usize][x as usize]),
-                    surface_depth: self.surface_depth(block_x, block_z, &world),
+                    surface_depth: self.surface_depth(block_x, block_z, world_noise),
                     surface_secondary: self.surface_secondary(block_x, block_z),
                     gradient: (
                         neighbour(1, 0) - neighbour(-1, 0),
@@ -122,7 +118,6 @@ impl SurfaceInputs<'_> {
                     )
                     .floor() as i32,
                     noises: self.noises,
-                    world,
                     world_noise,
                     placed: vec![None; height],
                 };
@@ -164,12 +159,14 @@ impl SurfaceInputs<'_> {
 
     /// The surface depth the pack's conditions count: a noise, a floor of three, and a quarter-block jitter from
     /// the world's own positional random.
-    fn surface_depth(&self, block_x: i32, block_z: i32, world: &ds_noise::seed::NoiseSource) -> i32 {
+    fn surface_depth(&self, block_x: i32, block_z: i32, world: Option<&WorldNoise>) -> i32 {
         let noise = self
             .noises
             .get("minecraft:surface")
             .map_or(0.0, |noise| f64::from(noise.at(f64::from(block_x), 0.0, f64::from(block_z))));
-        let jitter = world.at(block_x, 0, block_z).next_double();
+        let jitter = world.map_or(0.0, |world| {
+            world.positional_at(block_x, 0, block_z).next_double()
+        });
         (noise * 2.75 + 3.0 + jitter * 0.25) as i32
     }
 
@@ -223,8 +220,6 @@ struct SurfaceColumn<'a> {
     min_surface_level: i32,
     /// The noise set, for the named noises a condition samples.
     noises: &'a NoiseSet,
-    /// The world's own positional random factory, which the surface depth's jitter comes from.
-    world: ds_noise::seed::NoiseSource,
     /// The world seed as a source of named randoms, when the stages were built from one.
     world_noise: Option<&'a WorldNoise>,
     /// What the rule placed, by index.

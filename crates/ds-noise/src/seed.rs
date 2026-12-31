@@ -100,14 +100,17 @@ impl NoiseSource {
 }
 
 impl WorldNoise {
-    /// The world's own positional factory, before any name is mixed in.
+    /// The stream the world's own positional factory gives a position.
     ///
-    /// The game keeps one of these for the whole level and draws from it where a value is not tied to a named
-    /// noise - the surface depth's quarter-block jitter, for one.
+    /// This is the world's seed pair itself, not a fork off it: a position mixes its coordinates into the first of
+    /// the two and the stream starts there. A named factory mixes its name in first and is read through
+    /// [`Self::source`], which forks; the unnamed one does not fork, and the difference is measurable - the surface
+    /// depth's quarter-block jitter matches the game on every block of four chunks this way and misses on about
+    /// five per cent of the columns when it forks.
     #[must_use]
-    pub fn positional(&self) -> NoiseSource {
+    pub fn positional_at(&self, x: i32, y: i32, z: i32) -> Xoroshiro {
         let (low, high) = self.pair();
-        NoiseSource { low, high }
+        Xoroshiro::new((positional_seed(x, y, z) as u64) ^ low, high)
     }
 
     /// Derive a world's noise pair from its seed.

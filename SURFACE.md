@@ -184,16 +184,22 @@ wherever a carver removed a block.
 `surface-blocks` runs the generator and then the pass over the chunks of a world the game generated, and compares
 the block states by name. Four chunks of the fixture region, seed -1125427926:
 
-- **94.05% of every block in the chunk is the same block**, by name, over 393,216 blocks;
-- **85.84% of the surface band is the same block** over 8,192 blocks, where the band is the eight blocks under each
-  column's own terrain top and is the only place a material rule acts;
-- the pass costs about 23 ms a chunk on top of the generator's 59.8 ms, and the generator's own class parity is
+- **every block the material rules own is the same block the game placed**: 100.00% of 7,086 blocks, where a block
+  is "the rules' own" when neither side put a feature block there (snow, grass, an ore, gravel, andesite, diorite,
+  tuff, cave air);
+- **86.50% of the surface band is the same block** over 8,192 blocks, the band being the eight under each column's
+  own terrain top;
+- **94.07% of every block in the chunk is the same block**, over 393,216 blocks;
+- the pass costs about 23 ms a chunk on top of the generator's 59.8 ms, and the generator's class parity is
   unchanged, because the pass is a separate stage and not yet part of the default path.
 
-What is left in the band is almost entirely blocks no stage here builds: snow layers (1,003), short grass (21),
-gravel and ore blobs (21 gravel, 20 copper, 19 andesite, 11 diorite, 5 coal) and six blocks a carver should have
-removed. The rules' own blocks - grass over dirt over stone - match, with 35 stone-where-dirt and 19 dirt-where-stone
-disagreements left to explain.
+Everything left in the band is a block no stage here builds: 1,003 snow layers, 21 short grass, 21 gravel, 20 copper
+ore, 19 andesite, 11 diorite, 5 coal ore, and 6 blocks a carver should have removed.
+
+The last thing that number needed was the surface depth's quarter-block jitter. The world's positional factory is
+**not** forked off the world's stream the way a named factory is: a position mixes its coordinates into the world's
+own seed pair and the stream starts there. Forking it, which is what the named factories do, put the dirt layer one
+block out in 54 of 1,024 columns - five per cent - and the rules' own number at 99.24% instead of 100%.
 
 ## What is not
 
@@ -203,7 +209,8 @@ disagreements left to explain.
 - **The gradients are clamped to the chunk.** The game reads the neighbouring columns of its density volume, which
   reaches past the chunk edge; here the edge column stands in for the neighbour, so the steep condition is asked
   with a smaller slope along the four edge columns.
-- **The surface depth's jitter is one draw from the world's positional factory**, which is the shape the game uses;
-  it is not yet checked against the game's own value at a position.
 - **The pass is not in the generator's default path.** `VanillaStages::blocks` is where it runs, and the class
-  comparison still measures the substances.
+  comparison still measures the substances. Wiring it in means the generator's own output gains the surface layer,
+  and that is a change to make with the class parity in front of it.
+- **The blocks no stage builds are still missing**, which is what the 94.07% whole-chunk number is made of: features,
+  structures, and the ore blobs a density-driven ore stage would place.

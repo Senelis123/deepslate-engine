@@ -27,6 +27,29 @@ use ds_worldgen_vanilla::generate::VanillaStages;
 /// How far under a column's terrain top the surface band reaches.
 const BAND: i32 = 8;
 
+/// Blocks the world generator's features put in a band, which no stage here builds: the snow and grass a biome
+/// decorates the surface with, the ore blobs and the gravel and stone variants a blob or a spring leaves behind.
+///
+/// A pair of blocks with one of these on the game's side is counted as a feature difference rather than as the
+/// material rules disagreeing, so the rules' own number is not diluted by stages that do not exist yet.
+fn is_feature(name: &str) -> bool {
+    name.ends_with("_ore")
+        || matches!(
+            name,
+            "minecraft:snow"
+                | "minecraft:short_grass"
+                | "minecraft:tall_grass"
+                | "minecraft:gravel"
+                | "minecraft:andesite"
+                | "minecraft:diorite"
+                | "minecraft:granite"
+                | "minecraft:tuff"
+                | "minecraft:cave_air"
+                | "minecraft:dirt_path"
+                | "minecraft:podzol"
+        )
+}
+
 fn coordinate(root: &Tag, key: &str) -> i32 {
     match root.get(key) {
         Some(Tag::Int(value)) => *value,
@@ -78,7 +101,17 @@ fn main() {
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
     let mut whole = (0_usize, 0_usize);
     let mut band = (0_usize, 0_usize);
+    // The band without the blocks features leave, which is the number the rules own.
+    let mut rules_only = (0_usize, 0_usize);
     let mut differences: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // How far under the column's own terrain top a disagreement sits, per pair, because a dirt layer that is one
+    // block too thick or too thin shows up as a spike at one offset rather than as a scatter.
+    let mut offsets: BTreeMap<(String, String), [usize; 12]> = BTreeMap::new();
+    // How thick the dirt under a column's surface is on each side, which is the number a surface depth that is off
+    // by one changes. Only printed when DS_SURFACE_DETAIL is set.
+    let mut thickness: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    let detail = std::env::var("DS_SURFACE_DETAIL").is_ok();
+    let mut printed_details = 0_usize;
     let mut chunks = 0_usize;
     let mut generation = 0.0_f64;
     for chunk in &raw {
@@ -109,6 +142,8 @@ fn main() {
         let mut chunk_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
         for z in 0..16_i32 {
             for x in 0..16_i32 {
+                let mut game_column: Vec<&str> = Vec::new();
+                let mut our_column: Vec<&str> = Vec::new();
                 // The game's own terrain top in this column, which is where its surface pass started.
                 let mut top = None;
                 for y in (stages.min_y()..stages.max_y()).rev() {
@@ -130,6 +165,7 @@ fn main() {
                 let Some(top) = top else {
                     continue;
                 };
+                let _ = &game_column;
                 for y in stages.min_y()..stages.max_y() {
                     let Some(section) = sections.iter().find(|section| i32::from(section.y) == y >> 4) else {
                         continue;
@@ -139,6 +175,10 @@ fn main() {
                     let index = column + usize::try_from(y - stages.min_y()).expect("inside the span");
                     let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
                     let same = ours == game;
+                    if y <= top && (top - y) < 12 {
+                        game_column.push(game);
+                        our_column.push(ours);
+                    }
                     whole.0 += 1;
                     chunk_whole.0 += 1;
                     if same {
@@ -152,13 +192,59 @@ fn main() {
                             band.1 += 1;
                             chunk_band.1 += 1;
                         }
+                        if !is_feature(game) && !is_feature(ours) {
+                            rules_only.0 += 1;
+                            if same {
+                                rules_only.1 += 1;
+                            }
+                        }
                         if !same {
+                            let offset = (top - y).clamp(0, 11) as usize;
+                            offsets
+                                .entry((ours.to_owned(), game.to_owned()))
+                                .or_insert([0; 12])[offset] += 1;
                             *differences
                                 .entry((ours.to_owned(), game.to_owned()))
                                 .or_default() += 1;
                             *chunk_differences
                                 .entry((ours.to_owned(), game.to_owned()))
                                 .or_default() += 1;
+                        }
+                    }
+                }
+                if detail {
+                    // Where the dirt starts and how deep it goes, counted down from the column's top.
+                    let run_of = |column: &[&str]| -> (i32, usize) {
+                        let mut depth = 0_usize;
+                        let mut start = -1_i32;
+                        for (offset, name) in column.iter().rev().enumerate() {
+                            if *name == "minecraft:dirt" {
+                                if start < 0 {
+                                    start = offset as i32;
+                                }
+                                depth += 1;
+                            } else if start >= 0 {
+                                break;
+                            }
+                        }
+                        (start, depth)
+                    };
+                    let pair = (run_of(&game_column).1, run_of(&our_column).1);
+                    if pair.0 != pair.1 {
+                        *thickness.entry(pair).or_default() += 1;
+                        if printed_details < 12 {
+                            printed_details += 1;
+                            let game_run = run_of(&game_column);
+                            let our_run = run_of(&our_column);
+                            println!(
+                                "  column ({x}, {z}) top {top} game {} at -{} for {} / ours {} at -{} for {}",
+                                game_column.last().copied().unwrap_or("none"),
+                                game_run.0,
+                                game_run.1,
+                                our_column.last().copied().unwrap_or("none"),
+                                our_run.0,
+                                our_run.1
+                            );
                         }
                     }
                 }
@@ -193,16 +279,37 @@ fn main() {
         }
     };
     println!(
-        "{chunks} chunks, {:.1} ms a chunk: whole {:.2}% of {} blocks, surface band {:.2}% of {} blocks",
+        "{chunks} chunks, {:.1} ms a chunk: whole {:.2}% of {} blocks, surface band {:.2}% of {} blocks, \
+         rules only {:.2}% of {} blocks",
         generation / chunks.max(1) as f64,
         percent(whole),
         whole.0,
         percent(band),
-        band.0
+        band.0,
+        percent(rules_only),
+        rules_only.0
     );
+    if detail {
+        println!("dirt thickness, game and ours, for the columns that differ:");
+        for ((game, ours), count) in &thickness {
+            println!("  game {game} ours {ours}: {count} columns");
+        }
+    }
     let mut worst: Vec<((String, String), usize)> = differences.into_iter().collect();
     worst.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for ((ours, game), count) in worst.iter().take(10) {
-        println!("  {count} ours {ours} game {game}");
+        let spread = offsets
+            .get(&(ours.clone(), game.clone()))
+            .map(|counts| {
+                counts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, count)| **count > 0)
+                    .map(|(offset, count)| format!("-{offset}:{count}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        println!("  {count} ours {ours} game {game}  at {spread}");
     }
 }
