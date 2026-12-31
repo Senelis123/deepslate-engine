@@ -223,6 +223,12 @@ impl FeatureStage {
             .map_or(0, |steps| steps.steps.iter().map(Vec::len).sum())
     }
 
+    /// Whether a tag this stage loaded covers a block, for checking what a predicate will accept.
+    #[must_use]
+    pub fn tag_contains(&self, tag: &str, block: &str) -> bool {
+        self.tags.contains(tag, block)
+    }
+
     /// Use the game's own per-step feature order instead of a single biome's list order.
     ///
     /// The seed a feature takes is its position in the step's list **across every biome**, not its position in the

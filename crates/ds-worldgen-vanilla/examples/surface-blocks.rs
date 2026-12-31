@@ -680,6 +680,16 @@ fn main() {
             "one feature: {one_ours} blocks written, {one_landed} of them where the game also changed the block"
         );
     }
+    if std::env::var("DS_ORE_DEBUG").is_ok() {
+        for (tag, block) in [
+            ("minecraft:base_stone_overworld", "minecraft:deepslate"),
+            ("minecraft:base_stone_overworld", "minecraft:stone"),
+            ("minecraft:stone_ore_replaceables", "minecraft:andesite"),
+            ("minecraft:deepslate_ore_replaceables", "minecraft:deepslate"),
+        ] {
+            println!("  tag {tag} holds {block}: {}", features.tag_contains(tag, block));
+        }
+    }
     println!("counts by name, ours and the game's:");
     for (name, (ours, game, both)) in &counts {
         let percent = if *ours == 0 {
