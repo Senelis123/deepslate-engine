@@ -316,6 +316,15 @@ three points that are left are the terrain under the stage, not the stage. The c
 the frontier of the generated world and are decorated only in part, so every feature the game did not reach there
 counts as ours; they are not part of any number here.
 
+**What is left in the terrain, by size.** Those sixteen chunks with this generator's own terrain differ in 57,880 of
+1,572,864 blocks (3.68%). The largest single cause is the one stage this generator does not have: **17,952 blocks
+(1.14 points) are trial-chamber blocks** - `tuff_bricks`, `polished_tuff` and their neighbours, 39,431 of them in the
+region - which no ore or surface rule can produce, because structures are not implemented. After that, cave shape in
+both directions: 12,356 blocks where this generator has rock and the game has air, 3,624 the other way. Then the snow
+layer, 4,015 blocks where the game has snow and we have air (`freeze_top_layer`, about 250 a chunk). Then 859 blocks
+of the game's coal that our veins did not write. The surface rules themselves are not in that list: `rules only`
+99.41%, and the differences that are left inside the band are the snow layer and the ore blocks.
+
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
 game's places); on our own terrain it covers 1482 of the 1525 and writes 221 more. So the vein's start, its height
