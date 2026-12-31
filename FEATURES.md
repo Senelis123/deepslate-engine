@@ -207,6 +207,18 @@ same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92
 copper, iron, gravel - are still near zero (coal 3.3%), and the neighbourhood run costs about a second a chunk
 because it generates nine chunks to place one.
 
+**Tags name other tags, and a missing tag directory is not an empty one.** The ore predicates are tag tests, so a
+tag that names another tag has to be expanded or the predicate fails on blocks the outer tag covers. Fixing that
+took gravel from 427 blocks a run to 2048 against the game's 1651, though its positions are still wrong. Reading a
+tag directory that is not there used to return an empty tag set, which placed nothing and looked like a worldgen
+bug; it is an error now.
+
+**Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
+ours in the same place, dirt 30% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,
+gravel 0.4%. Andesite's two attempts land where the game's do, so the seed, the height draw and the vein shape are
+right for it; the ores with ten or more attempts a chunk drift, which points at the draws inside a single vein
+rather than at the placement stream.
+
 **A vein does not stop at a chunk edge.** Running the stage over one chunk put andesite at 94.5% in the same place;
 running it over the three-by-three neighbourhood the chunk belongs to put it at 95.8%, and coal went from nothing to
 3.3%. The game lets a feature started in one chunk write into its neighbours, so a chunk's ores are partly veins

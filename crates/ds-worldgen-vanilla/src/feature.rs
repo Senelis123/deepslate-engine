@@ -26,9 +26,10 @@ impl Tags {
     /// Returns the file that would not read or parse.
     pub fn load(directory: &Path) -> Result<Self, String> {
         let mut tags = BTreeMap::new();
-        let Ok(entries) = std::fs::read_dir(directory) else {
-            return Ok(Self { tags });
-        };
+        // A directory that is not there is a mistake in the caller's paths, not an empty tag set: reading it as
+        // empty would make every tag predicate fail and place nothing, which looks like a worldgen bug.
+        let entries = std::fs::read_dir(directory)
+            .map_err(|error| format!("{}: {error}", directory.display()))?;
         for entry in entries {
             let path = entry.map_err(|error| error.to_string())?.path();
             if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
@@ -46,24 +47,48 @@ impl Tags {
                 .ok_or_else(|| format!("{name} has no values"))?;
             let mut blocks = Vec::new();
             for item in values {
-                // An entry is either an id or an object naming one, and a tag may name another tag; only the ids
-                // are kept here, which is enough for the ore predicates this reads.
+                // An entry is either an id or an object naming one; a tag that names another tag keeps the
+                // reference and is expanded once every tag has been read.
                 let id = item
                     .as_str()
                     .map(str::to_owned)
                     .or_else(|| item.get("id").and_then(ds_json::Value::as_str).map(str::to_owned));
                 if let Some(id) = id {
-                    if !id.starts_with('#') {
-                        blocks.push(id);
-                    }
+                    blocks.push(id);
                 }
             }
             tags.insert(format!("minecraft:{name}"), blocks);
         }
-        Ok(Self { tags })
+        // A tag may name another tag, and the ore predicates use tags that do. Expanding them after the read keeps
+        // a predicate from failing on a block that the outer tag covers through an inner one.
+        let names: Vec<String> = tags.keys().cloned().collect();
+        let mut resolved = BTreeMap::new();
+        for name in names {
+            let mut blocks = Vec::new();
+            Self::expand(&tags, &name, &mut blocks, 0);
+            resolved.insert(name, blocks);
+        }
+        Ok(Self { tags: resolved })
     }
 
-    /// Whether a block is in a tag.
+    /// Collect the ids a tag covers, following a tag that names another tag.
+fn expand(tags: &BTreeMap<String, Vec<String>>, name: &str, into: &mut Vec<String>, depth: usize) {
+    // A pack could name tags in a circle; a depth cap ends it without trusting the pack.
+    if depth > 8 {
+        return;
+    }
+    let Some(values) = tags.get(name) else {
+        return;
+    };
+    for value in values {
+        match value.strip_prefix('#') {
+            Some(inner) => Self::expand(tags, inner, into, depth + 1),
+            None => into.push(value.clone()),
+        }
+    }
+}
+
+/// Whether a block is in a tag.
     #[must_use]
     pub fn contains(&self, tag: &str, block: &str) -> bool {
         self.tags
