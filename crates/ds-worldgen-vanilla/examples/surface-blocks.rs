@@ -642,6 +642,17 @@ fn main() {
             }
         }
         let dump = std::env::var("DS_DUMP").ok();
+        // One chunk's differences, position by position: a count says how much is wrong, this says where and
+        // which stage's block stands in the game's place.
+        // Every position where the game has open space and this generator has rock: the cave gap, chunk by chunk.
+        let dump_rock_air = std::env::var("DS_DUMP_ROCK_AIR").is_ok();
+        let dump_chunk: Option<(i32, i32)> = std::env::var("DS_DUMP_CHUNK").ok().and_then(|value| {
+            let mut parts = value.split(',').map(|part| part.trim().parse::<i32>().ok());
+            match (parts.next(), parts.next()) {
+                (Some(Some(x)), Some(Some(z))) => Some((x, z)),
+                _ => None,
+            }
+        });
         let mut our_positions: Vec<(i32, i32, i32)> = Vec::new();
         let mut game_positions: Vec<(i32, i32, i32)> = Vec::new();
         let mut chunk_band = (0_usize, 0_usize);
@@ -703,6 +714,27 @@ fn main() {
                         continue;
                     }
                     let same = ours == game;
+                    let open = |name: &str| {
+                        matches!(
+                            name,
+                            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                        )
+                    };
+                    if dump_rock_air && open(game) && !open(ours) {
+                        println!("rockair {} {} {} {} {}", chunk_x, chunk_z, x, y, z);
+                    }
+                    if dump_chunk.is_some_and(|(x0, z0)| (chunk_x, chunk_z) == (x0, z0))
+                        && !same
+                    {
+                        println!(
+                            "diff {} {} {} ours {} game {}",
+                            chunk_x * 16 + x,
+                            y,
+                            chunk_z * 16 + z,
+                            ours,
+                            game
+                        );
+                    }
                     if y <= top && (top - y) < 12 {
                         game_column.push(game);
                         our_column.push(ours);
