@@ -107,6 +107,34 @@ impl World for Area {
     }
 }
 
+/// Whether a block is something a feature put on top of the terrain rather than part of it.
+///
+/// A world the game has finished holds its trees, grass and snow; the ore stage ran before any of those existed, so
+/// a terrain for it to be measured on has to be the world with them taken away again.
+fn is_feature_block(name: &str) -> bool {
+    name.ends_with("_leaves")
+        || name.ends_with("_log")
+        || name.ends_with("_wood")
+        || matches!(
+            name,
+            "minecraft:snow"
+                | "minecraft:ice"
+                | "minecraft:short_grass"
+                | "minecraft:tall_grass"
+                | "minecraft:fern"
+                | "minecraft:large_fern"
+                | "minecraft:dead_bush"
+                | "minecraft:poppy"
+                | "minecraft:dandelion"
+                | "minecraft:cornflower"
+                | "minecraft:oxeye_daisy"
+                | "minecraft:azure_bluet"
+                | "minecraft:allium"
+                | "minecraft:sugar_cane"
+                | "minecraft:sweet_berry_bush"
+        )
+}
+
 fn coordinate(root: &Tag, key: &str) -> i32 {
     match root.get(key) {
         Some(Tag::Int(value)) => *value,
@@ -254,14 +282,14 @@ fn main() {
     // the terrain this generator produced: a vein's start gate and its targets both read the world, so this is what
     // says whether a difference in the ore stage is the stage or the terrain under it.
     let game_blocks = std::env::var("DS_ORE_GAME_BLOCKS").is_ok();
+    let strip_features = std::env::var("DS_ORE_STRIP_FEATURES").is_ok();
     let mut game_sections: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
     if game_blocks {
         // Every region beside the one under test, so a vein whose box reaches into a neighbouring region is answered
         // from the game's own blocks there instead of from a guess.
         let directory = std::path::Path::new(&region)
             .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_default();
+            .map_or_default(std::path::Path::to_path_buf);
         let mut files = vec![std::path::PathBuf::from(&region)];
         if let Ok(entries) = std::fs::read_dir(&directory) {
             for entry in entries.flatten() {
@@ -314,10 +342,10 @@ fn main() {
         // holds part of the world, say) can start the comparison at a chunk away from the edge.
         if let Ok(bounds) = std::env::var("DS_CHUNK_MIN") {
             let mut parts = bounds.split(',').map(|value| value.trim().parse::<i32>());
-            if let (Some(Ok(min_x)), Some(Ok(min_z))) = (parts.next(), parts.next()) {
-                if chunk_x < min_x || chunk_z < min_z {
-                    continue;
-                }
+            if let (Some(Ok(min_x)), Some(Ok(min_z))) = (parts.next(), parts.next())
+                && (chunk_x < min_x || chunk_z < min_z)
+            {
+                continue;
             }
         }
         let started = Instant::now();
@@ -406,6 +434,17 @@ fn main() {
                                             .iter()
                                             .find(|section| i32::from(section.y) == y >> 4)
                                             .map(|section| section.name_at(x, y & 15, z).to_owned())
+                                            .filter(|name| !(strip_features && is_feature_block(name)))
+                                            // The engine says air by holding nothing, and the heightmap's own
+                                            // test does not name air, so air has to be dropped here.
+                                            .filter(|name| {
+                                                !matches!(
+                                                    name.as_str(),
+                                                    "minecraft:air"
+                                                        | "minecraft:cave_air"
+                                                        | "minecraft:void_air"
+                                                )
+                                            })
                                     })
                                 } else {
                                     neighbour_blocks[at].clone()
@@ -420,6 +459,40 @@ fn main() {
                 blocks: area,
                 tops: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             };
+            if std::env::var("DS_TOPS").is_ok() {
+                // The column tops the vein start gate reads, against the ones the game's own terrain has: a vein is
+                // dropped when no column of its box reaches down to it, so a top that is too low loses veins.
+                let mut printed = 0_usize;
+                for z in 0..16_i32 {
+                    for x in 0..16_i32 {
+                        if printed >= 12 {
+                            break;
+                        }
+                        let block_x = chunk_x * 16 + x;
+                        let block_z = chunk_z * 16 + z;
+                        let ours = World::top(&area, block_x, block_z);
+                        let theirs = game_sections.get(&(chunk_x, chunk_z)).and_then(|sections| {
+                            (stages.min_y()..stages.max_y()).rev().find(|y| {
+                                sections
+                                    .iter()
+                                    .find(|section| i32::from(section.y) == y >> 4)
+                                    .is_some_and(|section| {
+                                        let name = section.name_at(x, y & 15, z);
+                                        !matches!(
+                                            name,
+                                            "minecraft:air"
+                                                | "minecraft:cave_air"
+                                                | "minecraft:void_air"
+                                        ) && !is_feature_block(name)
+                                            && ds_worldgen_vanilla::feature_stage::stops_motion(name)
+                                    })
+                            })
+                        });
+                        println!("top {block_x} {block_z}: ours {ours:?} game {theirs:?}");
+                        printed += 1;
+                    }
+                }
+            }
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     if std::env::var("DS_BIOMES").is_ok() {
