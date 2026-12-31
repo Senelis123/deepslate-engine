@@ -401,8 +401,17 @@ impl FeatureStage {
         // test a vein in open air still draws its steps, and every vein after it in the chunk lands elsewhere:
         // the ores whose height range reaches above the terrain drift, the ones below it do not.
         let floor = origin_y - 2 - half;
-        let has_floor = (box_x..box_x + box_size)
-            .any(|x| (box_z..box_z + box_size).any(|z| world.top(x, z).is_some_and(|top| top >= floor)));
+        let highest = (box_x..box_x + box_size)
+            .filter_map(|x| {
+                (box_z..box_z + box_size)
+                    .filter_map(|z| world.top(x, z))
+                    .max()
+            })
+            .max();
+        let has_floor = highest.is_some_and(|top| top >= floor);
+        if std::env::var("DS_ORE_GATE").is_ok() {
+            println!("  gate {origin:?} floor {floor} highest {highest:?} runs {has_floor}");
+        }
         if !has_floor {
             return;
         }

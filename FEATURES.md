@@ -220,6 +220,15 @@ does, it returns without running the vein, which means it also draws nothing. We
 above the terrain shifted the stream for the rest of the chunk. With the check in place, dirt goes from 30% of its
 own blocks in the right place to 100%: all 482 of its blocks, exactly where the game has them.
 
+**The skip rule is not the heightmap alone.** For iron small (ten veins a chunk), our first vein's position matches
+the game's exactly in two different chunks, and then the streams part: the game draws only the three values
+`place` draws before a vein and nothing for the vein itself, while we draw the vein's four. The box's columns have
+their terrain top at 67 against a skip level of 48, so a floor-check alone does not explain the game skipping it.
+A probe over the shipped jar reconstructs which attempts the game ran by trying every pattern of run-and-skip and
+scoring the positions against the game's own blocks; it does not settle it either. The next thing to read is what
+`WorldGenRegion.getHeight` returns for `OCEAN_FLOOR_WG` while a chunk is at the features stage, and whether the
+biome filter drops the position before the vein runs.
+
 **Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
 ours in the same place, dirt 100% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,
 gravel 0.4%. Andesite's two attempts land where the game's do, so the seed, the height draw and the vein shape are

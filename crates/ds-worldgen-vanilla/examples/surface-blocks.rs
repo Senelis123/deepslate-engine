@@ -574,7 +574,7 @@ fn main() {
             );
             println!(
                 "  {dump}: game at {:?}",
-                game_positions.iter().take(6).collect::<Vec<_>>()
+                game_positions.iter().take(70).collect::<Vec<_>>()
             );
             let near_edge = |positions: &Vec<(i32, i32, i32)>| {
                 positions
