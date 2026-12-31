@@ -1,0 +1,427 @@
+//! Running the pack's ore features over a chunk.
+//!
+//! The ore blob, the placement modifiers and the two seeds are read from the game's own classes and written down in
+//! `FEATURES.md`; this module is that reading in code. It places ore features only - the ores are the largest group
+//! of blocks the generator is still missing, and a stage that names what it does not do is worth more than one that
+//! pretends to place everything.
+//!
+//! Two things it does not do, both deliberate and both named in the docs: a vein that crosses a chunk edge writes
+//! only the blocks inside this chunk, where the game writes into the neighbour; and a target predicate's height
+//! bounds are read as always true, because the block tags this reads do not use them to narrow which blocks are
+//! replaced.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::feature::{
+    BiomeFeatures, HeightProvider, Modifier, Ore, PlacedFeature, Tags, parse_configured,
+};
+use crate::provider::AnchorContext;
+use ds_noise::legacy::LegacyRandom;
+
+/// Every ore feature the pack holds, the placed features that ask for them, and the biomes' steps.
+#[derive(Debug)]
+pub struct FeatureStage {
+    ores: BTreeMap<String, Vec<Ore>>,
+    placed: BTreeMap<String, PlacedFeature>,
+    biomes: BTreeMap<String, BiomeFeatures>,
+    tags: Tags,
+    world_seed: i64,
+    min_y: i32,
+    max_y: i32,
+}
+
+/// One feature's position as it moves through the modifiers.
+type Position = (i32, i32, i32);
+
+impl FeatureStage {
+    /// Read the ores, the placed features, the biomes and the block tags from a pack.
+    ///
+    /// # Errors
+    ///
+    /// Returns the file that would not read, or the modifier this code cannot place yet.
+    pub fn load(
+        pack: &Path,
+        tags_directory: &Path,
+        world_seed: i64,
+        min_y: i32,
+        max_y: i32,
+    ) -> Result<Self, String> {
+        let mut ores = BTreeMap::new();
+        for path in json_files(&pack.join("feature"))? {
+            let name = id_for(&pack.join("feature"), &path);
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
+            match parse_configured(&value) {
+                Ok(found) => {
+                    ores.insert(name, found);
+                }
+                // A configured feature that is not an ore is not this stage's work.
+                Err(_) => {}
+            }
+        }
+        let mut placed = BTreeMap::new();
+        for path in json_files(&pack.join("placed_feature"))? {
+            let name = id_for(&pack.join("placed_feature"), &path);
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
+            // Only the placed features that ask for an ore are read: the rest use modifiers this stage does not
+            // place, and failing on them would stop a run for work that is not being done.
+            let feature = value
+                .get("feature")
+                .and_then(ds_json::Value::as_str)
+                .unwrap_or_default();
+            if !ores.contains_key(feature) {
+                continue;
+            }
+            placed.insert(name, PlacedFeature::parse(&value)?);
+        }
+        let mut biomes = BTreeMap::new();
+        for path in json_files(&pack.join("biome"))? {
+            let name = id_for(&pack.join("biome"), &path);
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
+            biomes.insert(name, BiomeFeatures::parse(&value)?);
+        }
+        Ok(Self {
+            ores,
+            placed,
+            biomes,
+            tags: Tags::load(tags_directory)?,
+            world_seed,
+            min_y,
+            max_y,
+        })
+    }
+
+    /// How many placed features the stage can run.
+    #[must_use]
+    pub fn placed_count(&self) -> usize {
+        self.placed.len()
+    }
+
+    /// Run a biome's ore features over one chunk, writing into the chunk's blocks.
+    ///
+    /// The blocks are column-major as the generator returns them - `(z * 16 + x) * height + (y - min_y)` - and
+    /// nothing means air.
+    pub fn apply(
+        &self,
+        chunk: (i32, i32),
+        biome: &str,
+        blocks: &mut [Option<String>],
+    ) {
+        let Some(steps) = self.biomes.get(biome) else {
+            return;
+        };
+        let height = (self.max_y - self.min_y) as usize;
+        let anchor = AnchorContext {
+            min_y: self.min_y,
+            max_y: self.max_y,
+        };
+        let decoration_seed = self.decoration_seed(chunk);
+        let origin = (chunk.0 * 16, 0, chunk.1 * 16);
+        for (step_index, step) in steps.steps.iter().enumerate() {
+            for (index, id) in step.iter().enumerate() {
+                let Some(placed) = self.placed.get(id) else {
+                    continue;
+                };
+                let Some(ores) = self.ores.get(&placed.feature) else {
+                    continue;
+                };
+                // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here does
+                // not move another one's draws.
+                let mut random = LegacyRandom::new(0);
+                random.set_seed(
+                    decoration_seed + index as i64 + 10_000 * step_index as i64,
+                );
+                let mut positions = vec![origin];
+                for modifier in &placed.modifiers {
+                    positions = match modifier {
+                        Modifier::Count(count) => {
+                            let count = *count;
+                            let mut out = Vec::with_capacity(positions.len() * count as usize);
+                            for position in &positions {
+                                for _ in 0..count {
+                                    out.push(*position);
+                                }
+                            }
+                            out
+                        }
+                        Modifier::Rarity(chance) => positions
+                            .into_iter()
+                            .filter(|_| random.next_float() < 1.0 / *chance)
+                            .collect(),
+                        Modifier::InSquare => positions
+                            .into_iter()
+                            .map(|(x, y, z)| (x + random.next_int_bounded(16) as i32, y, z + random.next_int_bounded(16) as i32))
+                            .collect(),
+                        Modifier::HeightRange(provider) => positions
+                            .into_iter()
+                            .map(|(x, _, z)| (x, self.sample_height(provider, &mut random, &anchor), z))
+                            .collect(),
+                        // Every position here comes from this biome's own list, so the biome filter keeps them.
+                        Modifier::Biome => positions,
+                    };
+                    if positions.is_empty() {
+                        break;
+                    }
+                }
+                for position in positions {
+                    for ore in ores {
+                        self.place_ore(ore, position, chunk, blocks, height, &mut random);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The chunk's decoration seed, as the game draws it.
+    fn decoration_seed(&self, chunk: (i32, i32)) -> i64 {
+        let mut random = LegacyRandom::new(0);
+        random.set_seed(self.world_seed);
+        let first = random.next_long() | 1;
+        let second = random.next_long() | 1;
+        (i64::from(chunk.0) * first + i64::from(chunk.1) * second) ^ self.world_seed
+    }
+
+    /// A height from a provider, with the draws the game makes.
+    fn sample_height(
+        &self,
+        provider: &HeightProvider,
+        random: &mut LegacyRandom,
+        anchor: &AnchorContext,
+    ) -> i32 {
+        let between = |random: &mut LegacyRandom, low: i32, high: i32| -> i32 {
+            if high < low {
+                return low;
+            }
+            low + random.next_int_bounded(high - low + 1) as i32
+        };
+        match provider {
+            HeightProvider::Uniform { min, max } => {
+                between(random, min.resolve(anchor), max.resolve(anchor))
+            }
+            HeightProvider::Trapezoid { min, max, plateau } => {
+                let low = min.resolve(anchor);
+                let high = max.resolve(anchor);
+                if low > high {
+                    return low;
+                }
+                let range = high - low;
+                if *plateau >= range {
+                    return between(random, low, high);
+                }
+                let half = (range - *plateau) / 2;
+                let other = range - half;
+                low + between(random, 0, other) + between(random, 0, half)
+            }
+        }
+    }
+
+    /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
+    #[allow(clippy::too_many_arguments)]
+    fn place_ore(
+        &self,
+        ore: &Ore,
+        origin: Position,
+        chunk: (i32, i32),
+        blocks: &mut [Option<String>],
+        height: usize,
+        random: &mut LegacyRandom,
+    ) {
+        let size = ore.size;
+        if size <= 0 {
+            return;
+        }
+        let (origin_x, origin_y, origin_z) = origin;
+        let angle = random.next_float() * std::f32::consts::PI;
+        let spread = size as f32 / 8.0;
+        let half = (((size as f32 / 16.0) * 2.0 + 1.0) / 2.0).ceil() as i32;
+        let min_x = f64::from(origin_x) + f64::from(angle.sin()) * f64::from(spread);
+        let max_x = f64::from(origin_x) - f64::from(angle.sin()) * f64::from(spread);
+        let min_z = f64::from(origin_z) + f64::from(angle.cos()) * f64::from(spread);
+        let max_z = f64::from(origin_z) - f64::from(angle.cos()) * f64::from(spread);
+        let min_y = f64::from(origin_y + random.next_int_bounded(3) as i32 - 2);
+        let max_y = f64::from(origin_y + random.next_int_bounded(3) as i32 - 2);
+        let box_x = origin_x - spread.ceil() as i32 - half;
+        let box_y = origin_y - half;
+        let box_z = origin_z - spread.ceil() as i32 - half;
+
+        // The steps along the vein, each with a radius.
+        let size_usize = size as usize;
+        let mut steps: Vec<(f64, f64, f64, f64)> = Vec::with_capacity(size_usize);
+        let mut widest = 0.0_f64;
+        for step in 0..size_usize {
+            let along = step as f32 / size as f32;
+            let x = lerp(f64::from(along), min_x, max_x);
+            let y = lerp(f64::from(along), min_y, max_y);
+            let z = lerp(f64::from(along), min_z, max_z);
+            let drawn = random.next_double() * f64::from(size) / 16.0;
+            let radius = ((f64::from((std::f32::consts::PI * along).sin()) + 1.0) * drawn + 1.0) / 2.0;
+            widest = widest.max(radius);
+            steps.push((x, y, z, radius));
+        }
+
+        // A step that swallows another replaces it.
+        let step_length = (length(max_x - min_x, max_z - min_z, max_y - min_y)) / f64::from(size);
+        for first in 0..size_usize.saturating_sub(1) {
+            if steps[first].3 <= 0.0 {
+                continue;
+            }
+            for second in first + 1..size_usize {
+                if steps[second].3 <= 0.0 {
+                    continue;
+                }
+                let apart = (second - first) as f64 * step_length;
+                let difference = steps[first].3 - steps[second].3;
+                if difference * difference > apart * apart {
+                    if difference > 0.0 {
+                        steps[second].3 = -1.0;
+                    } else {
+                        steps[first].3 = -1.0;
+                        break;
+                    }
+                }
+                if apart > widest {
+                    break;
+                }
+            }
+        }
+
+        // The vertical span of every column the vein reaches, as the union of the steps' slices.
+        let columns = (half * half).max(1) as usize;
+        let mut lower = vec![i32::MAX; columns];
+        let mut upper = vec![i32::MIN; columns];
+        let (mut tracked_min_x, mut tracked_max_x) = (half, -1);
+        let (mut tracked_min_z, mut tracked_max_z) = (half, -1);
+        for (x, y, z, radius) in &steps {
+            if *radius < 0.0 {
+                continue;
+            }
+            let radius_sq = radius * radius;
+            let min_cell_x = (x - radius).floor() as i32;
+            let min_cell_z = (z - radius).floor() as i32;
+            let min_cell_x = min_cell_x.max(box_x);
+            let min_cell_z = min_cell_z.max(box_z);
+            let max_cell_x = ((x + radius).floor() as i32).clamp(min_cell_x, box_x + half - 1);
+            let max_cell_z = ((z + radius).floor() as i32).clamp(min_cell_z, box_z + half - 1);
+            tracked_min_x = tracked_min_x.min(min_cell_x - box_x);
+            tracked_max_x = tracked_max_x.max(max_cell_x - box_x);
+            tracked_min_z = tracked_min_z.min(min_cell_z - box_z);
+            tracked_max_z = tracked_max_z.max(max_cell_z - box_z);
+            for cell_x in min_cell_x..=max_cell_x {
+                let dx = f64::from(cell_x) + 0.5 - x;
+                let remaining_x = radius_sq - dx * dx;
+                if remaining_x <= 0.0 {
+                    continue;
+                }
+                for cell_z in min_cell_z..=max_cell_z {
+                    let dz = f64::from(cell_z) + 0.5 - z;
+                    let remaining = remaining_x - dz * dz;
+                    if remaining <= 0.0 {
+                        continue;
+                    }
+                    let root = remaining.sqrt();
+                    let low = ((y - 0.5 - root).floor() as i32 + 1).max(self.min_y);
+                    let high = ((y - 0.5 + root).ceil() as i32 - 1).min(self.max_y);
+                    if low > high {
+                        continue;
+                    }
+                    let index = ((cell_x - box_x) * half + (cell_z - box_z)) as usize;
+                    if index >= columns {
+                        continue;
+                    }
+                    lower[index] = lower[index].min(low);
+                    upper[index] = upper[index].max(high);
+                }
+            }
+        }
+
+        // Write.
+        for offset_x in tracked_min_x..=tracked_max_x {
+            for offset_z in tracked_min_z..=tracked_max_z {
+                if offset_x < 0 || offset_z < 0 || offset_x >= half || offset_z >= half {
+                    continue;
+                }
+                let index = (offset_x * half + offset_z) as usize;
+                let low = lower[index];
+                if low == i32::MAX {
+                    continue;
+                }
+                let x = box_x + offset_x;
+                let z = box_z + offset_z;
+                if !(chunk.0 * 16..chunk.0 * 16 + 16).contains(&x)
+                    || !(chunk.1 * 16..chunk.1 * 16 + 16).contains(&z)
+                {
+                    continue;
+                }
+                let column = ((z - chunk.1 * 16) as usize * 16) + (x - chunk.0 * 16) as usize;
+                for y in low..=upper[index] {
+                    let Some(slot) = usize::try_from(y - self.min_y).ok() else {
+                        continue;
+                    };
+                    if slot >= height {
+                        continue;
+                    }
+                    let at = column * height + slot;
+                    let current = blocks[at].as_deref().unwrap_or("minecraft:air");
+                    for target in &ore.targets {
+                        if !target.predicate.test(&self.tags, current) {
+                            continue;
+                        }
+                        if ore.discard_on_air > 0.0 && random.next_float() < ore.discard_on_air {
+                            break;
+                        }
+                        blocks[at] = Some(target.state.clone());
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = box_y;
+    }
+}
+
+/// The length of a vector, as the game's `Mth.length`.
+fn length(x: f64, y: f64, z: f64) -> f64 {
+    (x * x + y * y + z * z).sqrt()
+}
+
+/// The game's `Mth.lerp`: `start + delta * amount`.
+fn lerp(amount: f64, start: f64, end: f64) -> f64 {
+    start + (end - start) * amount
+}
+
+/// Every json file under a directory, following subdirectories, in a stable order.
+fn json_files(root: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(directory) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(std::ffi::OsStr::to_str) == Some("json") {
+                out.push(path);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// The id a pack file goes by: its path under the directory it was found in, without the extension.
+fn id_for(root: &Path, path: &Path) -> String {
+    let relative = path.strip_prefix(root).unwrap_or(path);
+    format!(
+        "minecraft:{}",
+        relative
+            .with_extension("")
+            .display()
+            .to_string()
+            .replace('\\', "/")
+    )
+}

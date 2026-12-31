@@ -49,6 +49,20 @@ pub struct SurfaceInputs<'a> {
     pub max_y: i32,
 }
 
+impl std::fmt::Debug for SurfaceInputs<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The noise set holds buffers rather than anything worth printing; the span and the rule count are what a
+        // failing comparison needs to see.
+        formatter
+            .debug_struct("SurfaceInputs")
+            .field("rules", &self.rules.len())
+            .field("conditions", &self.conditions.len())
+            .field("min_y", &self.min_y)
+            .field("max_y", &self.max_y)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SurfaceInputs<'_> {
     /// The block state of every block of one chunk, column-major as the substances are:
     /// `(z * 16 + x) * height + (y - min_y)`. Nothing means air.

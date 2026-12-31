@@ -18,6 +18,7 @@ pub mod climate;
 pub mod compile;
 pub mod density;
 pub mod feature;
+pub mod feature_stage;
 pub mod generate;
 pub mod provider;
 pub mod surface;
