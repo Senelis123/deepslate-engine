@@ -227,6 +227,11 @@ fn main() {
     let mut differences: BTreeMap<(String, String), usize> = BTreeMap::new();
     // Every difference in the chunk, not only the band, which is where the ore stage's mistakes show.
     let mut whole_differences: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // Positions whose game state carries properties, and of those how many are a name this generator places
+    // without them: the count the block-state change has to drive to zero for the blocks a stage models.
+    let mut property_positions = 0_usize;
+    let mut property_mismatches = 0_usize;
+    let mut property_names: BTreeMap<String, usize> = BTreeMap::new();
     // Where the differences sit in height: a pair that is one stage's shape shows a band, a pair that is one
     // stage's edge shows a line.
     let mut differences_by_y: BTreeMap<(i32, String, String), usize> = BTreeMap::new();
@@ -691,7 +696,13 @@ fn main() {
                     else {
                         continue;
                     };
-                    let game = section.name_at(x, y & 15, z);
+                    let game_state = section.state_at(x, y & 15, z);
+                    let game = game_state.name.as_str();
+                    let has_properties = !game_state.properties.is_empty();
+                    if has_properties {
+                        property_positions += 1;
+                        *property_names.entry(game.to_owned()).or_default() += 1;
+                    }
                     let column = ((z as usize) * 16 + x as usize) * height;
                     let index =
                         column + usize::try_from(y - stages.min_y()).expect("inside the span");
@@ -715,6 +726,9 @@ fn main() {
                         continue;
                     }
                     let same = ours == game;
+                    if same && has_properties {
+                        property_mismatches += 1;
+                    }
                     let open = |name: &str| {
                         matches!(
                             name,
@@ -1019,6 +1033,13 @@ fn main() {
                 features.tag_contains(tag, block)
             );
         }
+    }
+    println!(
+        "properties: {property_positions} positions carry them in the game's world, \
+         {property_mismatches} of those are a name this generator places without them"
+    );
+    for (name, count) in property_names.iter().take(8) {
+        println!("  {name}: {count}");
     }
     println!("counts by name, ours and the game's:");
     for (name, (ours, game, both)) in &counts {
