@@ -298,20 +298,23 @@ fixture than the 26.4.1 parameters put it.
 **And the filter does better with our own map than with the fixture's stored biomes.** Over four chunks with every
 ore feature on, copper is 586 blocks against the game's 574 with **98.0%** of ours in the game's places when the
 filter asks this generator's map, 73.2% when it asks the fixture's stored biomes and 68.3% when it asks the
-mislabelled dump; the whole chunk is 99.34% against 99.22% and 99.19%. Over twelve chunks our map gives copper 1761
-against the game's 1469, 81.3% in place, and 97.95% whole chunk. So the stored biomes in the fixture were written by
+mislabelled dump; the whole chunk is 99.34% against 99.22% and 99.19%. So the stored biomes in the fixture were written by
 a build whose parameter list differs from the jar's while the jar that decorated the world used the current one: the
 oracle was answering for the wrong world. `DS_BIOME_ORACLE` stays for what it is good for, showing what the stage
 does on the game's own terrain, but the biome the filter asks is the one this generator computes.
 
 **Every ore covers the game's blocks, and what is left is extras.** On the game's own terrain with this generator's
-biome map, twelve chunks: copper 1777 blocks against the game's 1469 with **all 1469** in the game's places, coal
-1506 against 1125 with all 1125, gravel 6018 against 4881 with all 4881, dirt 12897 against 12304 with all 12304,
-iron 649 against 572 with all 572, tuff 13842 against 11711 with 11698. The whole chunk is **98.96%** and nothing
-outside a feature block differs (`rules only 100.00%`), so the ore stage misses none of the game's blocks and its
-error is entirely over-writing: each vein starts where the game's does and then writes more blocks than the game's
-did, which is the border effect above. The same run filtered by the fixture's stored biomes covers the same 1469
-copper blocks but writes 2421 instead of 1777.
+biome map, sixteen interior chunks of the fixture (xPos 2..5, zPos 2..5 - interior because a chunk at the edge of a
+generated world loses the veins whose box reaches into chunks that were never written): copper 2749 blocks against
+the game's 2358 with **all 2358** in the game's places, coal 2556 against 1817 with all 1817, gravel 8896 against
+8102 with all 8102, dirt 14526 against 14413 with all 14413, iron 902 against 883 with all 883, tuff 16808 against
+16841 with 16784. The whole chunk is **99.71%**, class 100.00%, and nothing outside a feature block differs
+(`rules only 100.00%`), so the ore stage misses none of the game's blocks and its error is entirely over-writing:
+each vein starts where the game's does and then writes more blocks than the game's did, which is the border effect
+above. The same sixteen chunks with this generator's own terrain instead of the game's are **96.32%** whole, so the
+three points that are left are the terrain under the stage, not the stage. The chunks at xPos 7 in that region are
+the frontier of the generated world and are decorated only in part, so every feature the game did not reach there
+counts as ours; they are not part of any number here.
 
 The large veins are supersets of the game's, not near-misses. `ore_andesite_lower` on the game's terrain covers
 **all 1525** of the game's andesite blocks in a chunk and writes 137 more (1662 against 1525, 91.8% of ours in the
