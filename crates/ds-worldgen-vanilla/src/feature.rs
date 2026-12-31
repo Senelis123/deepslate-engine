@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::provider::VerticalAnchor;
+pub use crate::provider::VerticalAnchor;
 
 /// A block tag: the blocks a predicate matches, by id.
 #[derive(Debug, Default, Clone)]

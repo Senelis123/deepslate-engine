@@ -72,9 +72,14 @@ fn is_feature(name: &str) -> bool {
         )
 }
 
+/// The span the generated neighbourhood covers, for the floor search.
+const MIN_Y: i32 = -64;
+const MAX_Y: i32 = 320;
+
 /// A neighbourhood of generated chunks, so a feature started in one chunk can write into its neighbours.
 struct Area {
     blocks: std::collections::BTreeMap<(i32, i32, i32), Option<String>>,
+    tops: std::cell::RefCell<std::collections::BTreeMap<(i32, i32), Option<i32>>>,
 }
 
 impl World for Area {
@@ -84,6 +89,26 @@ impl World for Area {
 
     fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
         self.blocks.insert((x, y, z), Some(state.to_owned()));
+    }
+
+    fn top(&self, x: i32, z: i32) -> Option<i32> {
+        // A vein replaces one solid block with another, so a column's floor is worked out once and kept.
+        if let Some(found) = self.tops.borrow().get(&(x, z)) {
+            return *found;
+        }
+        let found = (MIN_Y..MAX_Y).rev().find(|y| {
+            self.blocks
+                .get(&(x, *y, z))
+                .and_then(Option::as_deref)
+                .is_some_and(|state| {
+                    !matches!(
+                        state,
+                        "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
+                    )
+                })
+        });
+        self.tops.borrow_mut().insert((x, z), found);
+        found
     }
 }
 
@@ -298,7 +323,10 @@ fn main() {
                     }
                 }
             }
-            let mut area = Area { blocks: area };
+            let mut area = Area {
+                blocks: area,
+                tops: std::cell::RefCell::new(std::collections::BTreeMap::new()),
+            };
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     features.apply_world(

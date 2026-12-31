@@ -46,6 +46,18 @@ pub trait World {
     fn state(&self, x: i32, y: i32, z: i32) -> Option<String>;
     /// Write a state at a position.
     fn set(&mut self, x: i32, y: i32, z: i32, state: &str);
+    /// The highest position in a column that holds a block stopping motion: the game's `OCEAN_FLOOR_WG`
+    /// heightmap, which decides whether a vein is worth starting at all.
+    fn top(&self, x: i32, z: i32) -> Option<i32>;
+}
+
+/// Whether a state stops motion, which is what the ocean-floor heightmap counts. Air is nothing, and a fluid is
+/// not a floor.
+fn stops_motion(state: &str) -> bool {
+    !matches!(
+        state,
+        "minecraft:water" | "minecraft:lava" | "minecraft:bubble_column"
+    )
 }
 
 /// One chunk's blocks as a [`World`]: the layout the generator returns, `(z * 16 + x) * height + (y - min_y)`.
@@ -89,6 +101,19 @@ impl World for ChunkWorld<'_> {
         }
         let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
         self.blocks[at] = Some(state.to_owned());
+    }
+
+    fn top(&self, x: i32, z: i32) -> Option<i32> {
+        let local_x = x - self.chunk.0 * 16;
+        let local_z = z - self.chunk.1 * 16;
+        if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
+            return None;
+        }
+        let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
+        (0..self.height).rev().find_map(|slot| {
+            let state = self.blocks[column + slot].as_deref()?;
+            stops_motion(state).then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
+        })
     }
 }
 
@@ -304,7 +329,13 @@ impl FeatureStage {
                 // The game's placement is a lazy stream: each position is produced, placed, and only then is the
                 // next one drawn. Expanding every position first and placing afterwards draws the same numbers in
                 // a different order, which puts every vein somewhere else.
+                let debug = std::env::var("DS_ORE_POSITIONS").is_ok() && only.is_some();
+                let mut seen = 0_usize;
                 let mut sink = |position: Position, random: &mut R| {
+                    if debug && seen < 12 {
+                        seen += 1;
+                        println!("  position {position:?}");
+                    }
                     for ore in ores {
                         self.place_ore(ore, position, world, random);
                     }
@@ -359,7 +390,18 @@ impl FeatureStage {
         // `doPlace`, not the three coordinates, and the corner's height is only used for the heightmap check.
         let box_x = origin_x - spread.ceil() as i32 - half;
         let box_z = origin_z - spread.ceil() as i32 - half;
-        let box_size = 2 * (spread.ceil() as i32 + half);
+        // The game's own side: twice the spread plus one half, not twice the sum.
+        let box_size = 2 * spread.ceil() as i32 + half;
+
+        // The vein only starts if some column of its box has a floor at or above the box's bottom. Without this
+        // test a vein in open air still draws its steps, and every vein after it in the chunk lands elsewhere:
+        // the ores whose height range reaches above the terrain drift, the ones below it do not.
+        let floor = origin_y - 2 - half;
+        let has_floor = (box_x..box_x + box_size)
+            .any(|x| (box_z..box_z + box_size).any(|z| world.top(x, z).is_some_and(|top| top >= floor)));
+        if !has_floor {
+            return;
+        }
 
         // The steps along the vein, each with a radius.
         let size_usize = size as usize;
@@ -691,4 +733,39 @@ fn id_for(root: &Path, path: &Path) -> String {
             .to_string()
             .replace('\\', "/")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{sample_height, AnchorContext, HeightProvider, LegacyRandom};
+    use crate::feature::VerticalAnchor;
+
+    /// The heights the game's own providers draw, from `TrapezoidProbe.java`: `RandomSource.create(987654321L)`
+    /// with a `VerticalAnchor.Context(-64, 384, -64)`.
+    #[test]
+    fn the_height_providers_draw_what_the_game_draws() {
+        let anchor = AnchorContext {
+            min_y: -64,
+            max_y: 320,
+        };
+        let trapezoid = HeightProvider::Trapezoid {
+            min: VerticalAnchor::Absolute(0),
+            max: VerticalAnchor::Absolute(160),
+            plateau: 0,
+        };
+        let uniform = HeightProvider::Uniform {
+            min: VerticalAnchor::AboveBottom(0),
+            max: VerticalAnchor::Absolute(72),
+        };
+        let mut random = LegacyRandom::new(987_654_321);
+        let drawn: Vec<i32> = (0..8)
+            .map(|_| sample_height(&trapezoid, &mut random, &anchor))
+            .collect();
+        assert_eq!(drawn, vec![90, 133, 47, 33, 88, 45, 73, 115], "trapezoid");
+        let mut random = LegacyRandom::new(987_654_321);
+        let drawn: Vec<i32> = (0..8)
+            .map(|_| sample_height(&uniform, &mut random, &anchor))
+            .collect();
+        assert_eq!(drawn, vec![-16, 35, -14, 21, 16, 29, 65, 17], "uniform");
+    }
 }

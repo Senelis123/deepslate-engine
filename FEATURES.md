@@ -201,6 +201,7 @@ line. Measured on the same four chunks:
 | without the ore stage | 94.07% | 99.42% | 86.50% | 100.00% |
 | with it, one chunk | 96.21% | 99.42% | 84.33% | 98.64% |
 | with it, over the neighbourhood | 97.24% | 99.42% | 84.27% | 98.64% |
+| with it, and the floor check | 97.62% | 99.42% | 86.40% | 100.00% |
 
 So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
 same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92.5%. The ores themselves - coal,
@@ -213,8 +214,14 @@ took gravel from 427 blocks a run to 2048 against the game's 1651, though its po
 tag directory that is not there used to return an empty tag set, which placed nothing and looked like a worldgen
 bug; it is an error now.
 
+**A vein above the terrain is never started, and the game checks that before drawing it.** `OreFeature.place` asks
+the ocean-floor heightmap whether any column of the vein's box has a floor at or above `originY - 2 - half`; if none
+does, it returns without running the vein, which means it also draws nothing. We ran every vein, so every vein
+above the terrain shifted the stream for the rest of the chunk. With the check in place, dirt goes from 30% of its
+own blocks in the right place to 100%: all 482 of its blocks, exactly where the game has them.
+
 **Which ores agree, one feature at a time** (one chunk, the game's blocks on the right): andesite lower 95.7% of
-ours in the same place, dirt 30% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,
+ours in the same place, dirt 100% of its own blocks, coal lower 3.3%, copper 0%, iron middle 0%, iron small 0%,
 gravel 0.4%. Andesite's two attempts land where the game's do, so the seed, the height draw and the vein shape are
 right for it; the ores with ten or more attempts a chunk drift, which points at the draws inside a single vein
 rather than at the placement stream.
