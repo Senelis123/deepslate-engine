@@ -288,6 +288,9 @@ fn main() {
         "minecraft:copper_ore",
         "minecraft:iron_ore",
         "minecraft:dirt",
+        // The dripstone features, which sit in the caves rather than in the stone around them.
+        "minecraft:dripstone_block",
+        "minecraft:pointed_dripstone",
     ];
     // How far under the column's own terrain top a disagreement sits, per pair, because a dirt layer that is one
     // block too thick or too thin shows up as a spike at one offset rather than as a scatter.
