@@ -731,16 +731,24 @@ fn main() {
                     // The dripstone is counted everywhere, including inside the trial chambers the comparison
                     // skips: it is the one feature whose sample is small enough that the skipped region would
                     // otherwise be most of it.
-                    if matches!(
-                        ours,
-                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
-                    ) {
+                    // The ring of chunks around the sample has neighbours outside the file, so a carver that
+                    // would have reached it never ran and its caves are not the game's. The dripstone is
+                    // therefore counted on the inner nine only, where the caves are the game's to a block.
+                    let inner = (2..=4).contains(&chunk_x) && (2..=4).contains(&chunk_z);
+                    if inner
+                        && matches!(
+                            ours,
+                            "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                        )
+                    {
                         dripstone_all.entry(ours.to_owned()).or_default().0 += 1;
                     }
-                    if matches!(
-                        game,
-                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
-                    ) {
+                    if inner
+                        && matches!(
+                            game,
+                            "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                        )
+                    {
                         dripstone_all.entry(game.to_owned()).or_default().1 += 1;
                         if ours == game {
                             dripstone_all.entry(game.to_owned()).or_default().2 += 1;
@@ -1093,7 +1101,7 @@ fn main() {
         println!("  {name}: {count}");
     }
     if !dripstone_all.is_empty() {
-        println!("dripstone over every position, the trial-chamber boxes included:");
+        println!("dripstone over the inner nine chunks, the trial-chamber boxes included:");
         for (name, (ours, game, both)) in &dripstone_all {
             println!("  {name}: ours {ours}, game {game}, in the same place {both}");
         }
