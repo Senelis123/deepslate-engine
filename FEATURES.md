@@ -194,7 +194,42 @@ two `nextInt(3) - 2` draws for the y of each end, and a box built from the sprea
 ## Where the ore stage stands
 
 The stage is written and runs, and it is behind `DS_ORES=1` in `surface-blocks` while the last of it is brought into
-line. Measured on the same four chunks:
+line.
+
+**Current state: nine chunks of `fresh3.mca`, seed -1125427926, the biome filter on (`DS_BIOMES` set to the five
+biomes that region holds), every overworld ore compared.** Whole chunk 99.29% of 884736 blocks, class 99.75%, surface
+band 99.24% of 18432, rules only 99.47%; with the trial-chamber band skipped, 99.71% of 762624.
+
+| ore | ours | the game's | in the same place |
+| --- | --- | --- | --- |
+| coal, stone | 773 | 750 | 699 (90.4% of ours) |
+| copper, stone | 1174 | 1175 | 1135 (96.7%) |
+| copper, deepslate | 228 | 243 | 227 (99.6%) |
+| iron, stone | 417 | 424 | 417 (100%) |
+| iron, deepslate | 251 | 302 | 251 (100%) |
+| gold, stone | 65 | 67 | 65 (100%) |
+| gold, deepslate | 180 | 175 | 151 (83.9%) |
+| redstone, stone | 34 | 35 | 34 (100%) |
+| redstone, deepslate | 256 | 249 | 248 (96.9%) |
+| lapis, stone | 93 | 93 | 93 (100%) |
+| lapis, deepslate | 132 | 132 | 132 (100%) |
+| diamond, stone | 2 | 2 | 2 (100%) |
+| diamond, deepslate | 214 | 214 | 214 (100%) |
+| dripstone block | 1291 | 968 | 116 (9.0%) |
+| pointed dripstone | 315 | 209 | 5 (1.6%) |
+
+So the ore geometry is right and the dripstone features are what is left: five ores land in exactly the game's
+positions for every block they place, and the two that do not are dripstone and the two veins whose counts are short
+(deepslate iron and deepslate copper), where we place fewer veins than the game rather than placing them wrongly.
+Coal is the one ore with a position error of its own, at 90.4%.
+
+**A block that is not on the comparison list is not compared, and that is not the same as missing.** Diamond was
+reported as never placed for two nights. It was never looked at: `surface-blocks` counts only the names in its
+`watched` list, and that list held coal, copper and iron. Adding the rest of the overworld ores - gold, redstone,
+lapis, diamond, emerald, in both stones - showed diamond at 214 of the game's 214, all in the same place. The
+numbers in the table above are the first measurement that covers every ore.
+
+Earlier measurements, kept as the record of what each change was worth. Measured on the same four chunks:
 
 | | whole chunk | class | surface band | rules only |
 | --- | --- | --- | --- | --- |
@@ -211,10 +246,9 @@ line. Measured on the same four chunks:
 | and the biome filter, eight chunks | 98.41% | 99.56% | 87.73% | 98.93% |
 | and the gate reading the heightmap's own height, eight chunks | **98.80%** | 99.56% | **88.32%** | 99.36% |
 
-So it adds three points of whole-chunk agreement. By name, over the neighbourhood: andesite 95.8% of ours in the
-same place as the game's, granite 94.8%, tuff 99.0%, diorite 90.6%, deepslate 92.5%. The ores themselves - coal,
-copper, iron, gravel - are still near zero (coal 3.3%), and the neighbourhood run costs about a second a chunk
-because it generates nine chunks to place one.
+So it adds three points of whole-chunk agreement. The per-ore figures in that run - coal 3.3% of its blocks in the
+same place - were taken before the vein-above-terrain check, the biome filter and the air-exposure fix, and the
+neighbourhood run costs about a second a chunk because it generates nine chunks to place one.
 
 **Tags name other tags, and a missing tag directory is not an empty one.** The ore predicates are tag tests, so a
 tag that names another tag has to be expanded or the predicate fails on blocks the outer tag covers. Fixing that

@@ -289,6 +289,21 @@ fn main() {
         "minecraft:coal_ore",
         "minecraft:copper_ore",
         "minecraft:iron_ore",
+        // Every ore the overworld pack places, in both of the two stones it replaces. A block missing from this list
+        // is not compared at all, which once hid a missing ore entirely.
+        "minecraft:gold_ore",
+        "minecraft:redstone_ore",
+        "minecraft:lapis_ore",
+        "minecraft:diamond_ore",
+        "minecraft:emerald_ore",
+        "minecraft:deepslate_coal_ore",
+        "minecraft:deepslate_copper_ore",
+        "minecraft:deepslate_iron_ore",
+        "minecraft:deepslate_gold_ore",
+        "minecraft:deepslate_redstone_ore",
+        "minecraft:deepslate_lapis_ore",
+        "minecraft:deepslate_diamond_ore",
+        "minecraft:deepslate_emerald_ore",
         "minecraft:dirt",
         // The dripstone features, which sit in the caves rather than in the stone around them.
         "minecraft:dripstone_block",
