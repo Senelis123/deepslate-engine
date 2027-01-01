@@ -789,6 +789,7 @@ impl FeatureStage {
                 .with("thickness", thickness)
                 .with("waterlogged", if water { "true" } else { "false" });
             world.set(position.0, position.1, position.2, &state);
+            cluster_stats::bump(&cluster_stats::WRITTEN);
             position = (position.0, position.1 + step, position.2);
         }
     }
@@ -1232,6 +1233,8 @@ pub mod cluster_stats {
     pub static STALACTITES: AtomicUsize = AtomicUsize::new(0);
     /// Stalagmites grown.
     pub static STALAGMITES: AtomicUsize = AtomicUsize::new(0);
+    /// Pointed blocks written, whether or not the world kept them.
+    pub static WRITTEN: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1240,7 +1243,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 6] {
+    pub fn read() -> [usize; 7] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1248,6 +1251,7 @@ pub mod cluster_stats {
             CEILINGS.load(Ordering::Relaxed),
             STALACTITES.load(Ordering::Relaxed),
             STALAGMITES.load(Ordering::Relaxed),
+            WRITTEN.load(Ordering::Relaxed),
         ]
     }
 }
