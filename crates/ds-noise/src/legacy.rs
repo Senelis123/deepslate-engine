@@ -18,6 +18,9 @@ const DOUBLE_MULTIPLIER: f64 = 1.0 / 9_007_199_254_740_992.0;
 #[derive(Debug, Clone)]
 pub struct LegacyRandom {
     seed: u64,
+    /// The second value of the last gaussian pair, held exactly as the game holds it, because the next call
+    /// returns it instead of drawing and that skip is part of the sequence.
+    next_next_gaussian: Option<f64>,
 }
 
 impl LegacyRandom {
@@ -26,6 +29,7 @@ impl LegacyRandom {
     pub fn new(seed: i64) -> Self {
         LegacyRandom {
             seed: ((seed as u64) ^ SEED_MIX) & MASK,
+            next_next_gaussian: None,
         }
     }
 
@@ -53,6 +57,28 @@ impl LegacyRandom {
                 return value;
             }
         }
+    }
+
+    /// The next gaussian draw, by the polar method the game's `MarsagliaPolarGaussian` uses.
+    ///
+    /// Two doubles per attempt, thrown away until they land inside the unit circle and not on its centre, then
+    /// one square root and one log. The second value of the pair is kept for the following call, so a caller
+    /// that draws twice spends two doubles rather than four.
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(value) = self.next_next_gaussian.take() {
+            return value;
+        }
+        let (first, second, squared) = loop {
+            let first = 2.0 * self.next_double() - 1.0;
+            let second = 2.0 * self.next_double() - 1.0;
+            let squared = first * first + second * second;
+            if squared < 1.0 && squared != 0.0 {
+                break (first, second, squared);
+            }
+        };
+        let factor = (-2.0 * squared.ln() / squared).sqrt();
+        self.next_next_gaussian = Some(second * factor);
+        first * factor
     }
 
     /// A value in `[0, 1)`.
@@ -142,4 +168,30 @@ mod tests {
             assert_eq!(value, expected);
         }
     }
+
+    /// The gaussian draw against the game itself: eight values from `LegacyRandomSource(12345L)`,
+    /// taken from the running 26.4.1 server jar and compared as raw bits, so no rounding hides a
+    /// disagreement.
+    #[test]
+    fn gaussian_matches_the_game() {
+        let expected = [
+            0xbfc8_0a1f_fe3d_6b0b_u64,
+            0x3fe2_d478_5fc8_0083,
+            0x3fee_5c9b_d7c8_e902,
+            0xbfdf_a24b_9a88_7588,
+            0xbff3_9318_653b_97f7,
+            0xbfe6_55b2_4303_2927,
+            0xbfe8_df06_be75_13e9,
+            0x4000_8b48_2522_7c3f,
+        ];
+        let mut random = LegacyRandom::new(12_345);
+        for (draw, bits) in expected.into_iter().enumerate() {
+            assert_eq!(
+                random.next_gaussian().to_bits(),
+                bits,
+                "draw {draw} of the gaussian sequence"
+            );
+        }
+    }
+
 }
