@@ -665,6 +665,13 @@ impl FeatureStage {
         if ceiling.is_none() && floor.is_none() {
             return;
         }
+        // A column needs room to grow in: the game's `Column.create` is empty when the floor and the ceiling are
+        // less than two blocks apart, so a crack a block tall is not a column at all.
+        if let (Some(ceiling_y), Some(floor_y)) = (ceiling, floor)
+            && ceiling_y - floor_y < 2
+        {
+            return;
+        }
         // The pool is rolled before either speleothem, and a pool that lands moves the floor down one.
         if random.next_float() < wetness
             && let Some(floor_y) = floor
@@ -690,6 +697,9 @@ impl FeatureStage {
             let mut max_height = cluster_height;
             if let Some(floor_y) = floor {
                 max_height = cluster_height.min(ceiling_y - floor_y);
+            }
+            if max_height <= 1 {
+                cluster_stats::bump(&cluster_stats::TIGHT);
             }
             stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
             if stalactite == 0 {
@@ -1255,6 +1265,8 @@ pub mod cluster_stats {
     pub static GATE_ZERO: AtomicUsize = AtomicUsize::new(0);
     /// Columns whose stalactite height was cut to zero by the room in front of it.
     pub static ROOM_ZERO: AtomicUsize = AtomicUsize::new(0);
+    /// Stalactite branches whose tallest possible height was one block or none at all.
+    pub static TIGHT: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1263,7 +1275,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 12] {
+    pub fn read() -> [usize; 13] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1277,6 +1289,7 @@ pub mod cluster_stats {
             PATCHES.load(Ordering::Relaxed),
             GATE_ZERO.load(Ordering::Relaxed),
             ROOM_ZERO.load(Ordering::Relaxed),
+            TIGHT.load(Ordering::Relaxed),
         ]
     }
 }
