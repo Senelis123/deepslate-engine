@@ -556,6 +556,16 @@ impl FeatureStage {
         world: &W,
     ) -> Option<Position> {
         let (x, mut y, z) = origin;
+        // The scan starts in the open: a position already inside rock has no cave to grow into, and the game's
+        // `allowed_search_condition` is the first test it makes.
+        if world.state(x, y, z).is_some_and(|state| {
+            !matches!(
+                state.name(),
+                "minecraft:air" | "minecraft:cave_air" | "minecraft:water"
+            )
+        }) {
+            return None;
+        }
         for _ in 0..entry.max_steps {
             let next = y + entry.direction;
             if next < self.min_y || next >= self.max_y {
