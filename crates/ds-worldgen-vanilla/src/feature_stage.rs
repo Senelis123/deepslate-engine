@@ -757,7 +757,15 @@ impl FeatureStage {
                     names,
                     biome_at,
                 );
-                if id.contains("trees_taiga") && std::env::var("DS_TREE_POS").is_ok() {
+                // How many positions a placed feature actually handed to its feature: the count modifiers
+                // multiplied out, after the biome filter. A doubled number here with every block in the right
+                // place means the placements, not the feature, are what differ from the game's.
+                let count_filter = std::env::var("DS_PLACE_COUNT").ok();
+                if (id.contains("trees_taiga") && std::env::var("DS_TREE_POS").is_ok())
+                    || count_filter
+                        .as_deref()
+                        .is_some_and(|wanted| id.contains(wanted))
+                {
                     println!("  {id} delivered {delivered} positions in chunk {chunk:?}");
                 }
             }
