@@ -207,6 +207,12 @@ fn integer(value: &ds_json::Value, name: &str) -> Result<i32, String> {
 
 /// Read a float provider.
 pub fn parse_float_provider(value: &ds_json::Value) -> Result<FloatProvider, String> {
+    // A bare number is the constant provider written the short way, which is how the canyon's y-scale appears in
+    // the pack.
+    if let Some(number) = value.as_f64() {
+        #[allow(clippy::cast_possible_truncation)]
+        return Ok(FloatProvider::Constant(number as f32));
+    }
     let kind = value
         .get("type")
         .and_then(ds_json::Value::as_str)
@@ -300,6 +306,50 @@ pub fn parse_config(value: &ds_json::Value) -> Result<CarverConfig, String> {
         },
         floor: parse_float_provider(field("floor_level")?)?,
         room_vertical: parse_float_provider(field("room_vertical_radius_multiplier")?)?,
+    })
+}
+
+/// Read a canyon's configuration from the pack.
+///
+/// The canyon's shape is nested under `shape` and its fields are the jar's own `Shape` record: a distance factor,
+/// a thickness, the width smoothness as a plain integer, a horizontal radius factor, the two vertical radius
+/// factors as constants, and the y-scale.
+pub fn parse_canyon_config(value: &ds_json::Value) -> Result<crate::canyon::CanyonConfig, String> {
+    let field = |name: &str| {
+        value
+            .get(name)
+            .ok_or_else(|| format!("a canyon has no {name}"))
+    };
+    let shape = field("shape")?;
+    let shape_field = |name: &str| {
+        shape
+            .get(name)
+            .ok_or_else(|| format!("a canyon's shape has no {name}"))
+    };
+    let constant = |name: &str| -> Result<f32, String> {
+        shape_field(name)?
+            .as_f64()
+            .map(|number| number as f32)
+            .ok_or_else(|| format!("a canyon's shape has a {name} that is not a number"))
+    };
+    let smoothness = shape_field("width_smoothness")?
+        .as_f64()
+        .ok_or_else(|| "a canyon's width smoothness is not a number".to_owned())?;
+    Ok(crate::canyon::CanyonConfig {
+        height: parse_height_provider(field("y")?)?,
+        vertical_rotation: parse_float_provider(field("vertical_rotation")?)?,
+        shape: crate::canyon::CanyonShape {
+            distance_factor: parse_float_provider(shape_field("distance_factor")?)?,
+            thickness: parse_float_provider(shape_field("thickness")?)?,
+            #[allow(clippy::cast_possible_truncation)]
+            width_smoothness: smoothness as i32,
+            horizontal_radius_factor: parse_float_provider(shape_field(
+                "horizontal_radius_factor",
+            )?)?,
+            vertical_radius_center_factor: constant("vertical_radius_center_factor")?,
+            vertical_radius_default_factor: constant("vertical_radius_default_factor")?,
+            y_scale: parse_float_provider(shape_field("y_scale")?)?,
+        },
     })
 }
 

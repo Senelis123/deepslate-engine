@@ -12,6 +12,9 @@
 
 use ds_noise::legacy::LegacyRandom;
 
+use crate::canyon::{
+    CanyonConfig, CanyonEllipsoid, CanyonSink, CanyonStart, create_canyon, should_skip,
+};
 use crate::carver::{CarveOutput, carve_ellipsoid, skip_below_floor};
 use crate::cave::{Tunnel, TunnelStart, WalkSink, can_reach, carve_start, create_tunnel};
 use crate::provider::{AnchorContext, FloatProvider, HeightProvider, IntProvider};
@@ -166,6 +169,27 @@ pub struct CarverGeometry {
     pub floor: FloatProvider,
     /// The room vertical radius multiplier, drawn only when a start turns out to be a room.
     pub room_vertical: FloatProvider,
+}
+
+/// Which kind of carver a biome lists, with the geometry that carver needs.
+///
+/// A biome's list is `cave`, `cave_extra_underground` and `canyon` in that order, and the index in the list is part
+/// of the seed, so the kinds have to be kept in one list rather than run in separate passes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CarverKind {
+    /// Winding tunnels, and one start in four opens a room.
+    Cave(CarverGeometry),
+    /// A wide ravine, with its own shape and its own skip test.
+    Canyon(CanyonConfig),
+}
+
+/// One carver in a biome's list, with the probability it starts in a chunk.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CarverEntry {
+    /// How often the carver starts, against a draw of the chunk's own random source.
+    pub probability: f32,
+    /// Which carver it is.
+    pub kind: CarverKind,
 }
 
 /// How far a carver reaches, in chunks. The game's own default, which the cave carver does not override.
@@ -330,7 +354,7 @@ pub fn generate_carving_mask(
     min_y: i32,
     max_y: i32,
     context: &AnchorContext,
-    mut carvers_at: impl FnMut(i32, i32) -> Vec<(f32, CarverGeometry)>,
+    mut carvers_at: impl FnMut(i32, i32) -> Vec<CarverEntry>,
 ) -> (CarvingMask, CarveStats) {
     let mut mask = CarvingMask::new(min_y, max_y);
     let mut stats = CarveStats::default();
@@ -338,26 +362,138 @@ pub fn generate_carving_mask(
     for dx in -8..=8 {
         for dz in -8..=8 {
             let source = (chunk.0 + dx, chunk.1 + dz);
-            for (index, (probability, geometry)) in
-                carvers_at(source.0, source.1).iter().enumerate()
-            {
+            for (index, entry) in carvers_at(source.0, source.1).iter().enumerate() {
                 random.set_large_feature_seed(world_seed + index as i64, source.0, source.1);
-                if random.next_float() > *probability {
+                if random.next_float() > entry.probability {
                     continue;
                 }
-                carve(
-                    &mut random,
-                    chunk,
-                    source,
-                    context,
-                    geometry,
-                    &mut mask,
-                    &mut stats,
-                );
+                match &entry.kind {
+                    CarverKind::Cave(geometry) => carve(
+                        &mut random,
+                        chunk,
+                        source,
+                        context,
+                        geometry,
+                        &mut mask,
+                        &mut stats,
+                    ),
+                    CarverKind::Canyon(config) => carve_canyon(
+                        &mut random,
+                        chunk,
+                        source,
+                        context,
+                        *config,
+                        &mut mask,
+                        &mut stats,
+                        entry.probability,
+                    ),
+                }
             }
         }
     }
     (mask, stats)
+}
+
+/// One canyon's carve in one chunk.
+///
+/// The draws are the game's, in the game's order: a position, a yaw, a vertical rotation, the shape's y-scale, its
+/// thickness, how much of the walk's length the ravine runs, and the walk's own seed. A canyon starts once per
+/// chunk it is rolled in - it has no count provider, unlike the cave.
+#[allow(clippy::too_many_arguments, clippy::trivially_copy_pass_by_ref)]
+fn carve_canyon(
+    random: &mut LegacyRandom,
+    this_chunk: (i32, i32),
+    source_chunk: (i32, i32),
+    context: &AnchorContext,
+    config: CanyonConfig,
+    mask: &mut CarvingMask,
+    stats: &mut CarveStats,
+    probability: f32,
+) {
+    let steps_limit = (RANGE * 2 - 1) * 16;
+    let x = f64::from(source_chunk.0 * 16 + random.next_int_bounded(16));
+    let y = f64::from(config.height.sample(random, context));
+    let z = f64::from(source_chunk.1 * 16 + random.next_int_bounded(16));
+    let yaw = random.next_float() * std::f32::consts::TAU;
+    let vertical_rotation = config.vertical_rotation.sample(random);
+    let y_scale = config.shape.y_scale.sample(random);
+    let thickness = config.shape.thickness.sample(random);
+    // The walk's length is the step limit scaled by a draw between three quarters and one, truncated.
+    #[allow(clippy::cast_possible_truncation)]
+    let max_steps = (steps_limit as f32 * config.shape.distance_factor.sample(random)) as i32;
+    let seed = random.next_long();
+    if std::env::var("DS_CANYON_DUMP").is_ok() {
+        println!(
+            "CANYON source ({}, {}) start {x:.1} {y:.1} {z:.1} steps {max_steps} thickness {thickness:.2} p {:.3}",
+            source_chunk.0, source_chunk.1, probability
+        );
+    }
+    let mut sink = CanyonMaskSink {
+        chunk: this_chunk,
+        mask,
+        factors: Vec::new(),
+        min_y: context.min_y,
+    };
+    create_canyon(
+        &CanyonStart {
+            seed,
+            x,
+            y,
+            z,
+            thickness,
+            yaw,
+            vertical_rotation,
+            from_step: 0,
+            max_steps,
+            y_scale: f64::from(y_scale),
+        },
+        &config.shape,
+        usize::try_from(context.max_y - context.min_y).unwrap_or(0),
+        &mut sink,
+    );
+    stats.tunnels += 1;
+}
+
+/// A canyon's ellipsoids written into one chunk's mask.
+struct CanyonMaskSink<'a> {
+    chunk: (i32, i32),
+    mask: &'a mut CarvingMask,
+    factors: Vec<f32>,
+    min_y: i32,
+}
+
+impl CanyonSink for CanyonMaskSink<'_> {
+    fn width_factors(&mut self, factors: &[f32]) {
+        self.factors = factors.to_vec();
+    }
+
+    fn reaches(&mut self, x: f64, z: f64, step: i32, max_steps: i32, thickness: f32) -> bool {
+        can_reach(self.chunk.0, self.chunk.1, x, z, step, max_steps, thickness)
+    }
+
+    fn carve(&mut self, ellipsoid: &CanyonEllipsoid) {
+        let CanyonMaskSink {
+            chunk,
+            mask,
+            factors,
+            min_y,
+        } = self;
+        let step = ellipsoid.step;
+        let min_y = *min_y;
+        carve_ellipsoid(
+            chunk.0,
+            chunk.1,
+            ellipsoid.x,
+            ellipsoid.y,
+            ellipsoid.z,
+            ellipsoid.radius_xz,
+            ellipsoid.radius_y,
+            *mask,
+            |offset_x, offset_y, offset_z, _| {
+                should_skip(factors, min_y, step, offset_x, offset_y, offset_z)
+            },
+        );
+    }
 }
 
 impl From<&crate::carver::CarverConfig> for CarverGeometry {
@@ -407,10 +543,16 @@ mod driver_tests {
     #[test]
     fn the_mask_is_deterministic() {
         let one = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
-            vec![(0.15, geometry())]
+            vec![CarverEntry {
+                probability: 0.15,
+                kind: CarverKind::Cave(geometry()),
+            }]
         });
         let two = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
-            vec![(0.15, geometry())]
+            vec![CarverEntry {
+                probability: 0.15,
+                kind: CarverKind::Cave(geometry()),
+            }]
         });
         assert_eq!(one.0, two.0);
         assert!(
@@ -423,7 +565,10 @@ mod driver_tests {
     #[test]
     fn nothing_is_carved_outside_the_span() {
         let (mask, _) = generate_carving_mask(430_752_881, (0, 0), -63, 313, &context(), |_, _| {
-            vec![(1.0, geometry())]
+            vec![CarverEntry {
+                probability: 1.0,
+                kind: CarverKind::Cave(geometry()),
+            }]
         });
         assert!(mask.count() > 0);
         for x in 0..16 {
@@ -445,10 +590,28 @@ mod driver_tests {
         let mut other = geometry();
         other.thickness = FloatProvider::Uniform { min: 1.4, max: 1.4 };
         let one = generate_carving_mask(1, (0, 0), -63, 313, &context(), |_, _| {
-            vec![(0.5, geometry()), (0.5, other)]
+            vec![
+                CarverEntry {
+                    probability: 0.5,
+                    kind: CarverKind::Cave(geometry()),
+                },
+                CarverEntry {
+                    probability: 0.5,
+                    kind: CarverKind::Cave(other),
+                },
+            ]
         });
         let two = generate_carving_mask(1, (0, 0), -63, 313, &context(), |_, _| {
-            vec![(0.5, other), (0.5, geometry())]
+            vec![
+                CarverEntry {
+                    probability: 0.5,
+                    kind: CarverKind::Cave(other),
+                },
+                CarverEntry {
+                    probability: 0.5,
+                    kind: CarverKind::Cave(geometry()),
+                },
+            ]
         });
         assert_ne!(one.0, two.0);
     }

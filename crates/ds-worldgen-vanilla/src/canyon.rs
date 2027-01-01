@@ -12,23 +12,37 @@
 
 use ds_noise::legacy::LegacyRandom;
 
+use crate::provider::{FloatProvider, HeightProvider};
 use crate::trig;
 
-/// The shape factors a canyon's walk reads from its configuration.
+/// The shape a canyon's configuration describes, as the pack writes it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CanyonShape {
     /// How much of the walk's length the ravine runs, drawn once per start.
-    pub distance_factor: (f32, f32),
-    /// The horizontal radius factor, drawn again at every step.
-    pub horizontal_radius_factor: (f32, f32),
-    /// How often the width factor is redrawn, as `nextInt` bound: one in this many levels.
+    pub distance_factor: FloatProvider,
+    /// The ravine's thickness.
+    pub thickness: FloatProvider,
+    /// How often the width factor is redrawn, as a `nextInt` bound: one level in this many.
     pub width_smoothness: i32,
+    /// The horizontal radius factor, drawn again at every step.
+    pub horizontal_radius_factor: FloatProvider,
     /// The vertical radius at the centre of the ravine.
     pub vertical_radius_center_factor: f32,
     /// The vertical radius away from the centre.
     pub vertical_radius_default_factor: f32,
     /// How tall the ravine's ellipsoid is against its width.
-    pub y_scale: f32,
+    pub y_scale: FloatProvider,
+}
+
+/// One canyon carver's configuration.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CanyonConfig {
+    /// Where a canyon may start vertically.
+    pub height: HeightProvider,
+    /// How far its cross-section is rotated.
+    pub vertical_rotation: FloatProvider,
+    /// The shape of the ravine.
+    pub shape: CanyonShape,
 }
 
 /// One ellipsoid a canyon carves, with the step that produced it.
@@ -75,6 +89,9 @@ pub struct CanyonStart {
 
 /// What a canyon's walk does with the ellipsoids it carves.
 pub trait CanyonSink {
+    /// The width factor at every level, which the walk draws before its first step and the skip test reads.
+    fn width_factors(&mut self, factors: &[f32]);
+
     /// Whether the walk can still reach this chunk, which the game checks before every carve.
     fn reaches(&mut self, x: f64, z: f64, step: i32, max_steps: i32, thickness: f32) -> bool;
 
@@ -144,7 +161,12 @@ pub fn should_skip(
 }
 
 /// Walk one canyon, handing every ellipsoid to the sink.
-pub fn create_canyon(start: &CanyonStart, shape: &CanyonShape, sink: &mut impl CanyonSink) {
+pub fn create_canyon(
+    start: &CanyonStart,
+    shape: &CanyonShape,
+    world_height: usize,
+    sink: &mut impl CanyonSink,
+) {
     let CanyonStart {
         seed,
         mut x,
@@ -158,6 +180,9 @@ pub fn create_canyon(start: &CanyonStart, shape: &CanyonShape, sink: &mut impl C
         y_scale,
     } = *start;
     let mut random = LegacyRandom::new(seed);
+    // The width factors come off the walk's own random source before its first step, so the order matters.
+    let factors = init_width_factors(&mut random, world_height, shape.width_smoothness);
+    sink.width_factors(&factors);
     let mut yaw_drift = 0.0_f32;
     let mut rotation_drift = 0.0_f32;
     let mut step = from_step;
@@ -168,12 +193,7 @@ pub fn create_canyon(start: &CanyonStart, shape: &CanyonShape, sink: &mut impl C
             )) * f64::from(thickness);
         let mut radius_y = size * y_scale;
         // The horizontal factor is drawn at every step, unlike the cave's, which draws it once.
-        let radius_xz = size
-            * f64::from(random_between(
-                &mut random,
-                shape.horizontal_radius_factor.0,
-                shape.horizontal_radius_factor.1,
-            ));
+        let radius_xz = size * f64::from(shape.horizontal_radius_factor.sample(&mut random));
         radius_y = update_vertical_radius(
             &mut random,
             radius_y,
@@ -219,9 +239,14 @@ mod tests {
     struct Recorder {
         ellipsoids: Vec<CanyonEllipsoid>,
         reach_calls: usize,
+        factor_count: usize,
     }
 
     impl CanyonSink for Recorder {
+        fn width_factors(&mut self, factors: &[f32]) {
+            self.factor_count = factors.len();
+        }
+
         fn reaches(&mut self, x: f64, z: f64, step: i32, max_steps: i32, thickness: f32) -> bool {
             self.reach_calls += 1;
             crate::cave::can_reach(0, 0, x, z, step, max_steps, thickness)
@@ -234,12 +259,23 @@ mod tests {
 
     fn shape() -> CanyonShape {
         CanyonShape {
-            distance_factor: (0.75, 1.0),
-            horizontal_radius_factor: (0.75, 1.0),
+            distance_factor: FloatProvider::Uniform {
+                min: 0.75,
+                max: 1.0,
+            },
+            thickness: FloatProvider::Trapezoid {
+                min: 0.0,
+                max: 6.0,
+                plateau: 2.0,
+            },
             width_smoothness: 3,
+            horizontal_radius_factor: FloatProvider::Uniform {
+                min: 0.75,
+                max: 1.0,
+            },
             vertical_radius_center_factor: 0.0,
             vertical_radius_default_factor: 1.0,
-            y_scale: 3.0,
+            y_scale: FloatProvider::Constant(3.0),
         }
     }
 
@@ -261,11 +297,12 @@ mod tests {
     #[test]
     fn the_walk_carves_and_moves() {
         let mut sink = Recorder::default();
-        create_canyon(&start(), &shape(), &mut sink);
+        create_canyon(&start(), &shape(), 384, &mut sink);
         assert!(!sink.ellipsoids.is_empty(), "the walk carves something");
         // One step in four is skipped without carving, so the count is below the step count.
         assert!(sink.ellipsoids.len() < 40);
         assert!(sink.reach_calls >= sink.ellipsoids.len());
+        assert_eq!(sink.factor_count, 384, "the width factors cover the world");
         // Every ellipsoid is taller than it is wide: y_scale is three and the vertical radius follows it.
         for ellipsoid in &sink.ellipsoids {
             assert!(ellipsoid.radius_y > ellipsoid.radius_xz);
@@ -276,8 +313,8 @@ mod tests {
     fn the_walk_is_the_same_every_time() {
         let mut first = Recorder::default();
         let mut second = Recorder::default();
-        create_canyon(&start(), &shape(), &mut first);
-        create_canyon(&start(), &shape(), &mut second);
+        create_canyon(&start(), &shape(), 384, &mut first);
+        create_canyon(&start(), &shape(), 384, &mut second);
         assert_eq!(first.ellipsoids, second.ellipsoids);
     }
 

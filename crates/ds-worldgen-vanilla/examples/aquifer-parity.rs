@@ -22,7 +22,7 @@ use ds_nbt::Tag;
 use ds_worldgen_vanilla::aquifer::{Fluid, Substance};
 use ds_worldgen_vanilla::carver::parse_config;
 use ds_worldgen_vanilla::carving::{
-    CarveStats, CarverGeometry, CarvingMask, carve, generate_carving_mask,
+    CarveStats, CarverEntry, CarverGeometry, CarverKind, CarvingMask, carve, generate_carving_mask,
 };
 use ds_worldgen_vanilla::climate::{TargetPoint, load_parameter_list, nearest_biome, quantize};
 use ds_worldgen_vanilla::compile::{compile, eval};
@@ -254,26 +254,34 @@ fn main() {
                 -64,
                 320,
                 &anchor,
-                |source_x, source_z| match parameters.as_ref() {
-                    None => carvers.clone(),
-                    Some(entries) => {
-                        let x = f64::from(source_x * 16);
-                        let z = f64::from(source_z * 16);
-                        let mut values = [0_i64; 6];
-                        for (index, axis) in axes.iter().enumerate() {
-                            values[index] = quantize(eval(axis, x, 0.0, z, &noises) as f32);
+                |source_x, source_z| {
+                    let list: Vec<(f32, CarverGeometry)> = match parameters.as_ref() {
+                        None => carvers.clone(),
+                        Some(entries) => {
+                            let x = f64::from(source_x * 16);
+                            let z = f64::from(source_z * 16);
+                            let mut values = [0_i64; 6];
+                            for (index, axis) in axes.iter().enumerate() {
+                                values[index] = quantize(eval(axis, x, 0.0, z, &noises) as f32);
+                            }
+                            let target = TargetPoint::new(
+                                values[0], values[1], values[2], values[3], values[4], values[5],
+                            );
+                            nearest_biome(entries, &target)
+                                .and_then(|entry| {
+                                    biome_carvers
+                                        .get(entry.biome.rsplit(':').next().unwrap_or(&entry.biome))
+                                        .cloned()
+                                })
+                                .unwrap_or_default()
                         }
-                        let target = TargetPoint::new(
-                            values[0], values[1], values[2], values[3], values[4], values[5],
-                        );
-                        nearest_biome(entries, &target)
-                            .and_then(|entry| {
-                                biome_carvers
-                                    .get(entry.biome.rsplit(':').next().unwrap_or(&entry.biome))
-                                    .cloned()
-                            })
-                            .unwrap_or_default()
-                    }
+                    };
+                    list.into_iter()
+                        .map(|(probability, geometry)| CarverEntry {
+                            probability,
+                            kind: CarverKind::Cave(geometry),
+                        })
+                        .collect()
                 },
             )
         };

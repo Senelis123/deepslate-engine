@@ -14,7 +14,9 @@ use crate::block_state::BlockState;
 use std::path::Path;
 
 use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y};
-use crate::carving::{CarveStats, CarverGeometry, CarvingMask, generate_carving_mask};
+use crate::carving::{
+    CarveStats, CarverEntry, CarverGeometry, CarverKind, CarvingMask, generate_carving_mask,
+};
 use std::cell::RefCell;
 
 use crate::climate::{BiomeEntry, TargetPoint};
@@ -596,6 +598,38 @@ impl VanillaStages {
         &self,
         chunk: (i32, i32),
         carvers: &[(f32, CarverGeometry)],
+    ) -> (CarvingMask, CarveStats) {
+        let anchor = AnchorContext {
+            min_y: self.min_y,
+            max_y: self.max_y,
+        };
+        generate_carving_mask(
+            self.world_seed,
+            chunk,
+            self.min_y,
+            self.max_y,
+            &anchor,
+            |_, _| {
+                carvers
+                    .iter()
+                    .map(|(probability, geometry)| CarverEntry {
+                        probability: *probability,
+                        kind: CarverKind::Cave(*geometry),
+                    })
+                    .collect()
+            },
+        )
+    }
+
+    /// The same mask, from a carver list that carries every kind of carver a biome lists.
+    ///
+    /// A biome's list is `cave`, `cave_extra_underground` and `canyon`, and the index in that list is part of each
+    /// carver's seed, so a caller that leaves the canyon out gets the caves right and the ravine missing.
+    #[must_use]
+    pub fn mask_with(
+        &self,
+        chunk: (i32, i32),
+        carvers: &[CarverEntry],
     ) -> (CarvingMask, CarveStats) {
         let anchor = AnchorContext {
             min_y: self.min_y,

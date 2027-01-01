@@ -20,7 +20,7 @@ use std::time::Instant;
 
 use ds_chunk::decode_chunk as decode_sections;
 use ds_nbt::Tag;
-use ds_worldgen_vanilla::carver::parse_config;
+use ds_worldgen_vanilla::carver::{parse_canyon_config, parse_config};
 use ds_worldgen_vanilla::carving::CarverGeometry;
 use ds_worldgen_vanilla::climate::load_parameter_list;
 use ds_worldgen_vanilla::feature_stage::{FeatureStage, World};
@@ -232,17 +232,37 @@ fn main() {
         features.biome_features(&biome)
     );
 
-    // The two cave carvers the overworld's biomes list, in the order the game draws them.
-    let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
-        .iter()
-        .map(|name| {
-            let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
-                .expect("a carver config");
-            let value = ds_json::parse(&text).expect("valid json");
-            let config = parse_config(&value).expect("a readable carver config");
-            (config.probability, CarverGeometry::from(&config))
-        })
-        .collect();
+    // Every carver the overworld's biomes list, in the order the game draws them. The canyon is the third slot:
+    // leaving it out keeps the two caves right - the index is part of their seed - and loses the ravines.
+    let carvers: Vec<ds_worldgen_vanilla::carving::CarverEntry> =
+        ["cave", "cave_extra_underground", "canyon"]
+            .iter()
+            .map(|name| {
+                let text =
+                    std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+                        .expect("a carver config");
+                let value = ds_json::parse(&text).expect("valid json");
+                if *name == "canyon" {
+                    let config = parse_canyon_config(&value).expect("a readable canyon config");
+                    let probability = value
+                        .get("probability")
+                        .and_then(ds_json::Value::as_f64)
+                        .expect("a canyon probability")
+                        as f32;
+                    return ds_worldgen_vanilla::carving::CarverEntry {
+                        probability,
+                        kind: ds_worldgen_vanilla::carving::CarverKind::Canyon(config),
+                    };
+                }
+                let config = parse_config(&value).expect("a readable carver config");
+                ds_worldgen_vanilla::carving::CarverEntry {
+                    probability: config.probability,
+                    kind: ds_worldgen_vanilla::carving::CarverKind::Cave(CarverGeometry::from(
+                        &config,
+                    )),
+                }
+            })
+            .collect();
 
     let bytes = std::fs::read(&region).expect("the region file");
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
@@ -471,7 +491,7 @@ fn main() {
             }
         }
         let started = Instant::now();
-        let (mask, _) = stages.mask((chunk_x, chunk_z), &carvers);
+        let (mask, _) = stages.mask_with((chunk_x, chunk_z), &carvers);
         let mut blocks = stages.blocks((chunk_x, chunk_z), Some(&mask));
         // The ore stage is off unless asked for: it is not matching the game yet, and a comparison that quietly
         // includes it would report a worse number than the stages under test deserve.
@@ -541,7 +561,7 @@ fn main() {
                     let neighbour_blocks = if game_blocks {
                         Vec::new()
                     } else {
-                        let (neighbour_mask, _) = stages.mask(neighbour, &carvers);
+                        let (neighbour_mask, _) = stages.mask_with(neighbour, &carvers);
                         stages.blocks(neighbour, Some(&neighbour_mask))
                     };
                     for z in 0..16_i32 {
