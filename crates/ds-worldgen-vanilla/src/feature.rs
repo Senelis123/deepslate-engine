@@ -724,7 +724,9 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:simple_random_selector" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read and tested but not loaded: the trees they
         // place were measured on 2027-01-01 and made the answer key worse (chunk (8,4): 99.01% whole and 64.26%
-        // surface before, 98.78% and 63.48% after), so the gate stays shut until the geometry is right.
+        // surface before, 98.78% and 63.48% after), so the gate stays shut until the positions line up. The
+        // leaf-free floor did not change that measurement, so the heightmap is not what puts them in the wrong
+        // columns: the draws are.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)

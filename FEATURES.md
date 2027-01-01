@@ -732,3 +732,19 @@ ground and starts on top of the canopy, which would put a handful of trees in th
 measurement got worse instead of better. The test is one line of instrumentation: print the tree origins with
 `DS_TREE_DEBUG=1` beside the key's own log columns for the same chunk, and see whether the wrong ones sit above a
 canopy.
+
+**The heightmap was not the tree's problem: the draws are.** The leaf-free floor is in (`World::floor`, which is
+`top` less the leaves, the pack's own `blocks_motion_no_leaves` distinction) and the heightmap step reads it now, and
+with the tree enabled again the measurement is exactly the one before it: chunk (8,4) 98.78% of the whole chunk and
+63.48% of the surface band. So the tree lands in the wrong columns for another reason, and the dump says which:
+
+    our trees in chunk (8,4):  (137,71) (130,73) (139,73) (132,73) (133,77) (134,74) (133,73)
+    the game's logs there:     (132,66) (139,70) (136,71)
+
+Different columns, not a different height. The placement modifiers and the feature share one random stream in
+vanilla, so any feature that draws a different number of values than the game moves every later position in the same
+chunk. There are two known places ours draws differently, and they are the next two things to fix, in this order:
+`minecraft:pine_checked` resolves to a configured `minecraft:pine` this does not read, so a pine's height and crown
+draws are never taken where the game takes them; and our crown draws its corner coin in a loop whose count depends on
+the row rule, which is the mapping the notes leave open. Until both match the game's draw for draw, the positions
+cannot line up however right the geometry is.

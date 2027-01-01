@@ -104,7 +104,7 @@ enum Step<'a> {
 /// The height a heightmap reports for a column: the first air above what it counts.
 fn height_of<W: World>(world: &W, at: Position, kind: HeightmapKind) -> Option<i32> {
     match kind {
-        HeightmapKind::OceanFloor => world.top(at.0, at.2).map(|top| top + 1),
+        HeightmapKind::OceanFloor => world.floor(at.0, at.2).map(|top| top + 1),
         HeightmapKind::WorldSurface => world.surface(at.0, at.2).map(|top| top + 1),
     }
 }
@@ -125,6 +125,12 @@ pub trait World {
     /// The highest position in a column that is not air at all, water and plants included: the game's
     /// `WORLD_SURFACE` heightmap, which is what the water depth filter measures against the floor.
     fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        self.top(x, z)
+    }
+    /// The highest position in a column that stops motion and is not a leaf: the game's `OCEAN_FLOOR`, which
+    /// counts a log and not the leaves on it. The pack says the same thing with `blocks_motion_no_leaves`, and a
+    /// tree's heightmap step reads this rather than `top`.
+    fn floor(&self, x: i32, z: i32) -> Option<i32> {
         self.top(x, z)
     }
 }
@@ -200,6 +206,21 @@ impl World for ChunkWorld<'_> {
         }
         let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
         self.blocks[at] = Some(state.clone());
+    }
+
+    fn floor(&self, x: i32, z: i32) -> Option<i32> {
+        let local_x = x - self.chunk.0 * 16;
+        let local_z = z - self.chunk.1 * 16;
+        if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
+            return None;
+        }
+        let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
+        (0..self.height).rev().find_map(|slot| {
+            let state = self.blocks[column + slot].as_ref()?;
+            let name = state.name();
+            (stops_motion(name) && !name.ends_with("_leaves"))
+                .then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
+        })
     }
 
     fn surface(&self, x: i32, z: i32) -> Option<i32> {
