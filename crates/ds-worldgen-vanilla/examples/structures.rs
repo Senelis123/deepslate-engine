@@ -1035,6 +1035,10 @@ fn compare_chunks_with_features(
     };
     let mut whole = (0_usize, 0_usize);
     let mut outside = (0_usize, 0_usize);
+    // Where the remaining differences sit relative to the chamber, and what they are made of: a difference the
+    // structure's own placement causes shows up next to it, one the terrain or the features cause does not.
+    let mut bands = [0_usize; 4];
+    let mut near: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
     let mut chunks = 0_usize;
@@ -1109,6 +1113,31 @@ fn compare_chunks_with_features(
                     } else {
                         chunk_whole.1 += 1;
                         whole.1 += 1;
+                        let away = |low: i32, high: i32, at: i32| {
+                            if at < low {
+                                low - at
+                            } else if at > high {
+                                at - high
+                            } else {
+                                0
+                            }
+                        };
+                        let cheb = away(start.bbox.min_x - 1, start.bbox.max_x + 1, world_x)
+                            .max(away(start.bbox.min_y - 1, start.bbox.max_y + 1, y))
+                            .max(away(start.bbox.min_z - 1, start.bbox.max_z + 1, world_z));
+                        let band = if cheb == 0 {
+                            0
+                        } else if cheb <= 8 {
+                            1
+                        } else if cheb <= 16 {
+                            2
+                        } else {
+                            3
+                        };
+                        bands[band] += 1;
+                        if cheb <= 8 {
+                            *near.entry((ours.clone(), theirs.clone())).or_default() += 1;
+                        }
                     }
                 }
             }
@@ -1133,6 +1162,15 @@ fn compare_chunks_with_features(
         },
         whole.0 + whole.1
     );
+    println!(
+        "differences from the chamber: inside {}, within 8 blocks {}, within 16 {}, beyond {}",
+        bands[0], bands[1], bands[2], bands[3]
+    );
+    let mut worst: Vec<((String, String), usize)> = near.into_iter().collect();
+    worst.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for ((ours, theirs), count) in worst.iter().take(8) {
+        println!("  near the chamber: {count} ours {ours} game {theirs}");
+    }
     println!(
         "outside the chamber's box: {:.2}% of {} blocks",
         if outside.0 == 0 {
