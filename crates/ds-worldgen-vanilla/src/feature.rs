@@ -10,8 +10,8 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-pub use crate::provider::VerticalAnchor;
 use crate::provider::FloatProvider;
+pub use crate::provider::VerticalAnchor;
 
 /// A block tag: the blocks a predicate matches, by id.
 #[derive(Debug, Default, Clone)]
@@ -707,7 +707,9 @@ impl SpeleothemCluster {
             }
         };
         let field = |key: &str| -> Result<&ds_json::Value, String> {
-            value.get(key).ok_or_else(|| format!("a cluster has no {key}"))
+            value
+                .get(key)
+                .ok_or_else(|| format!("a cluster has no {key}"))
         };
         let number = |key: &str| -> Result<f32, String> {
             field(key)?
@@ -739,9 +741,8 @@ impl SpeleothemCluster {
             chance_of_speleothem_at_max_distance_from_center: number(
                 "chance_of_speleothem_at_max_distance_from_center",
             )?,
-            max_stalagmite_stalactite_height_diff: number(
-                "max_stalagmite_stalactite_height_diff",
-            )? as i32,
+            max_stalagmite_stalactite_height_diff: number("max_stalagmite_stalactite_height_diff")?
+                as i32,
             speleothem_block_layer_thickness: IntProvider::parse(field(
                 "speleothem_block_layer_thickness",
             )?)?,
@@ -1022,14 +1023,26 @@ mod tests {
         let cluster = SpeleothemCluster::parse(&json(text)).expect("the pack's cluster");
         assert_eq!(cluster.base_block, "minecraft:dripstone_block");
         assert_eq!(cluster.pointed_block, "minecraft:pointed_dripstone");
-        assert_eq!(cluster.replaceable, "minecraft:dripstone_replaceable_blocks");
-        assert!(matches!(cluster.radius, IntProvider::Uniform { min: 2, max: 8 }));
-        assert!(matches!(cluster.height, IntProvider::Uniform { min: 3, max: 6 }));
+        assert_eq!(
+            cluster.replaceable,
+            "minecraft:dripstone_replaceable_blocks"
+        );
+        assert!(matches!(
+            cluster.radius,
+            IntProvider::Uniform { min: 2, max: 8 }
+        ));
+        assert!(matches!(
+            cluster.height,
+            IntProvider::Uniform { min: 3, max: 6 }
+        ));
         assert!(matches!(
             cluster.speleothem_block_layer_thickness,
             IntProvider::Uniform { min: 2, max: 4 }
         ));
-        assert!(matches!(cluster.wetness, FloatProvider::ClampedNormal { .. }));
+        assert!(matches!(
+            cluster.wetness,
+            FloatProvider::ClampedNormal { .. }
+        ));
         match cluster.density {
             FloatProvider::Uniform { min, max } => {
                 assert!((min - 0.3).abs() < 1e-6);
@@ -1040,5 +1053,4 @@ mod tests {
         assert_eq!(cluster.floor_to_ceiling_search_range, 12);
         assert_eq!(cluster.max_stalagmite_stalactite_height_diff, 1);
     }
-
 }
