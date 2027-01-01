@@ -584,3 +584,23 @@ chunk - and separating the two is the next piece of work rather than something t
 
 The comparison counts dripstone at all only since the two names went into its watched list; before that a cluster
 could place nothing, or twice what the game places, and the report read the same.
+
+## What the micro benchmarks say (2027-01-01 04:58)
+
+`cargo run --release -p ds-bench` on the development machine, median of the runs it reports. These are
+microbenchmarks over a synthetic world, not a full server tick, and they are quoted so a change can be compared
+with the run before it rather than as a claim about a running server:
+
+| case | median | unit |
+| --- | --- | --- |
+| worldgen, arena, both workers | 5.76 us | chunk |
+| worldgen, arena, one worker | 10.93 us | chunk |
+| worldgen, no arena, both workers | 62.36 us | chunk |
+| worldgen, no arena, one worker | 104.47 us | chunk |
+| full relight of one chunk | 239.00 us | relight |
+| incremental light for one block | 3.50 us | change |
+| tick, 1024 regions, both workers | 10.64 ms | tick |
+| nine noise octaves | 190.62 ns | sample |
+
+The arena is worth about a factor of ten on its own, which is the largest single number in this table and the reason
+it is the default path.
