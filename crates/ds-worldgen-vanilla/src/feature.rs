@@ -579,13 +579,13 @@ impl Modifier {
                     .ok_or_else(|| "a height range has no height".to_owned())?,
             )?)),
             "minecraft:biome" => Ok(Modifier::Biome),
-            "minecraft:block_predicate_filter" => Ok(Modifier::BlockPredicateFilter(
-                BlockPredicate::parse(
+            "minecraft:block_predicate_filter" => {
+                Ok(Modifier::BlockPredicateFilter(BlockPredicate::parse(
                     value
                         .get("predicate")
                         .ok_or_else(|| "a block predicate filter has no predicate".to_owned())?,
-                )?,
-            )),
+                )?))
+            }
             "minecraft:offset" => Ok(Modifier::Offset {
                 x: IntProvider::parse(
                     value

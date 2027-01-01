@@ -612,7 +612,16 @@ impl FeatureStage {
             }
             self.apply_feature(features, at, world, random, anchor, biome_at, depth);
         };
-        walk(&placed.modifiers, 0, position, random, anchor, &mut sink, None, biome_at);
+        walk(
+            &placed.modifiers,
+            0,
+            position,
+            random,
+            anchor,
+            &mut sink,
+            None,
+            biome_at,
+        );
     }
 
     /// Whether a block predicate holds at a position.
@@ -620,7 +629,12 @@ impl FeatureStage {
     /// `would_survive` is read for the blocks the trees check with it: a sapling needs ground under it that the
     /// `minecraft:dirt` tag covers, or farmland, mud or moss, and the position itself has to be free of anything
     /// that stops motion.
-    fn predicate_holds<W: World>(&self, predicate: &BlockPredicate, world: &W, at: Position) -> bool {
+    fn predicate_holds<W: World>(
+        &self,
+        predicate: &BlockPredicate,
+        world: &W,
+        at: Position,
+    ) -> bool {
         match predicate {
             BlockPredicate::WouldSurvive { .. } => {
                 if world
@@ -643,16 +657,16 @@ impl FeatureStage {
                         )
                 })
             }
-            BlockPredicate::MatchingBlocks(wanted) => wanted.iter().any(|want| match want
-                .strip_prefix('#')
-            {
-                Some(tag) => world
-                    .state(at.0, at.1, at.2)
-                    .is_some_and(|state| self.tags.contains(tag, state.name())),
-                None => world
-                    .state(at.0, at.1, at.2)
-                    .is_some_and(|state| state.name() == want),
-            }),
+            BlockPredicate::MatchingBlocks(wanted) => {
+                wanted.iter().any(|want| match want.strip_prefix('#') {
+                    Some(tag) => world
+                        .state(at.0, at.1, at.2)
+                        .is_some_and(|state| self.tags.contains(tag, state.name())),
+                    None => world
+                        .state(at.0, at.1, at.2)
+                        .is_some_and(|state| state.name() == want),
+                })
+            }
         }
     }
 
