@@ -245,13 +245,13 @@ impl Decorator {
         feature_order: Option<&std::path::Path>,
         valid_biomes: Vec<String>,
     ) -> Result<Self, String> {
-        let stages = VanillaStages::load(pack, seed).map_err(|error| error.to_string())?;
+        let stages = VanillaStages::load(pack, seed).map_err(|error| error.clone())?;
         let tags = pack
             .parent()
             .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
             .join("tags/block");
         let mut features = FeatureStage::load(pack, &tags, seed, stages.min_y(), stages.max_y())
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| error.clone())?;
         if let Some(path) = feature_order
             && let Ok(text) = std::fs::read_to_string(path)
         {
@@ -259,7 +259,7 @@ impl Decorator {
         }
         let structures =
             StructureStage::load(pack, seed, stages.min_y(), stages.max_y(), valid_biomes)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| error.clone())?;
         Ok(Self {
             stages,
             features,
