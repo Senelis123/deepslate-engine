@@ -1023,26 +1023,20 @@ mod tests {
         assert_eq!(cluster.base_block, "minecraft:dripstone_block");
         assert_eq!(cluster.pointed_block, "minecraft:pointed_dripstone");
         assert_eq!(cluster.replaceable, "minecraft:dripstone_replaceable_blocks");
-        assert!(matches!(
-            cluster.radius,
-            IntProvider::Uniform { min: 2, max: 8 }
-        ));
-        assert!(matches!(
-            cluster.height,
-            IntProvider::Uniform { min: 3, max: 6 }
-        ));
+        assert!(matches!(cluster.radius, IntProvider::Uniform { min: 2, max: 8 }));
+        assert!(matches!(cluster.height, IntProvider::Uniform { min: 3, max: 6 }));
         assert!(matches!(
             cluster.speleothem_block_layer_thickness,
             IntProvider::Uniform { min: 2, max: 4 }
         ));
-        assert!(matches!(
-            cluster.wetness,
-            FloatProvider::ClampedNormal { .. }
-        ));
-        assert!(matches!(
-            cluster.density,
-            FloatProvider::Uniform { min, max } if (min - 0.3).abs() < 1e-6 && (max - 0.7).abs() < 1e-6
-        ));
+        assert!(matches!(cluster.wetness, FloatProvider::ClampedNormal { .. }));
+        match cluster.density {
+            FloatProvider::Uniform { min, max } => {
+                assert!((min - 0.3).abs() < 1e-6);
+                assert!((max - 0.7).abs() < 1e-6);
+            }
+            other => panic!("density read as {other:?}"),
+        }
         assert_eq!(cluster.floor_to_ceiling_search_range, 12);
         assert_eq!(cluster.max_stalagmite_stalactite_height_diff, 1);
     }

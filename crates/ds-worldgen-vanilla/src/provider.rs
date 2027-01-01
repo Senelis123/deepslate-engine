@@ -306,7 +306,13 @@ mod tests {
             min: 0.1,
             max: 0.9,
         };
-        let expected = [0x3dcc_cccd_u32, 0x3e8d_9575, 0x3ec4_efb9, 0x3dcc_cccd, 0x3dcc_cccd];
+        let expected = [
+            0x3dcc_cccd_u32,
+            0x3e8d_9575,
+            0x3ec4_efb9,
+            0x3dcc_cccd,
+            0x3dcc_cccd,
+        ];
         let mut random = LegacyRandom::new(12_345);
         for (draw, bits) in expected.into_iter().enumerate() {
             assert_eq!(
@@ -316,5 +322,4 @@ mod tests {
             );
         }
     }
-
 }
