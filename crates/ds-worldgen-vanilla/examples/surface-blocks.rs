@@ -252,6 +252,8 @@ fn main() {
     // Ours, the game's, and how many positions hold that name on both sides: the overlap is what says whether a
     // stage puts its blocks where the game puts its own.
     let mut counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    // The same tally for the dripstone, taken before the trial-chamber region is skipped.
+    let mut dripstone_all: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     // The mean height of each name on each side, because a height provider read wrong shows up as the right count
     // at the wrong depth.
     let mut heights: BTreeMap<String, (i64, i64)> = BTreeMap::new();
@@ -726,6 +728,24 @@ fn main() {
                     let ours = blocks[index]
                         .as_ref()
                         .map_or("minecraft:air", BlockState::name);
+                    // The dripstone is counted everywhere, including inside the trial chambers the comparison
+                    // skips: it is the one feature whose sample is small enough that the skipped region would
+                    // otherwise be most of it.
+                    if matches!(
+                        ours,
+                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                    ) {
+                        dripstone_all.entry(ours.to_owned()).or_default().0 += 1;
+                    }
+                    if matches!(
+                        game,
+                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                    ) {
+                        dripstone_all.entry(game.to_owned()).or_default().1 += 1;
+                        if ours == game {
+                            dripstone_all.entry(game.to_owned()).or_default().2 += 1;
+                        }
+                    }
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
                     if structure_box.is_some_and(|(low_x, low_y, low_z, high_x, high_y, high_z)| {
@@ -1071,6 +1091,12 @@ fn main() {
     );
     for (name, count) in property_names.iter().take(8) {
         println!("  {name}: {count}");
+    }
+    if !dripstone_all.is_empty() {
+        println!("dripstone over every position, the trial-chamber boxes included:");
+        for (name, (ours, game, both)) in &dripstone_all {
+            println!("  {name}: ours {ours}, game {game}, in the same place {both}");
+        }
     }
     println!("counts by name, ours and the game's:");
     for (name, (ours, game, both)) in &counts {
