@@ -1038,10 +1038,34 @@ fn compare_chunks_with_features(
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
     let mut chunks = 0_usize;
-    for (piece_chunk_x, piece_chunk_z) in start_chunks(&start).into_iter().take(limit) {
+    // The whole region, not just the chunks the chamber reaches, so the run can claim a parity number for the
+    // generator rather than for one structure.
+    let targets: Vec<(i32, i32)> = if std::env::var("DS_STRUCT_ALL_CHUNKS").is_ok() {
+        decoded.keys().copied().collect()
+    } else {
+        start_chunks(&start)
+    };
+    for (piece_chunk_x, piece_chunk_z) in targets.into_iter().take(limit) {
         let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
             continue;
         };
+        // The answer key only holds the chunks the game actually generated. A chunk outside the forceload is an
+        // empty section, and comparing against it reads as a total failure rather than as a missing chunk.
+        let generated = sections.iter().any(|section| {
+            (0..16).any(|y| {
+                (0..16).any(|z| {
+                    (0..16).any(|x| {
+                        !matches!(
+                            section.name_at(x, y, z),
+                            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                        )
+                    })
+                })
+            })
+        });
+        if !generated {
+            continue;
+        }
         let ours_blocks = decoration.blocks((piece_chunk_x, piece_chunk_z));
         let mut chunk_whole = (0_usize, 0_usize);
         for z in 0..16_i32 {
