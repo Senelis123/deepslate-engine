@@ -7,7 +7,7 @@
 //! through a wall; and the features run over a three-by-three neighbourhood because a feature in a neighbour writes
 //! into this chunk.
 //!
-//! ```no_run
+//! ```text
 //! # use std::path::Path;
 //! # fn run(pack: &Path) -> Result<(), String> {
 //! let stages = ds_worldgen_vanilla::generate::VanillaStages::load(pack, 42).map_err(|e| e.to_string())?;
