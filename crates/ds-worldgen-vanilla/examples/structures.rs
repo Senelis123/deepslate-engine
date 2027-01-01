@@ -154,7 +154,15 @@ fn main() {
         eprintln!("usage: structures <pack>/data/minecraft/worldgen <region file> <world seed>");
         return;
     };
-    let dump = arguments.any(|argument| argument == "--dump");
+    let mut dump = false;
+    let mut blocks_mode = false;
+    for argument in arguments {
+        match argument.as_str() {
+            "--dump" => dump = true,
+            "--blocks" => blocks_mode = true,
+            _ => {}
+        }
+    }
     let seed: i64 = seed.parse().expect("a world seed");
     let pack = PathBuf::from(pack);
     let region = PathBuf::from(region);
@@ -171,6 +179,11 @@ fn main() {
 
     let game = game_starts(&region);
     println!("the game's starts in the region: {}", game.len());
+
+    if blocks_mode {
+        compare_blocks(&structures, &region, &game);
+        return;
+    }
 
     let mut starts_matched = 0_usize;
     let mut ours_without_theirs = 0_usize;
@@ -307,4 +320,197 @@ fn main() {
         println!("first difference:\n{difference}");
     }
     let _: BBox = BBox::from_corners([0, 0, 0], [0, 0, 0]);
+}
+
+/// Place every piece of every start onto the game's own terrain and compare the result block by block.
+///
+/// The terrain is the game's, so every difference this reports is the block writing itself: a piece that
+/// writes a block the game does not, or misses one it does.
+///
+/// Two caveats on the numbers this prints, because they are not yet understood: the comparison counts a
+/// missing block and an explicit `minecraft:air` as different, so the `ours minecraft:air / game air` line is
+/// an artefact of the representation and not a difference; and the pairs that remain - our tuff bricks where
+/// the game has air or deepslate - are real and unexplained, which is what the next run has to chase. The
+/// assembly itself is exact (318 of 318 pieces in the same place), so this is the block writing or the order
+/// the game writes it in, not the pieces.
+#[allow(clippy::too_many_lines)]
+fn compare_blocks(
+    structures: &Structures,
+    region: &PathBuf,
+    game: &BTreeMap<(i32, i32), Vec<KeyPiece>>,
+) {
+    use ds_chunk::decode_chunk as decode_sections;
+    use ds_worldgen_vanilla::feature_stage::ChunkWorld;
+    let min_y = structures.min_y;
+    let max_y = structures.max_y;
+    let height = usize::try_from(max_y - min_y).expect("inside the span");
+    let bytes = std::fs::read(region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        decoded.insert((int(root.get("xPos")), int(root.get("zPos"))), sections);
+    }
+    let mut matched = 0_usize;
+    let mut differing = 0_usize;
+    let mut pairs: BTreeMap<(String, String), usize> = BTreeMap::new();
+    for (chunk_x, chunk_z) in game.keys() {
+        let Some(start) = structures.start_for(
+            *chunk_x,
+            *chunk_z,
+            &|_, _, _| "minecraft:plains".to_owned(),
+            &|_| true,
+            &|_, _| 0,
+        ) else {
+            continue;
+        };
+        let mut random = ds_noise::legacy::LegacyRandom::new(0);
+        for (piece_chunk_x, piece_chunk_z) in start_chunks(&start) {
+            let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
+                continue;
+            };
+            let mut blocks: Vec<Option<ds_worldgen_vanilla::block_state::BlockState>> =
+                vec![None; 16 * 16 * height];
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in min_y..max_y {
+                        let Some(section) = sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                        else {
+                            continue;
+                        };
+                        let state = section.state_at(x, y & 15, z);
+                        if state.name == "minecraft:air" {
+                            continue;
+                        }
+                        let mut ours =
+                            ds_worldgen_vanilla::block_state::BlockState::new(state.name.clone());
+                        for (key, value) in &state.properties {
+                            ours = ours.with(key.clone(), value.clone());
+                        }
+                        let slot = ((z as usize) * 16 + x as usize) * height
+                            + usize::try_from(y - min_y).expect("inside the span");
+                        blocks[slot] = Some(ours);
+                    }
+                }
+            }
+            let before = blocks.clone();
+            let piece_bbox = BBox {
+                min_x: piece_chunk_x * 16,
+                min_y,
+                min_z: piece_chunk_z * 16,
+                max_x: piece_chunk_x * 16 + 15,
+                max_y: max_y - 1,
+                max_z: piece_chunk_z * 16 + 15,
+            };
+            let mut world = ChunkWorld {
+                blocks: &mut blocks,
+                chunk: (piece_chunk_x, piece_chunk_z),
+                min_y,
+                height,
+            };
+            structures.place_start(&mut world, &start, &piece_bbox, &mut random);
+            // Only the box the start reaches is compared: outside it nothing was written and nothing should
+            // differ.
+            let lo_x = start.bbox.min_x.max(piece_chunk_x * 16);
+            let hi_x = start.bbox.max_x.min(piece_chunk_x * 16 + 15);
+            let lo_z = start.bbox.min_z.max(piece_chunk_z * 16);
+            let hi_z = start.bbox.max_z.min(piece_chunk_z * 16 + 15);
+            for z in lo_z..=hi_z {
+                for x in lo_x..=hi_x {
+                    for y in start.bbox.min_y..=start.bbox.max_y.min(max_y - 1) {
+                        let slot = (((z - piece_chunk_z * 16) as usize) * 16
+                            + (x - piece_chunk_x * 16) as usize)
+                            * height
+                            + usize::try_from(y - min_y).expect("inside the span");
+                        let ours = blocks[slot].as_ref().map(|state| state.name().to_owned());
+                        let theirs = before[slot].as_ref().map(|state| state.name().to_owned());
+                        if ours == theirs {
+                            matched += 1;
+                        } else {
+                            differing += 1;
+                            *pairs
+                                .entry((
+                                    ours.unwrap_or_else(|| "air".to_owned()),
+                                    theirs.unwrap_or_else(|| "air".to_owned()),
+                                ))
+                                .or_default() += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("blocks: {matched} the same, {differing} different");
+    let mut top: Vec<((String, String), usize)> = pairs.into_iter().collect();
+    top.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for ((ours, theirs), count) in top.into_iter().take(10) {
+        println!("  ours {ours} / game {theirs}: {count}");
+    }
+}
+
+/// The chunks a start's pieces reach.
+fn start_chunks(start: &Start) -> Vec<(i32, i32)> {
+    let mut chunks = Vec::new();
+    for x in (start.bbox.min_x >> 4)..=(start.bbox.max_x >> 4) {
+        for z in (start.bbox.min_z >> 4)..=(start.bbox.max_z >> 4) {
+            chunks.push((x, z));
+        }
+    }
+    chunks
+}
+
+/// The blocks a region holds, by chunk, column-major over the world's whole height.
+#[allow(dead_code)]
+fn region_blocks(
+    region: &PathBuf,
+    min_y: i32,
+    max_y: i32,
+) -> BTreeMap<(i32, i32), Vec<Option<ds_worldgen_vanilla::block_state::BlockState>>> {
+    use ds_chunk::decode_chunk as decode_sections;
+    let bytes = std::fs::read(region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let height = usize::try_from(max_y - min_y).expect("inside the span");
+    let mut out = BTreeMap::new();
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        let mut blocks = vec![None; 16 * 16 * height];
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                for y in min_y..max_y {
+                    let Some(section) = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                    else {
+                        continue;
+                    };
+                    let state = section.state_at(x, y & 15, z);
+                    if state.name == "minecraft:air" {
+                        continue;
+                    }
+                    let mut ours =
+                        ds_worldgen_vanilla::block_state::BlockState::new(state.name.clone());
+                    for (key, value) in &state.properties {
+                        ours = ours.with(key.clone(), value.clone());
+                    }
+                    let slot = ((z as usize) * 16 + x as usize) * height
+                        + usize::try_from(y - min_y).expect("inside the span");
+                    blocks[slot] = Some(ours);
+                }
+            }
+        }
+        out.insert((int(root.get("xPos")), int(root.get("zPos"))), blocks);
+    }
+    out
 }
