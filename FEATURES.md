@@ -825,3 +825,10 @@ is as right as the order file can make it, the draws are right, and the placemen
 still are not on the game's columns. Something in this chain is wrong in a way none of those checks can see, and the
 next attempt needs a different method - comparing a whole chunk's feature stream against the game's, not a set of
 columns - rather than another guess. Everything else about the tree is in and gated off at `is_ore()`.
+
+**The biome at the tree's height is not the difference either.** The key's own stored biomes at all six of the game's
+trunk columns in chunk (8,4) - (129,76) (132,66) (135,75) (136,71) (139,70) (141,75), read at quart y 17 - are
+`minecraft:snowy_taiga`, which is the biome that holds the feature, so nothing there is dropped by the biome filter.
+One position of the ten our count draws does go missing in that chunk and it is not the water depth filter (nothing
+prints a drop) and not the biome filter, so it is the heightmap step returning nothing; that is the next thing to
+print.
