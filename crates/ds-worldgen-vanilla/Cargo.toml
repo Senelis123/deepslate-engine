@@ -9,7 +9,9 @@ publish.workspace = true
 
 [dependencies]
 ds-json = { path = "../ds-json" }
+ds-nbt = { path = "../ds-nbt" }
 ds-noise = { path = "../ds-noise" }
+flate2 = "1"
 
 [lints]
 workspace = true
@@ -17,5 +19,4 @@ workspace = true
 [dev-dependencies]
 serde_json = "1"
 ds-chunk = { path = "../ds-chunk" }
-ds-nbt = { path = "../ds-nbt" }
 ds-trace = { path = "../ds-trace" }

@@ -22,6 +22,7 @@ pub mod feature;
 pub mod feature_stage;
 pub mod generate;
 pub mod provider;
+pub mod structure;
 pub mod surface;
 pub mod surface_pass;
 pub mod trig;
