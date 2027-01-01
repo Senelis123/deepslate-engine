@@ -43,6 +43,47 @@ pub enum FloatProvider {
 }
 
 impl FloatProvider {
+    /// Read a provider, which the pack writes as a bare number or as a typed object.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider this code cannot read yet.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        if let Some(number) = value.as_f64() {
+            return Ok(FloatProvider::Constant(number as f32));
+        }
+        let float = |key: &str| -> Result<f32, String> {
+            value
+                .get(key)
+                .and_then(ds_json::Value::as_f64)
+                .map(|number| number as f32)
+                .ok_or_else(|| format!("a float provider has no {key}"))
+        };
+        match value
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default()
+        {
+            "minecraft:constant" => Ok(FloatProvider::Constant(float("value")?)),
+            "minecraft:uniform" => Ok(FloatProvider::Uniform {
+                min: float("min_inclusive")?,
+                max: float("max_exclusive")?,
+            }),
+            "minecraft:trapezoid" => Ok(FloatProvider::Trapezoid {
+                min: float("min")?,
+                max: float("max")?,
+                plateau: float("plateau")?,
+            }),
+            "minecraft:clamped_normal" => Ok(FloatProvider::ClampedNormal {
+                mean: float("mean")?,
+                deviation: float("deviation")?,
+                min: float("min")?,
+                max: float("max")?,
+            }),
+            other => Err(format!("{other} is not a float provider this reads yet")),
+        }
+    }
+
     /// Draw a value.
     pub fn sample(&self, random: &mut LegacyRandom) -> f32 {
         match *self {

@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub use crate::provider::VerticalAnchor;
+use crate::provider::FloatProvider;
 
 /// A block tag: the blocks a predicate matches, by id.
 #[derive(Debug, Default, Clone)]
@@ -651,6 +652,103 @@ impl Speleothem {
     }
 }
 
+/// A cluster of speleothems: the game's `minecraft:speleothem_cluster`, which fills a dripstone cave's floor
+/// and ceiling with pointed blocks over a radius rather than placing one column.
+#[derive(Debug, Clone)]
+pub struct SpeleothemCluster {
+    /// The block written under and over each column.
+    pub base_block: String,
+    /// The pointed block itself.
+    pub pointed_block: String,
+    /// The tag of blocks the base may replace.
+    pub replaceable: String,
+    /// How far the cluster reaches from its centre, drawn once for x and once for z.
+    pub radius: IntProvider,
+    /// The height a column may reach, drawn once per cluster.
+    pub height: IntProvider,
+    /// How wide the height draw is around its mean.
+    pub height_deviation: f32,
+    /// How often a column grows at all, before the distance bias.
+    pub density: FloatProvider,
+    /// How often a column holds a pool, and how far its tips reach.
+    pub wetness: FloatProvider,
+    /// How far to look down for a floor and up for a ceiling.
+    pub floor_to_ceiling_search_range: i32,
+    /// The distance from the centre past which a column is at its tallest.
+    pub max_distance_from_center_affecting_height_bias: i32,
+    /// The distance from the edge inside which a column is likeliest.
+    pub max_distance_from_edge_affecting_chance_of_speleothem: i32,
+    /// The chance a column grows at the cluster's edge.
+    pub chance_of_speleothem_at_max_distance_from_center: f32,
+    /// How far a stalagmite may differ from the stalactite above it.
+    pub max_stalagmite_stalactite_height_diff: i32,
+    /// How thick the patch of base block under a column is.
+    pub speleothem_block_layer_thickness: IntProvider,
+}
+
+impl SpeleothemCluster {
+    /// Read a `minecraft:speleothem_cluster` configured feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field that would not read.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        let name = |key: &str| -> Result<String, String> {
+            let state = value
+                .get(key)
+                .ok_or_else(|| format!("a cluster has no {key}"))?;
+            match state {
+                ds_json::Value::String(name) => Ok(name.clone()),
+                other => other
+                    .get("Name")
+                    .and_then(ds_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("{key} is not a block name")),
+            }
+        };
+        let field = |key: &str| -> Result<&ds_json::Value, String> {
+            value.get(key).ok_or_else(|| format!("a cluster has no {key}"))
+        };
+        let number = |key: &str| -> Result<f32, String> {
+            field(key)?
+                .as_f64()
+                .map(|number| number as f32)
+                .ok_or_else(|| format!("a cluster's {key} is not a number"))
+        };
+        Ok(Self {
+            base_block: name("base_block")?,
+            pointed_block: name("pointed_block")?,
+            // The pack writes a tag as `#minecraft:...` and the tag map is keyed without the hash.
+            replaceable: field("replaceable_blocks")?
+                .as_str()
+                .ok_or_else(|| "a cluster's replaceable_blocks is not a tag".to_owned())?
+                .trim_start_matches('#')
+                .to_owned(),
+            radius: IntProvider::parse(field("radius")?)?,
+            height: IntProvider::parse(field("height")?)?,
+            height_deviation: number("height_deviation")?,
+            density: FloatProvider::parse(field("density")?)?,
+            wetness: FloatProvider::parse(field("wetness")?)?,
+            floor_to_ceiling_search_range: number("floor_to_ceiling_search_range")? as i32,
+            max_distance_from_center_affecting_height_bias: number(
+                "max_distance_from_center_affecting_height_bias",
+            )? as i32,
+            max_distance_from_edge_affecting_chance_of_speleothem: number(
+                "max_distance_from_edge_affecting_chance_of_speleothem",
+            )? as i32,
+            chance_of_speleothem_at_max_distance_from_center: number(
+                "chance_of_speleothem_at_max_distance_from_center",
+            )?,
+            max_stalagmite_stalactite_height_diff: number(
+                "max_stalagmite_stalactite_height_diff",
+            )? as i32,
+            speleothem_block_layer_thickness: IntProvider::parse(field(
+                "speleothem_block_layer_thickness",
+            )?)?,
+        })
+    }
+}
+
 /// The direction and reach of the `minecraft:environment_scan` in a placement list.
 ///
 /// The dripstone configs scan for a solid block through air or water and nothing else; a scan with a different
@@ -895,4 +993,58 @@ mod tests {
             .expect_err("an unread modifier");
         assert!(error.contains("minecraft:environment_scan"), "{error}");
     }
+    /// The cluster the pack actually ships for dripstone caves, read field by field: a uniform radius and height,
+    /// a clamped normal wetness, and the tag the base may replace.
+    #[test]
+    fn the_dripstone_cluster_reads() {
+        let text = r##"{
+            "type": "minecraft:speleothem_cluster",
+            "base_block": "minecraft:dripstone_block",
+            "chance_of_speleothem_at_max_distance_from_center": 0.1,
+            "density": {"type": "minecraft:uniform", "max_exclusive": 0.7, "min_inclusive": 0.3},
+            "floor_to_ceiling_search_range": 12,
+            "height": {"type": "minecraft:uniform", "max_inclusive": 6, "min_inclusive": 3},
+            "height_deviation": 3,
+            "max_distance_from_center_affecting_height_bias": 8,
+            "max_distance_from_edge_affecting_chance_of_speleothem": 3,
+            "max_stalagmite_stalactite_height_diff": 1,
+            "pointed_block": "minecraft:pointed_dripstone",
+            "radius": {"type": "minecraft:uniform", "max_inclusive": 8, "min_inclusive": 2},
+            "replaceable_blocks": "#minecraft:dripstone_replaceable_blocks",
+            "speleothem_block_layer_thickness": {
+                "type": "minecraft:uniform", "max_inclusive": 4, "min_inclusive": 2
+            },
+            "wetness": {
+                "type": "minecraft:clamped_normal", "deviation": 0.3, "max": 0.9, "mean": 0.1,
+                "min": 0.1
+            }
+        }"##;
+        let cluster = SpeleothemCluster::parse(&json(text)).expect("the pack's cluster");
+        assert_eq!(cluster.base_block, "minecraft:dripstone_block");
+        assert_eq!(cluster.pointed_block, "minecraft:pointed_dripstone");
+        assert_eq!(cluster.replaceable, "minecraft:dripstone_replaceable_blocks");
+        assert!(matches!(
+            cluster.radius,
+            IntProvider::Uniform { min: 2, max: 8 }
+        ));
+        assert!(matches!(
+            cluster.height,
+            IntProvider::Uniform { min: 3, max: 6 }
+        ));
+        assert!(matches!(
+            cluster.speleothem_block_layer_thickness,
+            IntProvider::Uniform { min: 2, max: 4 }
+        ));
+        assert!(matches!(
+            cluster.wetness,
+            FloatProvider::ClampedNormal { .. }
+        ));
+        assert!(matches!(
+            cluster.density,
+            FloatProvider::Uniform { min, max } if (min - 0.3).abs() < 1e-6 && (max - 0.7).abs() < 1e-6
+        ));
+        assert_eq!(cluster.floor_to_ceiling_search_range, 12);
+        assert_eq!(cluster.max_stalagmite_stalactite_height_diff, 1);
+    }
+
 }
