@@ -7,6 +7,7 @@
 //! The shapes are the game's own, read from `OreFeature`, `FeaturePlacer` and the placement classes; the names here
 //! follow the pack's json so that a file and a value can be held side by side.
 
+use ds_noise::legacy::LegacyRandom;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -423,6 +424,25 @@ impl IntProvider {
                 })
             }
             other => Err(format!("{other} is not an int provider this reads yet")),
+        }
+    }
+
+    /// Draw a value, which is one draw for a uniform range and none for a constant.
+    #[must_use]
+    pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
+        match *self {
+            IntProvider::Constant(value) => value,
+            IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
+            IntProvider::ClampedNormal {
+                mean,
+                deviation,
+                min,
+                max,
+            } => {
+                // The game clamps first and truncates after, so a negative draw rounds towards zero.
+                let drawn = mean + random.next_gaussian() as f32 * deviation;
+                drawn.clamp(min as f32, max as f32) as i32
+            }
         }
     }
 }
@@ -1053,4 +1073,19 @@ mod tests {
         assert_eq!(cluster.floor_to_ceiling_search_range, 12);
         assert_eq!(cluster.max_stalagmite_stalactite_height_diff, 1);
     }
+    /// An int provider draws from the stream and a constant costs no draw, which is what keeps a cluster's
+    /// column aligned with the game's when a field it does not use is written as a constant.
+    #[test]
+    fn an_int_provider_draws_and_a_constant_costs_nothing() {
+        let constant = IntProvider::Constant(5);
+        let uniform = IntProvider::Uniform { min: 2, max: 8 };
+        let mut with_constant = LegacyRandom::new(12_345);
+        assert_eq!(constant.sample(&mut with_constant), 5);
+        let mut fresh = LegacyRandom::new(12_345);
+        assert_eq!(uniform.sample(&mut with_constant), uniform.sample(&mut fresh));
+        for _ in 0..32 {
+            assert!((2..=8).contains(&uniform.sample(&mut fresh)));
+        }
+    }
+
 }
