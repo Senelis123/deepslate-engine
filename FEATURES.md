@@ -575,8 +575,10 @@ not from a decompiler: the 26.4.1 class does not match the 26.3 source that is p
 type, in where the height comes from, and in how a merged tip is decided.
 
 What it measures today, in the region the comparison counts: 38 `dripstone_block` against the game's 24 and 10
-`pointed_dripstone` against the game's 8, but only 1 and 0 of those in the same place. So the counts are the right
-order of magnitude and the placement is not yet the game's. Some of that residual is the feature and some of it is
+`pointed_dripstone` against the game's 8, but only 1 and 0 of those in the same place. That region is the world
+outside the trial-chamber boxes, which the comparison skips because the chambers are not implemented: it holds
+about four per cent of the game's dripstone, so the ratio is a signal and not a verdict. So the counts are the
+right order of magnitude and the placement is not yet the game's. Some of that residual is the feature and some of it is
 the cave it grows in - a column is one to three blocks wide, so a cave floor one block off moves every tip in the
 chunk - and separating the two is the next piece of work rather than something this number can tell us.
 
