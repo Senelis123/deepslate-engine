@@ -850,3 +850,16 @@ stalagmites, and **483 base blocks written in 167 patches** - about 2.9 blocks a
 four times as often as the game does. The game's own dripstone in the same chunk is 128 base blocks, and 45 patches of
 2.9 is 130. So the fix is to call the patch where the game calls it - per placed speleothem, from the floor's own
 `atY` and the ceiling's, in the direction the jar passes - and the pointed blocks follow from the same place.
+
+**Laying the base patch only where a speleothem grows: measured, and not kept.** The jar lays the patch when the
+column's coin passes and a ceiling or floor is there, before the height is drawn, so a column that rolls a
+speleothem and then grows none still gets its base blocks. This generator does the same, and it writes 483 base
+blocks a chunk where the game writes about 128. Gating the patch on the speleothem actually growing brings the count
+down to 135, which is the game's 128, and it moves the dripstone chunks from 99.72% to 99.74% of the whole chunk. But
+it also drops the blocks that land in the same place as the game's from 93 to 33, and it leaves the published
+nine-chunk sample exactly where it was at 99.64% / 98.93%. A count that matches by writing in the wrong places is not
+a fix, so it was reverted: the over-count is the branch being entered too often, not the patch being laid too eagerly,
+and the branch is entered when the coin passes at `chance_of_speleothem`, which is already the jar's own
+`getChanceOfStalagmiteOrStalactite` (a clamped map from the distance to the cluster's edge up to one). The next thing
+to check is the column count: 369 columns for 78 clusters is 4.7 a cluster, and a cluster with a radius of up to eight
+should cover far more than that.
