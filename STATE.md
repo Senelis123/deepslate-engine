@@ -95,12 +95,16 @@ Every differing position in one chunk, our terrain against the game's, grouped b
 
 The 511 missing cave blocks are not spread evenly: by height they pile up at y -25 to -20 (49, 84, 69, 64 and 53 blocks at those five levels, 319 of the 511), with a tail down to y -15 and a handful at y 24 and 25. A band at that height is where the large noise caves sit, so the cave work starts there.
 
-They are not the carver. Every one of the 520 missing positions sits at least 4.9 tunnel radii from every
-ellipsoid our carving writes into chunk (0,0) - 3000 of them, dumped with `DS_CARVE_DUMP` - and the median is 7.0.
-No radius, thickness or clipping rule can miss a block that no tunnel comes near. What the missing blocks are is one
-connected cavern of 462 blocks spanning x 0-13, y -27 to -15, z 0-15, plus a 42-block pocket at x 11-13, y -24 to
--21 and a 9-block pocket at y 24-25: noise caves, which are the density function's own caverns and not something
-the carvers make at all.
+They are tunnels we never walk. The 520 split by what the game wrote there: 342 `cave_air`, which only a carver
+writes, and 178 `air`, which is the density function's own cave volume. For the 342, no ellipsoid our carving writes
+into chunk (0,0) - 3000 of them, dumped with `DS_CARVE_DUMP` - comes within 8.9 blocks of the nearest one and the
+median distance is 26.5. That is not a radius that is slightly too small or a shape that is slightly misplaced: those
+tunnels are absent from our carving altogether, and the question is why we do not start or do not walk them.
+
+The density side-by-side says the same thing from the other end. `DensityDump` in the jar harness prints the game's
+own `final_density` at any list of positions, and at those 520 the game's field is positive and within a hair of
+ours. The game does not carve them because its field says open; its field says rock, exactly as ours does, and the
+carver is what removes the block afterwards.
 
 What the field says at those positions: with `DS_DENSITY_FILE` the density is printed at a list of positions, and
 every one of the 520 has ours positive but tiny - 0.0004 to 0.134, median 0.118 - while positions both sides agree
