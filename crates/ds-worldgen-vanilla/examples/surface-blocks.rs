@@ -1107,8 +1107,14 @@ fn main() {
         }
     }
     if std::env::var("DS_CLUSTER_STATS").is_ok() {
-        let [clusters, columns, floors, ceilings, stalactites, stalagmites] =
-            ds_worldgen_vanilla::feature_stage::cluster_stats::read();
+        let [
+            clusters,
+            columns,
+            floors,
+            ceilings,
+            stalactites,
+            stalagmites,
+        ] = ds_worldgen_vanilla::feature_stage::cluster_stats::read();
         println!(
             "cluster work: {clusters} clusters, {columns} columns, {floors} floors, {ceilings} ceilings, \
              {stalactites} stalactites, {stalagmites} stalagmites"
