@@ -991,3 +991,17 @@ placed at (6, -8, -4) which writes 52 base blocks in 18 patches. The six blocks 
 step - count 192..256, in_square, height_range, a second count 1..5, then an offset whose three axes are clamped
 normals - so the next thing to check is whether the second count and the three normal draws come out of the stream in
 the game's order; a desynchronised stream there would scatter positions rather than move them by a constant.
+
+**The dripstone's shape: we place more than the game, not fewer.** Over the nine-chunk sample with the band skipped off,
+`dripstone_block` is 1297 here against the game's 968 and `pointed_dripstone` 315 against 209 - both about a third more
+- while only 116 and 5 of ours stand where the game has one. So this is not a feature that fails to run: it runs and
+lands somewhere else, and lands too often.
+
+Checked against the jar this session, and matching our code: `Column.scan` refuses a column whose own position is not
+air or water before drawing anything; `SpeleothemClusterFeature.placeColumn` draws the wetness coin unconditionally,
+then the density gate inside `getSpeleothemHeight` as `nextFloat() > density` returning zero, then the biased height
+through `clampedMap(distance, 0, biasDistance, maxHeight/2, 0)` and a clamped normal; the two chance coins are
+`nextDouble() < chance` and both are drawn whether or not there is anything to grow. The remaining suspects are the
+order in which the base-block thickness is drawn relative to the height, and the pool branch, which is the largest
+piece of `placeColumn` not yet read line by line.
+
