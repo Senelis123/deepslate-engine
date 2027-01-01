@@ -685,6 +685,17 @@ impl FeatureStage {
                     Ok(text) if id.contains("trees_taiga") => text.parse().unwrap_or(step_index),
                     _ => step_index,
                 };
+                // A step can be overridden for any feature, so a suspect seed can be tested against the game
+                // instead of argued about: `DS_FEATURE_STEP` with `DS_FEATURE_STEP_ID` moves one feature's seed.
+                let step_for_seed = match std::env::var("DS_FEATURE_STEP") {
+                    Ok(text)
+                        if std::env::var("DS_FEATURE_STEP_ID")
+                            .is_ok_and(|wanted| wanted == *id) =>
+                    {
+                        text.parse().unwrap_or(step_for_seed)
+                    }
+                    _ => step_for_seed,
+                };
                 let feature_seed = seed_override
                     .unwrap_or(decoration_seed + index as i64 + 10_000 * step_for_seed as i64);
                 let seed_filter = std::env::var("DS_FEATURE_SEED_ID").ok();

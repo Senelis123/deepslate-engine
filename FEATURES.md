@@ -1005,3 +1005,11 @@ through `clampedMap(distance, 0, biasDistance, maxHeight/2, 0)` and a clamped no
 order in which the base-block thickness is drawn relative to the height, and the pool branch, which is the largest
 piece of `placeColumn` not yet read line by line.
 
+
+**The step is not the problem.** `DS_FEATURE_STEP` with `DS_FEATURE_STEP_ID` moves one feature's seed to another step, so
+the suspicion that the underground-decoration step's numbering is off could be tested instead of argued. Four chunks,
+`dripstone_block`, the game's 514 in the same sample: step 5 gives 706 blocks at 11.5% in the game's places, step 6
+764 at 3.9%, step 7 (the real one) 913 at 10.2%, step 8 1116 at 15.0%, step 9 1275 at 7.5%, step 10 979 at 18.2%,
+step 11 694 at 5.2%, step 12 1079 at 5.6%. No candidate stands out, so the seed and the step are right and the
+divergence is in the cluster's own geometry after the origin.
+
