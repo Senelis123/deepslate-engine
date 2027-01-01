@@ -724,3 +724,11 @@ What that attempt settled, and it is worth more than the tree was:
 - Still missing for a tree that lands where the game's does: the `two_layers_feature_size` space check, and the
   mapping `createFoliage` uses between its radius and offset and the placer's three reads, which the notes leave as
   the open question.
+
+The next thing to try on the tree is not the crown, it is the heightmap. Our `top()` counts a leaf as a floor, and the
+game's `OCEAN_FLOOR` does not: the pack has a `blocks_motion_no_leaves` tag for exactly that distinction. If that is
+right, then the first tree in a chunk lands correctly and every tree after it reads the previous tree's leaves as
+ground and starts on top of the canopy, which would put a handful of trees in the wrong place and explain why the
+measurement got worse instead of better. The test is one line of instrumentation: print the tree origins with
+`DS_TREE_DEBUG=1` beside the key's own log columns for the same chunk, and see whether the wrong ones sit above a
+canopy.
