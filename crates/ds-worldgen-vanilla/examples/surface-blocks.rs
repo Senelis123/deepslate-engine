@@ -512,42 +512,6 @@ fn main() {
                 blocks: area,
                 tops: std::cell::RefCell::new(std::collections::BTreeMap::new()),
             };
-            if std::env::var("DS_TOPS").is_ok() {
-                // The column tops the vein start gate reads, against the ones the game's own terrain has: a vein is
-                // dropped when no column of its box reaches down to it, so a top that is too low loses veins.
-                let mut printed = 0_usize;
-                for z in 0..16_i32 {
-                    for x in 0..16_i32 {
-                        if printed >= 12 {
-                            break;
-                        }
-                        let block_x = chunk_x * 16 + x;
-                        let block_z = chunk_z * 16 + z;
-                        let ours = World::top(&area, block_x, block_z);
-                        let theirs = game_sections.get(&(chunk_x, chunk_z)).and_then(|sections| {
-                            (stages.min_y()..stages.max_y()).rev().find(|y| {
-                                sections
-                                    .iter()
-                                    .find(|section| i32::from(section.y) == y >> 4)
-                                    .is_some_and(|section| {
-                                        let name = section.name_at(x, y & 15, z);
-                                        !matches!(
-                                            name,
-                                            "minecraft:air"
-                                                | "minecraft:cave_air"
-                                                | "minecraft:void_air"
-                                        ) && !is_feature_block(name)
-                                            && ds_worldgen_vanilla::feature_stage::stops_motion(
-                                                name,
-                                            )
-                                    })
-                            })
-                        });
-                        println!("top {block_x} {block_z}: ours {ours:?} game {theirs:?}");
-                        printed += 1;
-                    }
-                }
-            }
             for dz in -1..=1 {
                 for dx in -1..=1 {
                     if std::env::var("DS_BIOMES").is_ok() {
@@ -776,6 +740,33 @@ fn main() {
                 let Some(top) = top else {
                     continue;
                 };
+                // Our own top in the same column, from the blocks this generator produced: the surface band is
+                // measured under each column's own top, so a top that is one block out moves the whole band.
+                if std::env::var("DS_BIOME_DIFF").is_ok() {
+                    let world_x = chunk_x * 16 + x;
+                    let world_z = chunk_z * 16 + z;
+                    let ours = stages.biome_at(world_x, top, world_z);
+                    let theirs = oracle
+                        .as_ref()
+                        .and_then(|grid| grid.get(&(world_x >> 2, top >> 2, world_z >> 2)))
+                        .cloned();
+                    println!("biome {world_x} {world_z}: ours {ours} game {theirs:?}");
+                }
+                if std::env::var("DS_TOPS").is_ok() {
+                    let column = ((z as usize) * 16 + x as usize) * height;
+                    let our_top = (stages.min_y()..stages.max_y()).rev().find(|y| {
+                        let index = column
+                            + usize::try_from(*y - stages.min_y()).expect("inside the span");
+                        blocks[index]
+                            .as_ref()
+                            .is_some_and(|state| state.name() != "minecraft:air")
+                    });
+                    println!(
+                        "top {} {}: ours {our_top:?} game {top}",
+                        chunk_x * 16 + x,
+                        chunk_z * 16 + z
+                    );
+                }
                 let _ = &game_column;
                 for y in stages.min_y()..stages.max_y() {
                     let Some(section) = sections
