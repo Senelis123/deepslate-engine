@@ -943,3 +943,20 @@ Ground truth is reachable: the 26.4.1 jar is unobfuscated, so a small Java harne
 this pack's noise settings, and print `Climate$Sampler.sample` for a list of quart cells - the game's own six numbers
 for the same cells this generator prints. That turns every future climate question into a diff, and it is the only way
 to tell a wrong axis from a wrong sample position.
+
+**The axes and the parameter list are exact; the answer key's cave biomes are not.** With a working probe for the
+game's own climate (`tools/parity/ClimateProbe.java`, which boots the 26.4.1 registries and asks
+`Climate$Sampler`), the six axes this generator computes match the game on **all 1536 quart cells** of chunk (0,0) -
+temperature, humidity, continentalness, erosion, depth and weirdness, zero differences. The parameter list is exact
+too: `OverworldBiomeBuilder.addBiomes` dumped 7595 points in this version, the same count `params.json` holds, with the
+same 57 biomes and byte-identical ranges for `dripstone_caves` and the other cave biomes. So the earlier "the cave
+biomes are missing from the biome map" note was wrong twice over - the map is right, and the selection from it is
+right.
+
+What is left is the answer key. For the same six numbers the game's own parameter list picks `dripstone_caves` for
+y = -12..16 in every column of chunk (0,0), and the key stores `dripstone_caves` for y = 0..28 - a uniform three quart
+cells (twelve blocks) higher. The key's section 0 (y 0..15) is 64 of 64 cells dripstone, and section 1 is 58 of 64,
+which is that same band. Either the region reader's vertical mapping is off by three cells, or the biome filler samples
+the climate above the cell corner; either way the key cannot be used as a cave-biome oracle until that is settled, and
+the dripstone cluster's "wrong positions" conclusion rests on it.
+
