@@ -282,10 +282,10 @@ impl FeatureStage {
             if !is_ore(list) {
                 continue;
             }
-            if !features.contains_key(&parsed.feature) {
-                if let Ok(found) = parse_configured(list) {
-                    features.insert(parsed.feature.clone(), found);
-                }
+            if !features.contains_key(&parsed.feature)
+                && let Ok(found) = parse_configured(list)
+            {
+                features.insert(parsed.feature.clone(), found);
             }
             placed.insert(id, parsed);
         }
@@ -788,7 +788,10 @@ impl FeatureStage {
             for dx in -radius..=radius {
                 for dz in -radius..=radius {
                     // The far corners are the game's `shouldSkipLocation`: a coin, and always on the top row.
-                    if dx.abs() == radius && dz.abs() == radius && (random.next_int(2) == 0 || dy == 0) {
+                    if dx.abs() == radius
+                        && dz.abs() == radius
+                        && (random.next_int(2) == 0 || dy == 0)
+                    {
                         continue;
                     }
                     let (leaf_x, leaf_z) = (x + dx, z + dz);
