@@ -604,6 +604,7 @@ impl FeatureStage {
         world: &mut W,
         random: &mut R,
     ) {
+        cluster_stats::bump(&cluster_stats::CLUSTERS);
         let (x, y, z) = origin;
         if !is_empty_or_water(&name_at(world, x, y, z)) {
             return;
@@ -653,6 +654,13 @@ impl FeatureStage {
         let range = cluster.floor_to_ceiling_search_range;
         let ceiling = scan_column(world, x, y, z, 1, range);
         let mut floor = scan_column(world, x, y, z, -1, range);
+        cluster_stats::bump(&cluster_stats::COLUMNS);
+        if ceiling.is_some() {
+            cluster_stats::bump(&cluster_stats::CEILINGS);
+        }
+        if floor.is_some() {
+            cluster_stats::bump(&cluster_stats::FLOORS);
+        }
         if ceiling.is_none() && floor.is_none() {
             return;
         }
@@ -683,6 +691,9 @@ impl FeatureStage {
                 max_height = cluster_height.min(ceiling_y - floor_y);
             }
             stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
+            if stalactite > 0 {
+                cluster_stats::bump(&cluster_stats::STALACTITES);
+            }
         }
         let want_stalagmite = random.next_double() < chance;
         let mut stalagmite = 0;
@@ -702,6 +713,9 @@ impl FeatureStage {
             } else {
                 cluster.height_of_column(random, dx, dz, density, cluster_height)
             };
+            if stalagmite > 0 {
+                cluster_stats::bump(&cluster_stats::STALAGMITES);
+            }
         }
         // A height is only as tall as the room in front of it.
         if let Some(ceiling_y) = ceiling {
@@ -1197,6 +1211,43 @@ impl Draw for LegacyRandom {
     }
     fn next_int(&mut self, bound: u32) -> u32 {
         Self::next_int_bounded(self, bound as i32) as u32
+    }
+}
+
+/// How much work the cluster did, for the runs that ask: a feature that places nothing and a feature that was
+/// never called look the same in a block count, and telling them apart is what this is for.
+pub mod cluster_stats {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// Clusters the stage was asked to place.
+    pub static CLUSTERS: AtomicUsize = AtomicUsize::new(0);
+    /// Columns those clusters walked.
+    pub static COLUMNS: AtomicUsize = AtomicUsize::new(0);
+    /// Columns that found a floor.
+    pub static FLOORS: AtomicUsize = AtomicUsize::new(0);
+    /// Columns that found a ceiling.
+    pub static CEILINGS: AtomicUsize = AtomicUsize::new(0);
+    /// Stalactites grown.
+    pub static STALACTITES: AtomicUsize = AtomicUsize::new(0);
+    /// Stalagmites grown.
+    pub static STALAGMITES: AtomicUsize = AtomicUsize::new(0);
+
+    /// Add one to a counter.
+    pub fn bump(counter: &AtomicUsize) {
+        counter.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// The counters, in the order they are named above.
+    #[must_use]
+    pub fn read() -> [usize; 6] {
+        [
+            CLUSTERS.load(Ordering::Relaxed),
+            COLUMNS.load(Ordering::Relaxed),
+            FLOORS.load(Ordering::Relaxed),
+            CEILINGS.load(Ordering::Relaxed),
+            STALACTITES.load(Ordering::Relaxed),
+            STALAGMITES.load(Ordering::Relaxed),
+        ]
     }
 }
 

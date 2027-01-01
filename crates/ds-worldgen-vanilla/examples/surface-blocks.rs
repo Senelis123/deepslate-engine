@@ -1106,6 +1106,14 @@ fn main() {
             println!("  {name}: ours {ours}, game {game}, in the same place {both}");
         }
     }
+    if std::env::var("DS_CLUSTER_STATS").is_ok() {
+        let [clusters, columns, floors, ceilings, stalactites, stalagmites] =
+            ds_worldgen_vanilla::feature_stage::cluster_stats::read();
+        println!(
+            "cluster work: {clusters} clusters, {columns} columns, {floors} floors, {ceilings} ceilings, \
+             {stalactites} stalactites, {stalagmites} stalagmites"
+        );
+    }
     println!("counts by name, ours and the game's:");
     for (name, (ours, game, both)) in &counts {
         let percent = if *ours == 0 {
