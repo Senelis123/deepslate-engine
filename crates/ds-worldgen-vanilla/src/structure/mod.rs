@@ -613,6 +613,9 @@ impl Structures {
     }
 }
 
+/// The assembled starts, by the chunk that holds them: `None` is a cell whose start was asked for and refused.
+type StartCache = std::cell::RefCell<BTreeMap<(i32, i32), Option<std::rc::Rc<Start>>>>;
+
 /// The structure stage as a chunk pipeline wants it: the starts of the grid cells around a chunk, kept, so a
 /// run over many chunks assembles each structure once instead of once per chunk that touches it.
 #[derive(Debug)]
@@ -621,7 +624,7 @@ pub struct StructureStage {
     pub structures: Structures,
     /// The biome a structure's own position has to be in for it to exist.
     pub valid_biomes: Vec<String>,
-    cache: std::cell::RefCell<BTreeMap<(i32, i32), Option<std::rc::Rc<Start>>>>,
+    cache: StartCache,
 }
 
 impl StructureStage {
@@ -689,17 +692,17 @@ impl StructureStage {
                         ) {
                             continue;
                         }
-                        if let Some(start) = self.start_at(candidate[0], candidate[1], biome_at) {
-                            if start.bbox.inflated(12).intersects(&BBox {
+                        if let Some(start) = self.start_at(candidate[0], candidate[1], biome_at)
+                            && start.bbox.inflated(12).intersects(&BBox {
                                 min_x: chunk[0] * 16,
                                 min_y: start.bbox.min_y,
                                 min_z: chunk[1] * 16,
                                 max_x: chunk[0] * 16 + 15,
                                 max_y: start.bbox.max_y,
                                 max_z: chunk[1] * 16 + 15,
-                            }) {
-                                out.push(start);
-                            }
+                            })
+                        {
+                            out.push(start);
                         }
                     }
                 }

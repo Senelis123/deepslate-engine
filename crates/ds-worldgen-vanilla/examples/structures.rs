@@ -710,14 +710,13 @@ fn compare_chunks(
         .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
         .join("tags/worldgen/biome/has_structure/trial_chambers.json");
     let mut valid_biomes = Vec::new();
-    if let Ok(text) = std::fs::read_to_string(&tag_path) {
-        if let Ok(value) = ds_json::parse(&text) {
-            if let Some(ds_json::Value::Array(list)) = value.get("values") {
-                for entry in list {
-                    if let ds_json::Value::String(name) = entry {
-                        valid_biomes.push(name.clone());
-                    }
-                }
+    if let Ok(text) = std::fs::read_to_string(&tag_path)
+        && let Ok(value) = ds_json::parse(&text)
+        && let Some(ds_json::Value::Array(list)) = value.get("values")
+    {
+        for entry in list {
+            if let ds_json::Value::String(name) = entry {
+                valid_biomes.push(name.clone());
             }
         }
     }
