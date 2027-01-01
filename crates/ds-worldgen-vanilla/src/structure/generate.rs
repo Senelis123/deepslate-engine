@@ -259,7 +259,7 @@ impl Decorator {
         }
         let structures =
             StructureStage::load(pack, seed, stages.min_y(), stages.max_y(), valid_biomes)
-                .map_err(|error| error.clone())?;
+                .map_err(|error| format!("{error}"))?;
         Ok(Self {
             stages,
             features,
