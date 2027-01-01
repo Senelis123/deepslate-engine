@@ -790,13 +790,14 @@ suspicion for what the space check was rejecting, and with the rule in the measu
 (8,4) still 98.97% whole and 64.21% surface - so in this chunk the check is rejecting trees for another reason and
 the log rule is not it. The gate stays shut.
 
-**Where the trees actually diverge: after the first one.** `DS_TREE_POS=1` prints every position a selector
+**Where the trees actually diverge: in the feature's own draws, not in the placement modifiers.** `DS_TREE_POS=1` prints every position a selector
 reaches. In chunk (8,4) ours are (129,76) (133,73) (133,79) (135,74) (136,69) (137,71) (137,71) (137,74) (138,66)
-(140,67) and the game's trunk columns there are (129,76) (132,66) (135,75) (136,71) (139,70) (141,75). The first one
-matches exactly, which rules out the placement modifiers: the count, the square, the water depth filter, the heightmap
-and the biome filter were all read from the jar and all draw what this draws. So the divergence is inside the feature:
-the first tree consumes a different number of values from the game's, and every position after it is off by that much.
-That is the thing to chase next, and the tree's own draws are the only place left: `getTreeHeight` (two), the spruce's
-`foliageHeight` (one), `foliageRadius` (one), the crown's `offset` (one), and nothing in the trunk or the rows. The
-next step is to count the draws the jar makes for one tree against the draws this makes, value by value, rather than
-comparing the blocks a tree leaves behind.
+(140,67) and the game's trunk columns there are (129,76) (132,66) (135,75) (136,71) (139,70) (141,75). One of the ten
+matches exactly, and the game has trunks at (132,66), (139,70) and (141,75), which this stream never produces at all:
+a position inside a chunk can only come from that chunk's own feature stream, so the streams really do differ. That
+also rules out the placement modifiers as the cause - the count, the square, the water depth filter, the heightmap and
+the biome filter were all read from the jar and draw exactly what this draws - which leaves the feature's own draws:
+`getTreeHeight` (two), the spruce's `foliageHeight` (one), `foliageRadius` (one), the crown's `offset` (one), and
+nothing in the trunk or the rows. The next step is to count the draws the jar makes for one tree against the draws
+this makes, value by value, rather than comparing the blocks a tree leaves behind. A `minecraft:pine` entry that this
+now grows is the other candidate: a selector entry that resolves to nothing still has to consume its feature's draws.
