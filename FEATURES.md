@@ -494,9 +494,10 @@ and this generator produces the same two sets, block for block, no difference. O
 game world has air at 1439 and one pointed dripstone; this generator matches 1439 and misses the dripstone. So the
 cave gap is not the carver's geometry, its start test, or its neighbourhood radius, all of which are the game's.
 
-What is left after that, in order: cave shape in the dripstone-cave chunks, the dripstone features themselves
-(`dripstone_cluster` and `pointed_dripstone`, about 619 blocks in the sample, not implemented), and a small snow
-over-fire - 2299 positions with snow where the game has air, 94 where it has grass.
+What is left after that, in order: cave shape in the dripstone-cave chunks, the dripstone features themselves (both
+now implemented; the cluster places about 1.6 times the game's count in the compared region and almost none of it
+in the same place), and a small snow over-fire - 2299 positions with snow where the game has air, 94 where it has
+grass.
 
 ## Block states: the world-model change the dripstone features need
 
@@ -564,6 +565,20 @@ a base, found none, and placed nothing. With the hash stripped and the scan requ
 
 They are written as states, not names - `pointed_dripstone[thickness=tip,vertical_direction=up,waterlogged=false]` -
 which is the first block this generator places that is more than a name, and the reason the block-state change came
-first. The count is still about half the game's in that chunk, and `minecraft:speleothem_cluster` (the feature that
-builds the 575 `dripstone_block` columns) is not implemented at all, so the dripstone work is measurable now rather
-than finished.
+first.
+
+`minecraft:speleothem_cluster`, the feature that builds the columns, is implemented: a scan down and up for a floor
+and a ceiling, a pool roll, a coin for the stalactite and another for the stalagmite with the layer thickness
+sampled inside each branch, each height clamped by the room actually free in front of it, one boolean for whether
+the two tips met, and the column builder the single speleothem already had. It was read from the jar's bytecode,
+not from a decompiler: the 26.4.1 class does not match the 26.3 source that is published, in the height deviation's
+type, in where the height comes from, and in how a merged tip is decided.
+
+What it measures today, in the region the comparison counts: 38 `dripstone_block` against the game's 24 and 10
+`pointed_dripstone` against the game's 8, but only 1 and 0 of those in the same place. So the counts are the right
+order of magnitude and the placement is not yet the game's. Some of that residual is the feature and some of it is
+the cave it grows in - a column is one to three blocks wide, so a cave floor one block off moves every tip in the
+chunk - and separating the two is the next piece of work rather than something this number can tell us.
+
+The comparison counts dripstone at all only since the two names went into its watched list; before that a cluster
+could place nothing, or twice what the game places, and the report read the same.
