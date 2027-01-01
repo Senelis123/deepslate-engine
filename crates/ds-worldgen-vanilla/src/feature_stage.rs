@@ -101,6 +101,35 @@ enum Step<'a> {
     Height(HeightmapKind),
 }
 
+/// A draw counter around a generator, so a tree's cost in random values can be compared with the game's.
+struct Counted<'a, R: Draw> {
+    inner: &'a mut R,
+    draws: usize,
+}
+
+impl<R: Draw> Draw for Counted<'_, R> {
+    fn next_float(&mut self) -> f32 {
+        self.draws += 1;
+        self.inner.next_float()
+    }
+    fn next_double(&mut self) -> f64 {
+        self.draws += 1;
+        self.inner.next_double()
+    }
+    fn next_int(&mut self, bound: u32) -> u32 {
+        self.draws += 1;
+        self.inner.next_int(bound)
+    }
+    fn next_gaussian(&mut self) -> f64 {
+        self.draws += 1;
+        self.inner.next_gaussian()
+    }
+    fn next_boolean(&mut self) -> bool {
+        self.draws += 1;
+        self.inner.next_boolean()
+    }
+}
+
 /// The height a heightmap reports for a column: the first air above what it counts.
 fn height_of<W: World>(world: &W, at: Position, kind: HeightmapKind) -> Option<i32> {
     match kind {
@@ -642,6 +671,12 @@ impl FeatureStage {
                     .get(&(step_index, id.clone()))
                     .copied()
                     .unwrap_or(index);
+                // A diagnostic for the tree: the game's index for a step's feature is the only number in the seed
+                // that is not read from the pack, so it is worth being able to try its neighbours.
+                let index = match std::env::var("DS_TREE_INDEX") {
+                    Ok(text) if id.contains("trees_taiga") => text.parse().unwrap_or(index),
+                    _ => index,
+                };
                 let feature_seed = seed_override
                     .unwrap_or(decoration_seed + index as i64 + 10_000 * step_index as i64);
                 let seed_filter = std::env::var("DS_FEATURE_SEED_ID").ok();
@@ -730,7 +765,18 @@ impl FeatureStage {
                 Feature::SpeleothemCluster(cluster) => {
                     self.place_speleothem_cluster(cluster, position, world, random);
                 }
-                Feature::Tree(tree) => Self::place_tree(tree, position, world, random),
+                Feature::Tree(tree) => {
+                    if std::env::var("DS_TREE_COUNT").is_ok() {
+                        let mut counted = Counted {
+                            inner: random,
+                            draws: 0,
+                        };
+                        Self::place_tree(tree, position, world, &mut counted);
+                        println!("  tree draws {} at {position:?}", counted.draws);
+                    } else {
+                        Self::place_tree(tree, position, world, random);
+                    }
+                }
                 Feature::Selector(entries) => {
                     if entries.is_empty() {
                         continue;
@@ -1976,6 +2022,15 @@ fn walk<R: Draw>(
         Modifier::SurfaceWaterDepth { max_water_depth } => {
             let floor = sink(position, Step::Height(HeightmapKind::OceanFloor), random);
             let surface = sink(position, Step::Height(HeightmapKind::WorldSurface), random);
+            if std::env::var("DS_TREE_POS").is_ok()
+                && let (Some(floor), Some(surface)) = (floor, surface)
+                && surface - floor > *max_water_depth
+            {
+                println!(
+                    "  water drop {position:?} floor {floor} surface {surface} depth {}",
+                    surface - floor
+                );
+            }
             if let (Some(floor), Some(surface)) = (floor, surface)
                 && surface - floor <= *max_water_depth
             {

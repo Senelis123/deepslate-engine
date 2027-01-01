@@ -807,3 +807,12 @@ generator's snow is placed in the terrain pass while the game's is `freeze_top_l
 So at the moment a tree asks, the game's snowy column has no snow on it and ours did, which made every such column
 look a block under water and dropped it. The surface read now skips snow. It moved no number - chunk (8,4) is still
 98.97% whole and 64.21% surface with trees on - so it was not the blocker, but it is right and it stays.
+
+**The draw counts are right.** With the whole chain in, `DS_TREE_COUNT=1` prints six draws per spruce, and six is what
+the jar takes: `getTreeHeight` (two), the spruce's `foliageHeight` (one), `foliageRadius` (one), the crown's `offset`
+(one) and the coin `createFoliage` starts its radius with (one). So the tree spends exactly the values the game spends
+and the stream is not shifted by it. `DS_TREE_INDEX` lets the step's index be tried against its neighbours (41 to 44
+were tried for `trees_taiga`, whose file index is 42): no index puts the trunks on the game's columns, so the index is
+not it either. The water depth filter and the biome filter drop nothing in the chunk, which was the other way a
+position could go missing. What is left is the value of a draw rather than its count - a provider sampled with a
+different distribution - and that is where the next attempt starts.

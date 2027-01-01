@@ -724,8 +724,10 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:simple_random_selector" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
         // whole chain in, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band against
-        // 99.01% and 64.26% without any tree. The placement modifiers are ruled out by the jar, so the divergence
-        // is inside the feature's own draws; DS_TREE_POS and DS_FEATURE_SEED_ID are the diagnostics for it.
+        // 99.01% and 64.26% without any tree. The draw counts are right (a spruce takes six, which is the jar's
+        // six: two for the height, one for the crown's height, one for its radius, one for its offset, and the
+        // coin the crown starts its radius with), so what is left is the values or the seed. Diagnostics:
+        // DS_TREE_POS, DS_TREE_COUNT, DS_TREE_INDEX, DS_FEATURE_SEED with DS_FEATURE_SEED_ID.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
