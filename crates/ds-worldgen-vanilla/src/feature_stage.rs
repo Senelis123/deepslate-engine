@@ -156,9 +156,11 @@ impl World for ChunkWorld<'_> {
             return None;
         }
         let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
-        (0..self.height)
-            .rev()
-            .find_map(|slot| self.blocks[column + slot].as_ref().map(|_| self.min_y + slot as i32))
+        (0..self.height).rev().find_map(|slot| {
+            self.blocks[column + slot]
+                .as_ref()
+                .map(|_| self.min_y + slot as i32)
+        })
     }
 
     fn top(&self, x: i32, z: i32) -> Option<i32> {
