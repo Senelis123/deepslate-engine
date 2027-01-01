@@ -441,6 +441,27 @@ fn main() {
         }
         // A measurement that needs a chunk's whole three-by-three neighbourhood covered (a biome dump that only
         // holds part of the world, say) can start the comparison at a chunk away from the edge.
+        // The game's own cave air in this chunk, so a position the game carved can be compared with one it did
+        // not, at the same density, rather than by block counts.
+        if std::env::var("DS_GAME_DUMP").is_ok() {
+            for section in &sections {
+                for y in 0..16_i32 {
+                    for z in 0..16_i32 {
+                        for x in 0..16_i32 {
+                            let name = section.name_at(x, y, z);
+                            if true {
+                                println!(
+                                    "GAME {} {} {} {name}",
+                                    chunk_x * 16 + x,
+                                    i32::from(section.y) * 16 + y,
+                                    chunk_z * 16 + z
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if let Ok(bounds) = std::env::var("DS_CHUNK_MIN") {
             let mut parts = bounds.split(',').map(|value| value.trim().parse::<i32>());
             if let (Some(Ok(min_x)), Some(Ok(min_z))) = (parts.next(), parts.next())

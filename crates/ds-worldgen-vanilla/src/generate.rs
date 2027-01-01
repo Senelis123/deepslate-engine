@@ -626,6 +626,7 @@ impl VanillaStages {
         mask: Option<&CarvingMask>,
         beard: Option<&crate::structure::Beard>,
     ) -> Vec<Substance> {
+        let watch = density_watch();
         let noises = &self.noises;
         let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
             eval(&self.surface_level, f64::from(x), 0.0, f64::from(z), noises).floor() as i32
@@ -719,12 +720,46 @@ impl VanillaStages {
                             None => density,
                         }
                     };
+                    print_watched_density(watch.as_ref(), (block_x, y, block_z), density, carved);
                     out.push(aquifer.substance(block_x, y, block_z, density));
                 }
             }
         }
         out
     }
+}
+
+/// Print one block's density when the caller asked to watch it.
+fn print_watched_density(
+    watch: Option<&std::collections::HashSet<(i32, i32, i32)>>,
+    at: (i32, i32, i32),
+    density: f64,
+    carved: bool,
+) {
+    if let Some(watch) = watch
+        && watch.contains(&at)
+    {
+        println!("DENSITY {} {} {} {density:.6} {carved}", at.0, at.1, at.2);
+    }
+}
+
+/// A list of positions whose density is printed as a chunk is walked, so a block the game carves and we do not can
+/// be measured against the field that decided it rather than argued about from counts.
+fn density_watch() -> Option<std::collections::HashSet<(i32, i32, i32)>> {
+    std::env::var("DS_DENSITY_FILE").ok().map(|path| {
+        std::fs::read_to_string(path)
+            .expect("a density watch list")
+            .lines()
+            .filter_map(|line| {
+                let mut parts = line.split_whitespace();
+                Some((
+                    parts.next()?.parse().ok()?,
+                    parts.next()?.parse().ok()?,
+                    parts.next()?.parse().ok()?,
+                ))
+            })
+            .collect()
+    })
 }
 
 /// Set `snowy` on every grass block from whether a snow layer sits on it.

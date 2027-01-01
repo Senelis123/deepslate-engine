@@ -102,6 +102,15 @@ connected cavern of 462 blocks spanning x 0-13, y -27 to -15, z 0-15, plus a 42-
 -21 and a 9-block pocket at y 24-25: noise caves, which are the density function's own caverns and not something
 the carvers make at all.
 
+What the field says at those positions: with `DS_DENSITY_FILE` the density is printed at a list of positions, and
+every one of the 520 has ours positive but tiny - 0.0004 to 0.134, median 0.118 - while positions both sides agree
+are open sit at or below -0.0017. So the field is right about which side of zero the world is on except in a narrow
+band above zero, and a whole cavern's worth of blocks sits in that band because the field is flat there: a small
+spatial difference in the noise is a large difference in density. A uniform threshold shift is ruled out: of the
+3201 positions in the same box with density between 0 and 0.2, only 511 are blocks we get wrong, so the game is not
+simply carving at 0.13 instead of 0. The next question is the noise sampling itself - the cell grid's corner
+positions and the interpolation - not the shape of the density graph.
+
 The carver side is still worth having ruled out, because it was the standing suspect. `create_tunnel` was read
 against the jar instruction by instruction and matches on every line - the size `1.5 + sin(step*PI/maxSteps) *
 thickness`, the walk, the momentum decay before the wobble draws, the six draws in the game's order, the fork, the
