@@ -635,7 +635,10 @@ impl FeatureStage {
     /// The same walk, with the biome filter: `allowed` names the biomes holding each feature, and `biome_at`
     /// answers which biome a position is in. Both are absent for a single-biome run, where every position is
     /// already inside the biome that asked for it.
-    #[allow(clippy::too_many_arguments)]
+    ///
+    /// One match over every feature type, so it reads long by nature: each arm is the whole of one feature's
+    /// call, and splitting them would put the dispatch a screen away from the types it dispatches on.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
     fn run_steps_with<R: Draw + FromSeed, W: World>(
         &self,
         chunk: (i32, i32),
