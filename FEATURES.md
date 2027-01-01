@@ -764,3 +764,13 @@ and `StraightTrunkPlacer`'s soil rule. Our trees in chunk (8,4) sit at (137,71) 
 (128,68) (128,65) (138,73) (142,75) where the game's log columns are (129,76) (132,66) (135,75) (136,71) (139,70)
 (141,75): close, never equal. What is left to match is the pine (its configured feature is not read, so its draws are
 never taken), the `getMaxFreeTreeHeight` space check, and the attachment's offset values.
+
+**The pine is in too, and the band gains 0.63 points while the whole chunk loses 0.19.** The pine's crown rule was
+read from the jar the same way (radius starts at nothing, widens towards the cap, and loses one row one above the
+bottom), its height is a uniform draw, and its radius and offset are constants, so it costs three draws and none in
+the rows. With both trees in, chunk (8,4) reads 98.82% of the whole chunk and **64.89% of the surface band**, against
+99.01% and 64.26% without them. The gate is still shut, so the default measurement is unchanged, and the reason is
+narrow: our trunks stand in columns the game has none in, so the extra logs and leaves cost more than the right
+canopy earns. The two suspects left are the `getMaxFreeTreeHeight` space check, which truncates a trunk when
+something is above it and so changes the crown with it, and the attachment's `foliageHeightOffset` and
+`radiusOffsetXZ` values.

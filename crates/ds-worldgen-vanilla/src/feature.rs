@@ -723,9 +723,9 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
-        // tree in, chunk (8,4) reads 98.75% of the whole chunk against 99.01% without it, and 64.65% of the
-        // surface band against 64.26%: the crown's shape is closer than it was but the trees still stand in
-        // different columns from the game's, so the gate stays shut until the positions line up.
+        // spruce and the pine both in, chunk (8,4) reads 98.82% of the whole chunk against 99.01% without them,
+        // and 64.89% of the surface band against 64.26%: the crowns are closer, and the trunks still stand in
+        // columns the game does not have one in, so the gate stays shut until the positions line up.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -769,7 +769,28 @@ pub struct SpruceFoliage {
     pub trunk_height: IntProvider,
 }
 
-/// A tree, as `minecraft:tree` writes it. Only the spruce shape is read: a straight trunk and a spruce crown.
+/// A pine's crown: `minecraft:pine_foliage_placer`.
+#[derive(Debug, Clone)]
+pub struct PineFoliage {
+    /// How many rows the crown has.
+    pub height: IntProvider,
+    /// The row the crown starts at.
+    pub offset: IntProvider,
+    /// How wide the rows get.
+    pub radius: IntProvider,
+}
+
+/// A crown: the spruce's and the pine's, which are the two the taiga plants.
+#[derive(Debug, Clone)]
+pub enum Foliage {
+    /// A spruce: rows that widen and narrow from the top down.
+    Spruce(SpruceFoliage),
+    /// A pine: rows that widen from nothing and lose one at the top.
+    Pine(PineFoliage),
+}
+
+/// A tree, as `minecraft:tree` writes it. Only the shapes the taiga plants are read: a straight trunk, and a
+/// spruce or pine crown.
 #[derive(Debug, Clone)]
 pub struct Tree {
     /// The log.
@@ -781,7 +802,7 @@ pub struct Tree {
     /// How tall the trunk grows.
     pub trunk: StraightTrunk,
     /// How the crown is shaped.
-    pub foliage: SpruceFoliage,
+    pub foliage: Foliage,
     /// The block placed under the trunk when the ground is not soil: `soil_beneath_tree` is dirt.
     pub below_trunk: Option<String>,
 }
@@ -824,21 +845,26 @@ impl Tree {
             .get("type")
             .and_then(ds_json::Value::as_str)
             .unwrap_or_default();
-        if foliage_type != "minecraft:spruce_foliage_placer" {
-            return Err(format!(
-                "{foliage_type} is not a foliage placer this reads yet"
-            ));
-        }
         let provider = |at: &ds_json::Value, field: &str| -> Result<IntProvider, String> {
             IntProvider::parse(
                 at.get(field)
                     .ok_or_else(|| format!("a foliage placer has no {field}"))?,
             )
         };
-        let foliage = SpruceFoliage {
-            radius: provider(foliage_placer, "radius")?,
-            offset: provider(foliage_placer, "offset")?,
-            trunk_height: provider(foliage_placer, "trunk_height")?,
+        let foliage = match foliage_type {
+            "minecraft:spruce_foliage_placer" => Foliage::Spruce(SpruceFoliage {
+                radius: provider(foliage_placer, "radius")?,
+                offset: provider(foliage_placer, "offset")?,
+                trunk_height: provider(foliage_placer, "trunk_height")?,
+            }),
+            "minecraft:pine_foliage_placer" => Foliage::Pine(PineFoliage {
+                height: provider(foliage_placer, "height")?,
+                offset: provider(foliage_placer, "offset")?,
+                radius: provider(foliage_placer, "radius")?,
+            }),
+            other => {
+                return Err(format!("{other} is not a foliage placer this reads yet"));
+            }
         };
         let block = |at: &ds_json::Value| -> String {
             at.get("id")

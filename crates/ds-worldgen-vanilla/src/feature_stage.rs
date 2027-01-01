@@ -16,7 +16,7 @@ use std::path::Path;
 
 use crate::feature::{
     BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, HeightmapKind, IntProvider,
-    Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
+    Foliage, Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
     parse_configured,
 };
 use crate::provider::AnchorContext;
@@ -791,9 +791,18 @@ impl FeatureStage {
         // The order of the draws is the game's: the trunk's height, then the crown's height, then the crown's
         // radius, and only when the crown is placed its offset. A tree that drew the offset before the radius put
         // every tree after it in the chunk somewhere else.
-        let foliage_height = (height - sample_int(&tree.foliage.trunk_height, random)).max(4);
-        let radius_cap = sample_int(&tree.foliage.radius, random);
-        let offset = sample_int(&tree.foliage.offset, random);
+        let (foliage_height, radius_cap, offset) = match &tree.foliage {
+            Foliage::Spruce(spruce) => {
+                let foliage_height = (height - sample_int(&spruce.trunk_height, random)).max(4);
+                let radius_cap = sample_int(&spruce.radius, random);
+                (foliage_height, radius_cap, sample_int(&spruce.offset, random))
+            }
+            Foliage::Pine(pine) => {
+                let foliage_height = sample_int(&pine.height, random);
+                let radius_cap = sample_int(&pine.radius, random);
+                (foliage_height, radius_cap, sample_int(&pine.offset, random))
+            }
+        };
         let (x, y, z) = origin;
         // The ground under the trunk becomes the pack's soil: the game replaces it whenever the block there is
         // not air or a plant, which is every grass block a taiga tree stands on.
@@ -813,14 +822,21 @@ impl FeatureStage {
             .with("distance", "7")
             .with("persistent", "false")
             .with("waterlogged", "false");
-        let top = y + height + offset;
-        let bottom = y + height - foliage_height;
-        let mut radius = random.next_int(2) as i32;
-        let mut max_radius = 1;
-        let mut last = 0;
+        let attach = y + height;
+        let (top, bottom, mut radius, mut max_radius, mut last) = match &tree.foliage {
+            // A spruce starts its radius at a coin, widens to the cap and narrows again.
+            Foliage::Spruce(_) => (
+                attach + offset,
+                attach - foliage_height,
+                random.next_int(2) as i32,
+                1,
+                0,
+            ),
+            // A pine starts at nothing, widens to the cap and loses one row at the bottom.
+            Foliage::Pine(_) => (attach + offset, attach + offset - foliage_height, 0, 0, 0),
+        };
         let mut row = top;
         while row >= bottom {
-            let dy = row - (y + height);
             for dx in -radius..=radius {
                 for dz in -radius..=radius {
                     // The far corners are the spruce's own `shouldSkipLocation`: both offsets at the radius, and
@@ -838,12 +854,25 @@ impl FeatureStage {
                     }
                 }
             }
-            if radius >= max_radius {
-                radius = last;
-                last = 1;
-                max_radius = (max_radius + 1).min(radius_cap);
-            } else {
-                radius += 1;
+            match &tree.foliage {
+                Foliage::Spruce(_) => {
+                    if radius >= max_radius {
+                        radius = last;
+                        last = 1;
+                        max_radius = (max_radius + 1).min(radius_cap);
+                    } else {
+                        radius += 1;
+                    }
+                }
+                // The pine's rule, read from the jar: lose one row when the radius is at least one and the loop
+                // is one row above its bottom, and otherwise widen towards the cap.
+                Foliage::Pine(_) => {
+                    if radius >= 1 && row == bottom + 1 {
+                        radius -= 1;
+                    } else if radius < radius_cap {
+                        radius += 1;
+                    }
+                }
             }
             row -= 1;
         }
