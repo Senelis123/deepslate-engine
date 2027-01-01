@@ -16,8 +16,7 @@ use std::path::Path;
 
 use crate::feature::{
     BiomeFeatures, Count, Feature, HeightProvider, Modifier, Ore, PlacedFeature, Speleothem, Tags,
-    is_ore,
-    parse_configured,
+    is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -532,7 +531,12 @@ impl FeatureStage {
     // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
     #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
     /// Write the base block at a position if the block there is one the speleothem may replace.
-    fn place_base_block<W: World>(&self, world: &mut W, speleothem: &Speleothem, position: Position) {
+    fn place_base_block<W: World>(
+        &self,
+        world: &mut W,
+        speleothem: &Speleothem,
+        position: Position,
+    ) {
         let (x, y, z) = position;
         let Some(state) = world.state(x, y, z) else {
             return;
@@ -591,11 +595,10 @@ impl FeatureStage {
             let (tx, tz) = horizontal[random.next_int(4) as usize];
             self.place_base_block(world, speleothem, (second.0 + tx, second.1, second.2 + tz));
         }
-        let taller = random.next_float() < speleothem.chance_of_taller_generation
-            && {
-                let next = name_at(world, x, y + step, z);
-                next == "minecraft:air" || next == "minecraft:water"
-            };
+        let taller = random.next_float() < speleothem.chance_of_taller_generation && {
+            let next = name_at(world, x, y + step, z);
+            next == "minecraft:air" || next == "minecraft:water"
+        };
         let height = if taller { 2 } else { 1 };
         // The column only grows when the block on the far side of the origin from the tip is a base.
         if !is_base(&name_at(world, root.0, root.1, root.2)) {
@@ -1173,4 +1176,3 @@ fn name_at<W: World>(world: &W, x: i32, y: i32, z: i32) -> String {
         .state(x, y, z)
         .map_or_else(|| "minecraft:air".to_owned(), |state| state.into_name())
 }
-
