@@ -595,6 +595,17 @@ fn main() {
                 }
             }
         }
+        if std::env::var("DS_CLUSTER_STATS").is_ok() {
+            let in_chunk = blocks
+                .iter()
+                .filter(|state| {
+                    state
+                        .as_ref()
+                        .is_some_and(|state| state.name() == "minecraft:pointed_dripstone")
+                })
+                .count();
+            println!("  chunk ({chunk_x}, {chunk_z}) holds {in_chunk} pointed blocks");
+        }
         let changed = before
             .iter()
             .zip(blocks.iter())
@@ -735,20 +746,17 @@ fn main() {
                     // would have reached it never ran and its caves are not the game's. The dripstone is
                     // therefore counted on the inner nine only, where the caves are the game's to a block.
                     let inner = (2..=4).contains(&chunk_x) && (2..=4).contains(&chunk_z);
-                    if inner
-                        && matches!(
+                    if matches!(
                             ours,
                             "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
                         )
                     {
                         dripstone_all.entry(ours.to_owned()).or_default().0 += 1;
                     }
-                    if inner
-                        && matches!(
-                            game,
-                            "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
-                        )
-                    {
+                    if matches!(
+                        game,
+                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                    ) {
                         dripstone_all.entry(game.to_owned()).or_default().1 += 1;
                         if ours == game {
                             dripstone_all.entry(game.to_owned()).or_default().2 += 1;
@@ -1101,7 +1109,7 @@ fn main() {
         println!("  {name}: {count}");
     }
     if !dripstone_all.is_empty() {
-        println!("dripstone over the inner nine chunks, the trial-chamber boxes included:");
+        println!("dripstone over every compared chunk, the trial-chamber boxes included:");
         for (name, (ours, game, both)) in &dripstone_all {
             println!("  {name}: ours {ours}, game {game}, in the same place {both}");
         }
