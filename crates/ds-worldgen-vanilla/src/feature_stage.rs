@@ -164,6 +164,32 @@ pub fn stops_motion(state: &str) -> bool {
     )
 }
 
+/// How tall a tree can be at a position before something is in its way: the game's `getMaxFreeTreeHeight`.
+///
+/// Every row the trunk could occupy asks the feature size for the square at that row, the lower size below the
+/// limit and the upper size at and above it, and the first block a tree cannot stand in returns that row less two.
+fn free_height<W: World>(tree: &Tree, origin: Position, height: i32, world: &W) -> i32 {
+    let (x, y, z) = origin;
+    for row in 0..=height + 1 {
+        let size = if row < tree.limit {
+            tree.lower_size
+        } else {
+            tree.upper_size
+        };
+        for dx in -size..=size {
+            for dz in -size..=size {
+                let open = world
+                    .state(x + dx, y + row, z + dz)
+                    .is_none_or(|state| replaceable_by_tree(state.name()));
+                if !open {
+                    return row - 2;
+                }
+            }
+        }
+    }
+    height
+}
+
 /// Whether a tree may write over a block: air, or a block the pack lets a tree replace. The game's `validTreePos`.
 fn replaceable_by_tree(state: &str) -> bool {
     !stops_motion(state) && !matches!(state, "minecraft:water" | "minecraft:lava")
@@ -807,30 +833,10 @@ impl FeatureStage {
                 (foliage_height, radius_cap, sample_int(&pine.offset, random))
             }
         };
-        // The space check: the game walks every row the trunk could occupy, asks the size at that row, and stops at
-        // the first block a tree could not stand in. A tree that does not fit is not placed at all, and its draws
-        // are already spent, which is why this runs after the sampling.
+        // A tree that does not fit is not placed at all, and its draws are already spent, which is why the space
+        // check runs after the sampling.
         let (x, y, z) = origin;
-        let mut free = height;
-        'rows: for row in 0..=height + 1 {
-            let size = if row < tree.limit {
-                tree.lower_size
-            } else {
-                tree.upper_size
-            };
-            for dx in -size..=size {
-                for dz in -size..=size {
-                    let open = world
-                        .state(x + dx, y + row, z + dz)
-                        .is_none_or(|state| replaceable_by_tree(state.name()));
-                    if !open {
-                        free = row - 2;
-                        break 'rows;
-                    }
-                }
-            }
-        }
-        if free < height {
+        if free_height(tree, origin, height, world) < height {
             return;
         }
         // The ground under the trunk becomes the pack's soil: the game replaces it whenever the block there is
