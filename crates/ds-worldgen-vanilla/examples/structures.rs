@@ -704,6 +704,31 @@ fn compare_chunks(
     let max_y = structures.max_y;
     let height = usize::try_from(max_y - min_y).expect("inside the span");
     let stages = VanillaStages::load(pack, seed).expect("the vanilla stages");
+    // The biomes a trial chamber is allowed in, from the pack's own tag.
+    let tag_path = pack
+        .parent()
+        .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
+        .join("tags/worldgen/biome/has_structure/trial_chambers.json");
+    let mut valid_biomes = Vec::new();
+    if let Ok(text) = std::fs::read_to_string(&tag_path) {
+        if let Ok(value) = ds_json::parse(&text) {
+            if let Some(ds_json::Value::Array(list)) = value.get("values") {
+                for entry in list {
+                    if let ds_json::Value::String(name) = entry {
+                        valid_biomes.push(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    let stage = ds_worldgen_vanilla::structure::StructureStage::load(
+        pack,
+        seed,
+        min_y,
+        max_y,
+        valid_biomes,
+    )
+    .expect("the structure stage");
     let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
         .iter()
         .map(|name| {
@@ -755,47 +780,17 @@ fn compare_chunks(
             continue;
         };
         let (mask, _) = stages.mask((piece_chunk_x, piece_chunk_z), &carvers);
-        // The beard needs every start whose pieces reach this chunk, and the starts live on the grid, so the
-        // cell of this chunk and its eight neighbours are the only places one can be.
-        let mut starts = Vec::new();
-        for dx in -1..=1 {
-            for dz in -1..=1 {
-                let cell_x = (piece_chunk_x / structures.grid.spacing + dx)
-                    * structures.grid.spacing
-                    + structures.grid.spacing / 2;
-                let cell_z = (piece_chunk_z / structures.grid.spacing + dz)
-                    * structures.grid.spacing
-                    + structures.grid.spacing / 2;
-                for cx in
-                    (cell_x - structures.grid.spacing / 2)..(cell_x + structures.grid.spacing / 2)
-                {
-                    for cz in (cell_z - structures.grid.spacing / 2)
-                        ..(cell_z + structures.grid.spacing / 2)
-                    {
-                        if !structures.grid.is_structure_chunk(seed, cx, cz) {
-                            continue;
-                        }
-                        if let Some(found) = structures.start_for(
-                            cx,
-                            cz,
-                            &|_, _, _| "minecraft:plains".to_owned(),
-                            &|_| true,
-                            &|_, _| 0,
-                        ) {
-                            starts.push(found);
-                        }
-                    }
-                }
-            }
-        }
-        // `DS_STRUCT_NO_CHAMBER` is the baseline this comparison needs: the same chunks, the same harness, the
-        // same stages, with the structure stage taken out. The difference between the two runs is what the
-        // chamber is worth in a chunk, which is the only honest way to put it beside a baseline that was itself
-        // measured with the chamber skipped.
+        // The stage keeps the assembled starts, so a run over many chunks pays for each structure once.
+        let starts: Vec<std::rc::Rc<Start>> = stage
+            .starts_near([piece_chunk_x, piece_chunk_z], &|_, _, _| {
+                "minecraft:plains".to_owned()
+            });
         let skip_structure = std::env::var("DS_STRUCT_NO_CHAMBER").is_ok();
-        let refs: Vec<&Start> = starts.iter().collect();
-        let beard =
-            ds_worldgen_vanilla::structure::Beard::for_chunk(&refs, [piece_chunk_x, piece_chunk_z]);
+        let beard = if skip_structure {
+            None
+        } else {
+            stage.beard(&starts, [piece_chunk_x, piece_chunk_z])
+        };
         let mut blocks =
             stages.blocks_with_beard((piece_chunk_x, piece_chunk_z), Some(&mask), beard.as_ref());
         let mut random = ds_noise::legacy::LegacyRandom::new(0);
@@ -815,9 +810,7 @@ fn compare_chunks(
                 height,
             };
             if !skip_structure {
-                for found in &starts {
-                    structures.place_start(&mut world, found, &chunk_bbox, &mut random);
-                }
+                stage.place(&mut world, &starts, &chunk_bbox, &mut random);
             }
         }
         let mut chunk_whole = (0_usize, 0_usize);

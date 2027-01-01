@@ -26,6 +26,8 @@ use std::path::{Path, PathBuf};
 use ds_json::Value;
 use ds_noise::legacy::LegacyRandom;
 
+use crate::feature_stage::World;
+
 /// An inclusive block box, the shape every bounding box in the game's structure code takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BBox {
@@ -608,5 +610,122 @@ impl Structures {
     #[must_use]
     pub fn root(&self) -> &Path {
         &self.root
+    }
+}
+
+/// The structure stage as a chunk pipeline wants it: the starts of the grid cells around a chunk, kept, so a
+/// run over many chunks assembles each structure once instead of once per chunk that touches it.
+#[derive(Debug)]
+pub struct StructureStage {
+    /// The structure's data.
+    pub structures: Structures,
+    /// The biome a structure's own position has to be in for it to exist.
+    pub valid_biomes: Vec<String>,
+    cache: std::cell::RefCell<BTreeMap<(i32, i32), Option<std::rc::Rc<Start>>>>,
+}
+
+impl StructureStage {
+    /// Load the stage, with the biomes the structure accepts.
+    pub fn load(
+        pack: &Path,
+        seed: i64,
+        min_y: i32,
+        max_y: i32,
+        valid_biomes: Vec<String>,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            structures: Structures::load(pack, seed, min_y, max_y)?,
+            valid_biomes,
+            cache: std::cell::RefCell::new(BTreeMap::new()),
+        })
+    }
+
+    /// The start a chunk holds, assembled once and kept.
+    fn start_at(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        biome_at: &dyn Fn(i32, i32, i32) -> String,
+    ) -> Option<std::rc::Rc<Start>> {
+        if let Some(cached) = self.cache.borrow().get(&(chunk_x, chunk_z)) {
+            return cached.clone();
+        }
+        let valid = |name: &str| self.valid_biomes.iter().any(|known| known == name);
+        let start = self
+            .structures
+            .start_for(chunk_x, chunk_z, biome_at, &valid, &|_, _| 0)
+            .map(std::rc::Rc::new);
+        self.cache
+            .borrow_mut()
+            .insert((chunk_x, chunk_z), start.clone());
+        start
+    }
+
+    /// Every start whose pieces reach a chunk, which is what the beard and the piece placement both need. The
+    /// grid is what makes this cheap: only one chunk in each cell can hold a start, so the nine cells around the
+    /// chunk are the whole search.
+    #[must_use]
+    pub fn starts_near(
+        &self,
+        chunk: [i32; 2],
+        biome_at: &dyn Fn(i32, i32, i32) -> String,
+    ) -> Vec<std::rc::Rc<Start>> {
+        let spacing = self.structures.grid.spacing;
+        let cell_x = chunk[0].div_euclid(spacing);
+        let cell_z = chunk[1].div_euclid(spacing);
+        let mut out = Vec::new();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for offset_x in 0..spacing {
+                    for offset_z in 0..spacing {
+                        let candidate = [
+                            (cell_x + dx) * spacing + offset_x,
+                            (cell_z + dz) * spacing + offset_z,
+                        ];
+                        if !self.structures.grid.is_structure_chunk(
+                            self.structures.seed,
+                            candidate[0],
+                            candidate[1],
+                        ) {
+                            continue;
+                        }
+                        if let Some(start) = self.start_at(candidate[0], candidate[1], biome_at) {
+                            if start.bbox.inflated(12).intersects(&BBox {
+                                min_x: chunk[0] * 16,
+                                min_y: start.bbox.min_y,
+                                min_z: chunk[1] * 16,
+                                max_x: chunk[0] * 16 + 15,
+                                max_y: start.bbox.max_y,
+                                max_z: chunk[1] * 16 + 15,
+                            }) {
+                                out.push(start);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// The beard a chunk's terrain needs, from the starts that reach it.
+    #[must_use]
+    pub fn beard(&self, starts: &[std::rc::Rc<Start>], chunk: [i32; 2]) -> Option<Beard> {
+        let refs: Vec<&Start> = starts.iter().map(std::rc::Rc::as_ref).collect();
+        Beard::for_chunk(&refs, chunk)
+    }
+
+    /// Write the pieces of every start that reaches a chunk, in the order the game writes them.
+    pub fn place(
+        &self,
+        world: &mut impl World,
+        starts: &[std::rc::Rc<Start>],
+        chunk_bbox: &BBox,
+        random: &mut ds_noise::legacy::LegacyRandom,
+    ) {
+        for start in starts {
+            self.structures
+                .place_start(world, start, chunk_bbox, random);
+        }
     }
 }
