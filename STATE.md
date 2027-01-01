@@ -108,8 +108,16 @@ are open sit at or below -0.0017. So the field is right about which side of zero
 band above zero, and a whole cavern's worth of blocks sits in that band because the field is flat there: a small
 spatial difference in the noise is a large difference in density. A uniform threshold shift is ruled out: of the
 3201 positions in the same box with density between 0 and 0.2, only 511 are blocks we get wrong, so the game is not
-simply carving at 0.13 instead of 0. The next question is the noise sampling itself - the cell grid's corner
-positions and the interpolation - not the shape of the density graph.
+simply carving at 0.13 instead of 0. The next question is where a difference of about a tenth in density comes from.
+
+What 26.4.1 does, read from the jar rather than assumed: the whole density graph is evaluated in **f32**. A noise
+leaf's sampler is `NoiseFunction$Sampler.sampleValue(context, x, y, z)` returning a float, computed as
+`noise.get(x * xzScale, y * yScale, z * xzScale)` on integer block coordinates with no offset, and every operator's
+sampler returns a float into a `DensityBuffer` holding a `float[]`. The grid is a `DensityVolume` built per chunk as
+size 16 x height x 16 from the chunk's minimum block coordinates and the settings' minimum y, which is the same
+corner alignment ours uses. Ours evaluates in f64, so the arithmetic is not the game's even where the shape is; that
+alone cannot explain a tenth of a density, but it is a real difference and worth closing for speed as much as for
+parity.
 
 The carver side is still worth having ruled out, because it was the standing suspect. `create_tunnel` was read
 against the jar instruction by instruction and matches on every line - the size `1.5 + sin(step*PI/maxSteps) *
