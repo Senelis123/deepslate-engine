@@ -1123,10 +1123,11 @@ fn main() {
             stalactites,
             stalagmites,
             written,
+            refused,
         ] = ds_worldgen_vanilla::feature_stage::cluster_stats::read();
         println!(
             "cluster work: {clusters} clusters, {columns} columns, {floors} floors, {ceilings} ceilings, \
-             {stalactites} stalactites, {stalagmites} stalagmites, {written} blocks written"
+             {stalactites} stalactites, {stalagmites} stalagmites, {written} blocks written, {refused} refused at the origin"
         );
     }
     println!("counts by name, ours and the game's:");

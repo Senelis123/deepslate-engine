@@ -607,6 +607,7 @@ impl FeatureStage {
         cluster_stats::bump(&cluster_stats::CLUSTERS);
         let (x, y, z) = origin;
         if !is_empty_or_water(&name_at(world, x, y, z)) {
+            cluster_stats::bump(&cluster_stats::REFUSED);
             return;
         }
         // The order the game draws them in: height, wetness, density, then a radius for each axis.
@@ -1235,6 +1236,8 @@ pub mod cluster_stats {
     pub static STALAGMITES: AtomicUsize = AtomicUsize::new(0);
     /// Pointed blocks written, whether or not the world kept them.
     pub static WRITTEN: AtomicUsize = AtomicUsize::new(0);
+    /// Clusters refused because the origin was neither air nor water, which is the game's own gate.
+    pub static REFUSED: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1243,7 +1246,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 7] {
+    pub fn read() -> [usize; 8] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1252,6 +1255,7 @@ pub mod cluster_stats {
             STALACTITES.load(Ordering::Relaxed),
             STALAGMITES.load(Ordering::Relaxed),
             WRITTEN.load(Ordering::Relaxed),
+            REFUSED.load(Ordering::Relaxed),
         ]
     }
 }
