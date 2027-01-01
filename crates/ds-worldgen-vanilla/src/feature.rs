@@ -1125,13 +1125,20 @@ impl SpeleothemCluster {
 }
 
 impl SpeleothemCluster {
-    /// Whether the base of a column may be written over a block: the game's `replaceable_blocks`, which a config
-    /// writes either as one tag or as a list.
+    /// Whether a patch of base block may be written over a block: the game's `placeBaseBlockIfPossible`, which
+    /// asks only whether the block there is in `replaceable_blocks`. It does not count the cluster's own base
+    /// block, so a patch stops at dripstone it has already laid rather than digging on through it.
     #[must_use]
     pub fn may_replace(&self, tags: &Tags, name: &str) -> bool {
-        name == self.base_block
-            || (!self.replaceable.is_empty() && tags.contains(&self.replaceable, name))
+        (!self.replaceable.is_empty() && tags.contains(&self.replaceable, name))
             || self.replaceable_blocks.iter().any(|block| block == name)
+    }
+
+    /// Whether a column may grow out of a block: the game's `isBase`, which does count the cluster's own base
+    /// block. A patch stops at one and a column still grows from it, which is why the two tests are separate.
+    #[must_use]
+    pub fn is_base(&self, tags: &Tags, name: &str) -> bool {
+        name == self.base_block || self.may_replace(tags, name)
     }
 
     /// How likely a column at an offset is to grow: the game's `getChanceOfStalagmiteOrStalactite`, likeliest at

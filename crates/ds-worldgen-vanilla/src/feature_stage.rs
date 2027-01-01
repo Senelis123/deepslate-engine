@@ -1316,7 +1316,7 @@ impl FeatureStage {
         }
         let (x, y, z) = start;
         let behind = name_at(world, x, y - step, z);
-        if !cluster.may_replace(&self.tags, &behind) {
+        if !cluster.is_base(&self.tags, &behind) {
             return;
         }
         let direction = if step < 0 { "down" } else { "up" };
