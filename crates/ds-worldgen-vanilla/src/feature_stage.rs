@@ -278,10 +278,13 @@ impl World for ChunkWorld<'_> {
             return None;
         }
         let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
+        // Snow does not count: the game's snow is `freeze_top_layer`, the last feature a biome runs, so at the
+        // moment a tree asks this question the column has no snow on it. Counting this generator's terrain-pass
+        // snow made every snowy column look a block under water, which is exactly the columns the taiga's trees
+        // stand on.
         (0..self.height).rev().find_map(|slot| {
-            self.blocks[column + slot]
-                .as_ref()
-                .map(|_| self.min_y + slot as i32)
+            let state = self.blocks[column + slot].as_ref()?;
+            (state.name() != "minecraft:snow").then(|| self.min_y + slot as i32)
         })
     }
 

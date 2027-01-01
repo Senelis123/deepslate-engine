@@ -801,3 +801,9 @@ the biome filter were all read from the jar and draw exactly what this draws - w
 nothing in the trunk or the rows. The next step is to count the draws the jar makes for one tree against the draws
 this makes, value by value, rather than comparing the blocks a tree leaves behind. A `minecraft:pine` entry that this
 now grows is the other candidate: a selector entry that resolves to nothing still has to consume its feature's draws.
+
+**Snow is not there when a tree asks.** The water depth filter reads `WORLD_SURFACE` and `OCEAN_FLOOR`, and this
+generator's snow is placed in the terrain pass while the game's is `freeze_top_layer`, the last feature a biome runs.
+So at the moment a tree asks, the game's snowy column has no snow on it and ours did, which made every such column
+look a block under water and dropped it. The surface read now skips snow. It moved no number - chunk (8,4) is still
+98.97% whole and 64.21% surface with trees on - so it was not the blocker, but it is right and it stays.

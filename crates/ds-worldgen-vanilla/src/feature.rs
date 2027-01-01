@@ -722,11 +722,10 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
-        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The whole
-        // chain is in and measured: with trees, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the
-        // surface band against 99.01% and 64.26% without them. DS_TREE_POS shows why: the first tree of a chunk
-        // lands exactly where the game's does and every one after it does not, so the stream diverges inside the
-        // feature rather than in the placement modifiers.
+        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
+        // whole chain in, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band against
+        // 99.01% and 64.26% without any tree. DS_TREE_POS shows the game has trunks at columns our stream never
+        // produces, so the divergence is inside the feature's own draws, not in the placement modifiers.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
