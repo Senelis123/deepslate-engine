@@ -106,6 +106,8 @@ fn mix_stafford13(seed: i64) -> i64 {
 #[derive(Debug, Clone)]
 pub struct WorldgenRandom {
     source: Xoroshiro,
+    /// The second value of the last gaussian pair, held exactly as the game holds it.
+    next_next_gaussian: Option<f64>,
 }
 
 impl WorldgenRandom {
@@ -114,12 +116,15 @@ impl WorldgenRandom {
     pub fn new(seed: i64) -> Self {
         Self {
             source: Xoroshiro::from_seed(seed),
+            next_next_gaussian: None,
         }
     }
 
     /// Restart the stream at a seed.
     pub fn set_seed(&mut self, seed: i64) {
         self.source = Xoroshiro::from_seed(seed);
+        // The game's gaussian source is reset with the seed, so a held second value does not survive it.
+        self.next_next_gaussian = None;
     }
 
     /// The game's `next(bits)`: one generator output, keeping the top bits.
@@ -137,6 +142,25 @@ impl WorldgenRandom {
         let high = i64::from(self.next(32));
         let low = i64::from(self.next(32));
         (high << 32).wrapping_add(low)
+    }
+
+    /// The next gaussian draw, by the polar method both of the game's sources share, over this source's own
+    /// double: two doubles per attempt until they land inside the unit circle, then one square root and one log.
+    pub fn next_gaussian(&mut self) -> f64 {
+        if let Some(value) = self.next_next_gaussian.take() {
+            return value;
+        }
+        let (first, second, squared) = loop {
+            let first = 2.0 * self.next_double() - 1.0;
+            let second = 2.0 * self.next_double() - 1.0;
+            let squared = first * first + second * second;
+            if squared < 1.0 && squared != 0.0 {
+                break (first, second, squared);
+            }
+        };
+        let factor = (-2.0 * squared.ln() / squared).sqrt();
+        self.next_next_gaussian = Some(second * factor);
+        first * factor
     }
 
     /// A value in `[0, 1)` with a float's precision.
@@ -164,5 +188,24 @@ impl WorldgenRandom {
                 return value;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A gaussian costs two doubles per attempt, and the pair is cached: drawing four times spends the same
+    /// doubles as drawing two, which is what keeps a later feature's column aligned with the game's.
+    #[test]
+    fn a_gaussian_holds_the_second_of_its_pair() {
+        let mut once = WorldgenRandom::new(12_345);
+        let first = once.next_gaussian();
+        let second = once.next_gaussian();
+        let mut twice = WorldgenRandom::new(12_345);
+        assert_eq!(twice.next_gaussian().to_bits(), first.to_bits());
+        assert_eq!(twice.next_gaussian().to_bits(), second.to_bits());
+        twice.set_seed(12_345);
+        assert_eq!(twice.next_gaussian().to_bits(), first.to_bits());
     }
 }
