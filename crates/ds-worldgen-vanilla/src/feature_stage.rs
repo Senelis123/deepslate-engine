@@ -1690,7 +1690,6 @@ impl FeatureStage {
     }
 }
 
-
 /// The game's `checkAirExposure`: whether a block may be written given the ore's discard chance.
 ///
 /// `shouldSkipAirCheck` answers true without drawing when the chance is zero, and false without drawing when it is
@@ -1716,9 +1715,16 @@ fn air_exposure_allows<R: Draw, W: World>(
 
 /// Whether any of a position's six neighbours is air: the game's `isAdjacentToAir`.
 fn is_adjacent_to_air<W: World>(world: &W, x: i32, y: i32, z: i32) -> bool {
-    [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
-        .iter()
-        .any(|(dx, dy, dz)| name_at(world, x + dx, y + dy, z + dz) == "minecraft:air")
+    [
+        (1, 0, 0),
+        (-1, 0, 0),
+        (0, 1, 0),
+        (0, -1, 0),
+        (0, 0, 1),
+        (0, 0, -1),
+    ]
+    .iter()
+    .any(|(dx, dy, dz)| name_at(world, x + dx, y + dy, z + dz) == "minecraft:air")
 }
 
 /// The draws a feature makes. Both generators the game uses for features answer these, so the stage can be run
