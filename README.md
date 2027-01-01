@@ -2,9 +2,14 @@
 
 [![CI](https://github.com/Senelis123/deepslate-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/Senelis123/deepslate-engine/actions/workflows/ci.yml)
 
-A Minecraft Java Edition server engine written from scratch in Rust. Planning stage: no server code
-exists yet. This repository holds the plan, the tracker, the compatibility matrix and the measurement
-protocol.
+A Minecraft Java Edition server engine written from scratch in Rust. There is no server yet: what exists is the
+foundation - the codecs, the world model, the noise, the terrain and feature stages - and a harness that measures
+that foundation against worlds the official 26.4.1 server generated itself.
+
+On the sample where that comparison is valid - nine chunks whose whole three-by-three neighbourhood is in the
+answer key - the terrain agrees with the game's own world on 99.39% of blocks and 98.91% of the surface band, the
+block class on 99.87%, with the carver's mask and the ore stage exact. `FEATURES.md` carries every number with the
+work each one is still missing, and the measurements that lost.
 
 ## Goal
 
