@@ -926,3 +926,20 @@ of the six axes is a `DensitySampler$Bound`. This version compiles density funct
 `DensitySampler`/`ContextBoundSampler`/`DomainWarpFunction`/`GradientFunction` layer, so a `minecraft:noise` with shifts
 and a `minecraft:gradient` may no longer mean what they meant in 1.21. `GradientFunction` and
 `DomainWarpFunction$FlatXzSampler` are the next two classes to read.
+
+**The parameter list is not stale, so the error is in an axis.** `OverworldBiomeBuilder.addUndergroundBiomes` builds
+the cave points in code; its bytecode for `dripstone_caves` passes full temperature, humidity `span(-1.0, 0.7)`,
+continentalness `span(0.8, 1.0)`, full erosion and full weirdness, and `addUndergroundBiome` fixes the depth span
+itself. That is exactly the entry `params.json` holds, and the list carries 57 biomes including this version's
+`minecraft:sulfur_caves` and `minecraft:ice_caves`. So the nearest-point search is over the right candidates.
+
+That leaves the axes, and one more fact constrains them: `minecraft:overworld/sloped_cheese` - the terrain - references
+`minecraft:overworld/depth` by id, the same function the climate uses, and the terrain matches the game on 99.79% of
+this chunk's blocks. A depth axis that was off by the constant the biome fit prefers would move the surface by about
+thirteen blocks. So the +1000 is a proxy for a small error concentrated in the cave band rather than a plain constant,
+and the honest next step is ground truth for the six axes instead of fitting them.
+
+Ground truth is reachable: the 26.4.1 jar is unobfuscated, so a small Java harness can bootstrap the registries, load
+this pack's noise settings, and print `Climate$Sampler.sample` for a list of quart cells - the game's own six numbers
+for the same cells this generator prints. That turns every future climate question into a diff, and it is the only way
+to tell a wrong axis from a wrong sample position.
