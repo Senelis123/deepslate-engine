@@ -699,8 +699,21 @@ impl FeatureStage {
                     }
                     _ => step_for_seed,
                 };
-                let feature_seed = seed_override
-                    .unwrap_or(decoration_seed + index as i64 + 10_000 * step_for_seed as i64);
+                // A feature's place in its step's list is our sort of the pack's features, and the game's is its
+                // own. `DS_FEATURE_SEED_OFFSET` shifts one feature's seed by that many indices, so the sort can be
+                // tested against the game instead of argued about.
+                let offset = match std::env::var("DS_FEATURE_SEED_OFFSET") {
+                    Ok(text)
+                        if std::env::var("DS_FEATURE_STEP_ID")
+                            .is_ok_and(|wanted| wanted == *id) =>
+                    {
+                        text.parse().unwrap_or(0)
+                    }
+                    _ => 0,
+                };
+                let feature_seed = seed_override.unwrap_or(
+                    decoration_seed + index as i64 + offset + 10_000 * step_for_seed as i64,
+                );
                 let seed_filter = std::env::var("DS_FEATURE_SEED_ID").ok();
                 let wanted = seed_filter
                     .as_deref()
@@ -1275,6 +1288,22 @@ impl FeatureStage {
         }
         if let Some(floor_y) = floor {
             stalagmite = available_height(world, x, floor_y + 1, z, 1, stalagmite);
+        }
+        // One column's whole decision, for the runs that ask: `DS_CLUSTER_COLUMN=x,z` prints every column at
+        // that world column, which is how a block written where the game has none can be traced to the scan, a
+        // coin or a thickness rather than guessed at.
+        if let Ok(wanted) = std::env::var("DS_CLUSTER_COLUMN") {
+            let mut parts = wanted.split(',').map(|part| part.trim().parse::<i32>());
+            if let (Some(Ok(want_x)), Some(Ok(want_z))) = (parts.next(), parts.next())
+                && want_x == x
+                && want_z == z
+            {
+                println!(
+                    "  column {x} {y} {z}: ceiling {ceiling:?} floor {floor:?} wetness {wetness:.3} \
+                     chance {chance:.3} density {density:.3} cluster height {cluster_height} \
+                     stalactite {stalactite} stalagmite {stalagmite}"
+                );
+            }
         }
         // Counted after the room clamp, because a height that survives the draw and not the clamp grows nothing.
         if stalactite > 0 {
