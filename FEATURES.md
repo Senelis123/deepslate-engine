@@ -1013,3 +1013,21 @@ the suspicion that the underground-decoration step's numbering is off could be t
 step 11 694 at 5.2%, step 12 1079 at 5.6%. No candidate stands out, so the seed and the step are right and the
 divergence is in the cluster's own geometry after the origin.
 
+
+**A real one: the discard chance was applied to every block, not only to blocks next to air.** `ore_coal_buried` and
+the other ores that carry `discard_chance_on_air_exposure` were losing about half their blocks: this stage rolled the
+chance on every position, where the game's `checkAirExposure` draws first and then refuses a block only when it is
+actually adjacent to air. Fixed, and the sample is the same nine chunks with the same flags both times:
+
+| | before | after | game |
+| --- | --- | --- | --- |
+| `coal_ore` | 360 | 691 | 686 |
+| of ours in the game's places | 321 | 637 | - |
+| whole chunk | 99.64% | **99.71%** | - |
+| surface band | 98.93% | **99.24%** | - |
+
+The whole-chunk number moved for the first time in this stretch of work, and it moved because a countable thing was
+wrong rather than because a number was chased. The remaining 49 coal blocks are the same kind of stream question the
+dripstone is: the vein's geometry is right, the blocks it writes are right, and what differs is a draw this stage makes
+where the game does not, or the other way round.
+

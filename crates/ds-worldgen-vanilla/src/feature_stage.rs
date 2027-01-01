@@ -1430,7 +1430,9 @@ impl FeatureStage {
         let can_above = is_base(&name_at(world, x, y + 1, z));
         let can_below = is_base(&name_at(world, x, y - 1, z));
         let down = match (can_above, can_below) {
-            (true, true) => random.next_int(2) == 0,
+            // The game's `getTipDirection` draws a boolean here, not an int: the two consume different numbers
+            // of bits from the stream, and every coin after this one lands elsewhere if the wrong one is drawn.
+            (true, true) => random.next_boolean(),
             (true, false) => true,
             (false, true) => false,
             (false, false) => return,
@@ -1669,7 +1671,10 @@ impl FeatureStage {
                         if !target.predicate.test(&self.tags, current, y) {
                             continue;
                         }
-                        if ore.discard_on_air > 0.0 && random.next_float() < ore.discard_on_air {
+                        // The game's `checkAirExposure`: the discard chance is drawn first, but it only
+                        // refuses a block that is actually next to air. Applying it to every block - which this
+                        // did - throws away about half of a vein like coal's, whose chance is a half.
+                        if !air_exposure_allows(ore.discard_on_air, world, x, y, z, random) {
                             break;
                         }
                         world.set(x, y, z, &BlockState::new(target.state.clone()));
@@ -1683,6 +1688,37 @@ impl FeatureStage {
             println!("  vein at {origin:?} wrote {written} blocks");
         }
     }
+}
+
+
+/// The game's `checkAirExposure`: whether a block may be written given the ore's discard chance.
+///
+/// `shouldSkipAirCheck` answers true without drawing when the chance is zero, and false without drawing when it is
+/// one; between the two it draws once and skips the air check when the draw is at or above the chance. A block that
+/// does not skip the check is written only when it is not next to air.
+fn air_exposure_allows<R: Draw, W: World>(
+    chance: f32,
+    world: &W,
+    x: i32,
+    y: i32,
+    z: i32,
+    random: &mut R,
+) -> bool {
+    let skip = if chance <= 0.0 {
+        true
+    } else if chance >= 1.0 {
+        false
+    } else {
+        random.next_float() >= chance
+    };
+    skip || !is_adjacent_to_air(world, x, y, z)
+}
+
+/// Whether any of a position's six neighbours is air: the game's `isAdjacentToAir`.
+fn is_adjacent_to_air<W: World>(world: &W, x: i32, y: i32, z: i32) -> bool {
+    [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+        .iter()
+        .any(|(dx, dy, dz)| name_at(world, x + dx, y + dy, z + dz) == "minecraft:air")
 }
 
 /// The draws a feature makes. Both generators the game uses for features answer these, so the stage can be run
