@@ -611,3 +611,22 @@ with the run before it rather than as a claim about a running server:
 
 The arena is worth about a factor of ten on its own, which is the largest single number in this table and the reason
 it is the default path.
+
+## The gap, split by stage (2027-01-01 07:10)
+
+`DS_ORE_GAME_BLOCKS=1` runs the ore stage on the game's own blocks instead of on the terrain this generator
+produced. A vein's start gate reads the ocean-floor heightmap and its targets read the blocks under it, so the
+difference between that run and the ordinary one is what the ore stage does when the world beneath it is slightly
+wrong. Over the same 25 chunks:
+
+| run | whole chunk | surface band |
+| --- | --- | --- |
+| our terrain feeding the ore stage | 97.99% | 96.82% |
+| the game's terrain feeding it | 98.23% | 97.44% |
+
+So 0.24 points of the 2.01-point gap on that sample are veins landing elsewhere because the world they read differs
+by about a tenth of a percent; the other 1.77 points are not ore. With the right world under it the stage still
+leaves a few blocks a chunk, mostly in the stone-variant blobs, so it is close rather than exact. The conclusion for
+the next person is the useful part: tuning the ore stage will not close that gap, because what moves the veins is the
+terrain under them. The remaining 1.77 points are the structures this generator does not build - trial chambers own
+most of it - the dripstone cluster's positions, and a handful of surface vegetation states.
