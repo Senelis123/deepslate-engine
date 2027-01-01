@@ -541,3 +541,29 @@ properties are compared; anything else stays name-only until its stage exists.
 day of mechanical, compiler-guided work, with one real design choice (how a state is stored) and one real risk (the
 comparison quietly starting to compare properties early and reporting a worse number that is not a regression). The
 dripstone features are not the reason to do it; they are the first thing that cannot be done without it.
+
+## The numbers with every biome a chunk holds, and the dripstone state
+
+The comparison harness runs one biome's feature list unless `DS_BIOMES` names a list, and `DS_BIOMES=1` is a biome
+called "1", so a run that looks like it covers everything may cover almost nothing. The honest run names the biomes
+and keeps the game's own filter:
+
+    DS_ORES=1 DS_BIOMES="dripstone_caves,snowy_plains" DS_BIOME_FILTER=1 DS_SKIP="*:-32:20"
+
+On the nine inner chunks that reads **99.32%** whole and **98.91%** surface band (class 99.87%) before the speleothem
+placement was tightened, and **99.39%** whole with the same band after it. The single-biome plains run that produced
+the earlier 99.29% / 98.51% is still a fair number, but the multi-biome run is the one that describes the generator:
+the surface band is where the biome-dependent passes work, and it moves by four tenths of a point when the chunk's
+real biomes are used.
+
+The dripstone features place now. They are `minecraft:speleothem` behind `minecraft:simple_random_selector`, and the
+one thing that stopped them for hours was a leading `#`: the pack writes the tag as
+`#minecraft:dripstone_replaceable_blocks` and the tag map is keyed without the hash, so every speleothem looked for
+a base, found none, and placed nothing. With the hash stripped and the scan required to start in the open, chunk
+(2,2) writes 6 `pointed_dripstone` against the game's 17 and 30 `dripstone_block` against 65.
+
+They are written as states, not names - `pointed_dripstone[thickness=tip,vertical_direction=up,waterlogged=false]` -
+which is the first block this generator places that is more than a name, and the reason the block-state change came
+first. The count is still about half the game's in that chunk, and `minecraft:speleothem_cluster` (the feature that
+builds the 575 `dripstone_block` columns) is not implemented at all, so the dripstone work is measurable now rather
+than finished.
