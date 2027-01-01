@@ -747,10 +747,9 @@ fn main() {
                     // therefore counted on the inner nine only, where the caves are the game's to a block.
                     let inner = (2..=4).contains(&chunk_x) && (2..=4).contains(&chunk_z);
                     if matches!(
-                            ours,
-                            "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
-                        )
-                    {
+                        ours,
+                        "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
+                    ) {
                         dripstone_all.entry(ours.to_owned()).or_default().0 += 1;
                     }
                     if matches!(
