@@ -744,8 +744,7 @@ fn main() {
                     // otherwise be most of it.
                     // The ring of chunks around the sample has neighbours outside the file, so a carver that
                     // would have reached it never ran and its caves are not the game's. The dripstone is
-                    // therefore counted on the inner nine only, where the caves are the game's to a block.
-                    let inner = (2..=4).contains(&chunk_x) && (2..=4).contains(&chunk_z);
+                    // counted over every compared chunk and the inner nine can be read off the per-chunk lines.
                     if matches!(
                         ours,
                         "minecraft:dripstone_block" | "minecraft:pointed_dripstone"
