@@ -463,6 +463,65 @@ pub struct SelectorEntry {
     pub offset_y: i32,
 }
 
+/// A block predicate a placement modifier tests before the feature is placed.
+#[derive(Debug, Clone)]
+pub enum BlockPredicate {
+    /// `minecraft:would_survive`: the given block must be able to stand where the position is.
+    WouldSurvive {
+        /// The block that has to survive there, such as a sapling.
+        block: String,
+    },
+    /// `minecraft:matching_blocks`: the block at the position must be one of these, or carry one of these tags.
+    MatchingBlocks(Vec<String>),
+}
+
+impl BlockPredicate {
+    /// Read a predicate from the pack's json.
+    ///
+    /// # Errors
+    ///
+    /// Returns the predicate this code cannot test yet.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        let kind = value
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        match kind {
+            "minecraft:would_survive" => {
+                let state = value
+                    .get("state")
+                    .ok_or_else(|| "a would_survive predicate has no state".to_owned())?;
+                // The pack writes the state either as a bare id or as an object naming it.
+                let block = state
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| {
+                        state
+                            .get("Name")
+                            .and_then(ds_json::Value::as_str)
+                            .map(str::to_owned)
+                    })
+                    .ok_or_else(|| "a would_survive state names no block".to_owned())?;
+                Ok(Self::WouldSurvive { block })
+            }
+            "minecraft:matching_blocks" => {
+                let blocks = value
+                    .get("blocks")
+                    .and_then(ds_json::Value::as_array)
+                    .ok_or_else(|| "a matching_blocks predicate has no blocks".to_owned())?;
+                Ok(Self::MatchingBlocks(
+                    blocks
+                        .iter()
+                        .filter_map(ds_json::Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
+                ))
+            }
+            other => Err(format!("{other} is not a block predicate this reads yet")),
+        }
+    }
+}
+
 /// One placement modifier a placed feature asks for.
 #[derive(Debug, Clone)]
 pub enum Modifier {
@@ -476,6 +535,8 @@ pub enum Modifier {
     HeightRange(HeightProvider),
     /// Keep the position only where the biome allows the feature.
     Biome,
+    /// Keep the position only where a block predicate holds: the trees' `would_survive` check.
+    BlockPredicateFilter(BlockPredicate),
     /// Move the position by a drawn amount.
     Offset {
         /// The x offset.
@@ -518,6 +579,13 @@ impl Modifier {
                     .ok_or_else(|| "a height range has no height".to_owned())?,
             )?)),
             "minecraft:biome" => Ok(Modifier::Biome),
+            "minecraft:block_predicate_filter" => Ok(Modifier::BlockPredicateFilter(
+                BlockPredicate::parse(
+                    value
+                        .get("predicate")
+                        .ok_or_else(|| "a block predicate filter has no predicate".to_owned())?,
+                )?,
+            )),
             "minecraft:offset" => Ok(Modifier::Offset {
                 x: IntProvider::parse(
                     value
@@ -599,6 +667,15 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
     }
 }
 
+/// One entry of a `minecraft:random_selector`: a chance and the placed feature it names.
+#[derive(Debug, Clone)]
+pub struct RandomEntry {
+    /// The chance this entry is taken, drawn in order.
+    pub chance: f32,
+    /// The placed feature this entry runs.
+    pub feature: String,
+}
+
 /// A configured feature this stage can place.
 #[derive(Debug, Clone)]
 pub enum Feature {
@@ -610,6 +687,14 @@ pub enum Feature {
     Selector(Vec<SelectorEntry>),
     /// A cluster of speleothems over a radius: `minecraft:speleothem_cluster`.
     SpeleothemCluster(SpeleothemCluster),
+    /// A weighted choice among placed features: `minecraft:random_selector`, which is how the trees are chosen.
+    /// The entries name *placed* features, so placing one re-enters the placement layer.
+    RandomSelector {
+        /// The entries, tried in order with one draw each.
+        entries: Vec<RandomEntry>,
+        /// The placed feature taken when no entry is.
+        default: String,
+    },
 }
 
 /// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
@@ -971,6 +1056,36 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
             }
             Ok(vec![Feature::Selector(out)])
         }
+        "minecraft:random_selector" => {
+            let default = value
+                .get("default")
+                .and_then(ds_json::Value::as_str)
+                .ok_or_else(|| "a random selector has no default".to_owned())?
+                .to_owned();
+            let entries = value
+                .get("features")
+                .and_then(ds_json::Value::as_array)
+                .ok_or_else(|| "a random selector has no features".to_owned())?;
+            let mut out = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let chance = entry
+                    .get("chance")
+                    .and_then(ds_json::Value::as_f64)
+                    .ok_or_else(|| "a random selector entry has no chance".to_owned())?;
+                let feature = entry
+                    .get("feature")
+                    .and_then(ds_json::Value::as_str)
+                    .ok_or_else(|| "a random selector entry names no feature".to_owned())?;
+                out.push(RandomEntry {
+                    chance: chance as f32,
+                    feature: feature.to_owned(),
+                });
+            }
+            Ok(vec![Feature::RandomSelector {
+                entries: out,
+                default,
+            }])
+        }
         "minecraft:sequence" => {
             let features = value
                 .get("features")
@@ -1087,6 +1202,45 @@ mod tests {
             Modifier::HeightRange(HeightProvider::Trapezoid { plateau: 0, .. })
         ));
         assert!(matches!(placed.modifiers[3], Modifier::Biome));
+    }
+
+    /// The taiga's tree selector names *placed* features, which is what makes the trees a placement-layer problem
+    /// and not only a geometry one: the entries are `spruce_checked`, `pine_checked` and a fallen tree.
+    #[test]
+    fn a_random_selector_reads_the_placed_features_it_names() {
+        let features = parse_configured(&json(
+            r#"{"type":"minecraft:random_selector","default":"minecraft:spruce_checked",
+                "features":[{"chance":0.33333334,"feature":"minecraft:pine_checked"},
+                            {"chance":0.0125,"feature":"minecraft:fallen_spruce_tree"}]}"#,
+        ))
+        .expect("a random selector");
+        assert_eq!(features.len(), 1);
+        let Feature::RandomSelector { entries, default } = &features[0] else {
+            panic!("a random selector reads as one")
+        };
+        assert_eq!(default, "minecraft:spruce_checked");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].feature, "minecraft:pine_checked");
+        assert!((entries[0].chance - 0.333_333_34).abs() < 1e-6);
+        assert!((entries[1].chance - 0.0125).abs() < 1e-6);
+    }
+
+    /// `spruce_checked` is a placed feature whose whole placement is the sapling check.
+    #[test]
+    fn a_placed_feature_reads_its_block_predicate_filter() {
+        let placed = PlacedFeature::parse(&json(
+            r#"{"feature":"minecraft:spruce","placement":[
+                 {"type":"minecraft:block_predicate_filter",
+                  "predicate":{"type":"minecraft:would_survive","state":"minecraft:spruce_sapling"}}]}"#,
+        ))
+        .expect("a checked tree");
+        assert_eq!(placed.feature, "minecraft:spruce");
+        match &placed.modifiers[0] {
+            Modifier::BlockPredicateFilter(BlockPredicate::WouldSurvive { block }) => {
+                assert_eq!(block, "minecraft:spruce_sapling");
+            }
+            other => panic!("read as {other:?}"),
+        }
     }
 
     #[test]

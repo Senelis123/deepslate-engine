@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, Count, Feature, HeightProvider, IntProvider, Modifier, Ore, PlacedFeature,
-    Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
+    BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, IntProvider, Modifier, Ore,
+    PlacedFeature, Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -488,51 +488,23 @@ impl FeatureStage {
                 // a different order, which puts every vein somewhere else.
                 let debug = std::env::var("DS_ORE_POSITIONS").is_ok() && only.is_some();
                 let mut seen = 0_usize;
-                let mut sink = |position: Position, random: &mut R| {
-                    if debug
-                        && seen < 400
-                        && position.0.div_euclid(16) == chunk.0
-                        && position.2.div_euclid(16) == chunk.1
-                    {
-                        seen += 1;
-                        println!("  position {position:?}");
-                    }
-                    for feature in features {
-                        match feature {
-                            Feature::Ore(ore) => self.place_ore(ore, position, world, random),
-                            // The dripstone stage is not written yet; a speleothem read from the pack places
-                            // nothing until it is, and the comparison counts what that costs.
-                            Feature::Speleothem(speleothem) => {
-                                self.place_speleothem(speleothem, position, world, random);
-                            }
-                            Feature::SpeleothemCluster(cluster) => {
-                                self.place_speleothem_cluster(cluster, position, world, random);
-                            }
-                            Feature::Selector(entries) => {
-                                if entries.is_empty() {
-                                    continue;
-                                }
-                                let picked = random.next_int(entries.len() as u32) as usize;
-                                let entry = &entries[picked];
-                                let Some(found) = self.scan(position, entry, world) else {
-                                    continue;
-                                };
-                                match entry.feature.as_ref() {
-                                    Feature::Ore(ore) => self.place_ore(ore, found, world, random),
-                                    Feature::Speleothem(speleothem) => {
-                                        self.place_speleothem(speleothem, found, world, random);
-                                    }
-                                    Feature::SpeleothemCluster(cluster) => {
-                                        self.place_speleothem_cluster(
-                                            cluster, found, world, random,
-                                        );
-                                    }
-                                    Feature::Selector(_) => {}
-                                }
-                            }
+                let mut sink =
+                    |position: Position, predicate: Option<&BlockPredicate>, random: &mut R| {
+                        if debug
+                            && seen < 400
+                            && position.0.div_euclid(16) == chunk.0
+                            && position.2.div_euclid(16) == chunk.1
+                        {
+                            seen += 1;
+                            println!("  position {position:?}");
                         }
-                    }
-                };
+                        if let Some(predicate) = predicate
+                            && !self.predicate_holds(predicate, world, position)
+                        {
+                            return;
+                        }
+                        self.apply_feature(features, position, world, random, anchor, biome_at, 0);
+                    };
                 let names = allowed.and_then(|map| map.get(id));
                 walk(
                     &placed.modifiers,
@@ -545,6 +517,142 @@ impl FeatureStage {
                     biome_at,
                 );
             }
+        }
+    }
+
+    /// Place one configured feature's list at a position. A list is a sequence: each feature runs in order, and a
+    /// feature that nests a placed feature re-enters the placement layer here.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_feature<R: Draw, W: World>(
+        &self,
+        features: &[Feature],
+        position: Position,
+        world: &mut W,
+        random: &mut R,
+        anchor: AnchorContext,
+        biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
+        depth: usize,
+    ) {
+        // A pack could nest a feature inside itself; the cap ends that without trusting the pack.
+        if depth > 4 {
+            return;
+        }
+        for feature in features {
+            match feature {
+                Feature::Ore(ore) => self.place_ore(ore, position, world, random),
+                // The dripstone stage is not written yet; a speleothem read from the pack places nothing until it
+                // is, and the comparison counts what that costs.
+                Feature::Speleothem(speleothem) => {
+                    self.place_speleothem(speleothem, position, world, random);
+                }
+                Feature::SpeleothemCluster(cluster) => {
+                    self.place_speleothem_cluster(cluster, position, world, random);
+                }
+                Feature::Selector(entries) => {
+                    if entries.is_empty() {
+                        continue;
+                    }
+                    let picked = random.next_int(entries.len() as u32) as usize;
+                    let entry = &entries[picked];
+                    let Some(found) = self.scan(position, entry, world) else {
+                        continue;
+                    };
+                    match entry.feature.as_ref() {
+                        Feature::Ore(ore) => self.place_ore(ore, found, world, random),
+                        Feature::Speleothem(speleothem) => {
+                            self.place_speleothem(speleothem, found, world, random);
+                        }
+                        Feature::SpeleothemCluster(cluster) => {
+                            self.place_speleothem_cluster(cluster, found, world, random);
+                        }
+                        Feature::Selector(_) | Feature::RandomSelector { .. } => {}
+                    }
+                }
+                // The trees are chosen this way: the entries name *placed* features, so each draw runs that
+                // placed feature's own modifiers from the position this one reached.
+                Feature::RandomSelector { entries, default } => {
+                    let mut chosen = None;
+                    for entry in entries {
+                        if random.next_float() < entry.chance {
+                            chosen = Some(&entry.feature);
+                            break;
+                        }
+                    }
+                    let id = chosen.unwrap_or(default);
+                    self.apply_placed(id, position, world, random, anchor, biome_at, depth + 1);
+                }
+            }
+        }
+    }
+
+    /// Run one placed feature from inside another, which is what a `random_selector` names: its modifiers walk from
+    /// the position the outer feature reached, on the same random stream, and its configured feature places there.
+    #[allow(clippy::too_many_arguments)]
+    fn apply_placed<R: Draw, W: World>(
+        &self,
+        id: &str,
+        position: Position,
+        world: &mut W,
+        random: &mut R,
+        anchor: AnchorContext,
+        biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
+        depth: usize,
+    ) {
+        let Some(placed) = self.placed.get(id) else {
+            return;
+        };
+        let Some(features) = self.features.get(&placed.feature) else {
+            return;
+        };
+        let mut sink = |at: Position, predicate: Option<&BlockPredicate>, random: &mut R| {
+            if let Some(predicate) = predicate {
+                if !self.predicate_holds(predicate, world, at) {
+                    return;
+                }
+            }
+            self.apply_feature(features, at, world, random, anchor, biome_at, depth);
+        };
+        walk(&placed.modifiers, 0, position, random, anchor, &mut sink, None, biome_at);
+    }
+
+    /// Whether a block predicate holds at a position.
+    ///
+    /// `would_survive` is read for the blocks the trees check with it: a sapling needs ground under it that the
+    /// `minecraft:dirt` tag covers, or farmland, mud or moss, and the position itself has to be free of anything
+    /// that stops motion.
+    fn predicate_holds<W: World>(&self, predicate: &BlockPredicate, world: &W, at: Position) -> bool {
+        match predicate {
+            BlockPredicate::WouldSurvive { .. } => {
+                if world
+                    .state(at.0, at.1, at.2)
+                    .is_some_and(|state| stops_motion(state.name()))
+                {
+                    return false;
+                }
+                let below = world
+                    .state(at.0, at.1 - 1, at.2)
+                    .map(|state| state.name().to_owned());
+                below.is_some_and(|name| {
+                    self.tags.contains("minecraft:dirt", &name)
+                        || matches!(
+                            name.as_str(),
+                            "minecraft:farmland"
+                                | "minecraft:mud"
+                                | "minecraft:moss_block"
+                                | "minecraft:muddy_mangrove_roots"
+                        )
+                })
+            }
+            BlockPredicate::MatchingBlocks(wanted) => wanted.iter().any(|want| match want
+                .strip_prefix('#')
+            {
+                Some(tag) => world
+                    .state(at.0, at.1, at.2)
+                    .is_some_and(|state| self.tags.contains(tag, state.name())),
+                None => world
+                    .state(at.0, at.1, at.2)
+                    .is_some_and(|state| state.name() == want),
+            }),
         }
     }
 
@@ -1385,12 +1493,12 @@ fn walk<R: Draw>(
     position: Position,
     random: &mut R,
     anchor: AnchorContext,
-    sink: &mut impl FnMut(Position, &mut R),
+    sink: &mut impl FnMut(Position, Option<&BlockPredicate>, &mut R),
     allowed: Option<&BTreeSet<String>>,
     biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
 ) {
     let Some(modifier) = modifiers.get(at) else {
-        sink(position, random);
+        sink(position, None, random);
         return;
     };
     let (x, y, z) = position;
@@ -1480,6 +1588,11 @@ fn walk<R: Draw>(
                 allowed,
                 biome_at,
             );
+        }
+        // The trees' check: the position has to hold ground the sapling can stand on. The predicate is answered by
+        // the caller, which holds the world, and it places the feature itself when it holds.
+        Modifier::BlockPredicateFilter(predicate) => {
+            sink(position, Some(predicate), random);
         }
         Modifier::Biome => {
             let found = biome_at(x, y, z);

@@ -672,3 +672,21 @@ features lands above the grass and flowers that grow on a snowy plain, where the
 The reading that fits both measurements: for a column without a tree, the terrain pass is right, and the difference
 in a tree column is a consequence of the trees this generator does not place - the game's layer sits on a canopy we
 never built. Nothing was kept; the tree is clean and the numbers are the ones above.
+
+**The trees need the placement layer to run a placed feature from inside another, and it now can.** In 26.4.1 the
+taiga's tree selector is a `random_selector` whose entries name placed features: `feature/trees_taiga.json` defaults
+to `minecraft:spruce_checked`, which exists only as `placed_feature/spruce_checked.json`, and that placed feature's
+whole placement is a `block_predicate_filter` with a `would_survive` check for a spruce sapling. So a configured
+feature has to hand a position back to the placement layer on the same random stream. `Feature::RandomSelector`
+names those placed ids, `apply_placed` walks their modifiers from the position the outer feature reached, and the
+walk's sink carries an optional `BlockPredicate` that the caller answers against the world. `Modifier::BlockPredicateFilter`
+reads `would_survive` and `matching_blocks`; `would_survive` is read for saplings, which need the `minecraft:dirt`
+tag, farmland, mud or moss under them and an empty position above.
+
+None of this places a tree yet: the tree itself (`minecraft:tree` with a straight trunk placer and a spruce foliage
+placer) is not written, and the load gate reads only the configured features it can place, so the selector is never
+reached from a biome. That is deliberate, and it is measured rather than assumed. On nine chunks of the second
+answer key (interior x -2..0 by z -2..0, the full `DS_BIOMES` list, `DS_ORES=1`, `DS_SKIP="*:-32:20"`) the run
+before and after this change is identical block for block: **99.64% of the whole chunk and 98.93% of the surface
+band**, 18432 band blocks, the same class shares, and the same per-chunk lines. Two tests read the pack's own
+`trees_taiga.json` and `spruce_checked.json` and check what they parse into.
