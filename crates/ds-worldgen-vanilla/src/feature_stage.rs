@@ -657,18 +657,17 @@ impl FeatureStage {
             return;
         }
         // The pool is rolled before either speleothem, and a pool that lands moves the floor down one.
-        if random.next_float() < wetness {
-            if let Some(floor_y) = floor
-                && self.can_place_pool(cluster, world, (x, floor_y, z))
-            {
-                world.set(
-                    x,
-                    floor_y,
-                    z,
-                    &BlockState::new("minecraft:water".to_owned()),
-                );
-                floor = Some(floor_y - 1);
-            }
+        if random.next_float() < wetness
+            && let Some(floor_y) = floor
+            && self.can_place_pool(cluster, world, (x, floor_y, z))
+        {
+            world.set(
+                x,
+                floor_y,
+                z,
+                &BlockState::new("minecraft:water".to_owned()),
+            );
+            floor = Some(floor_y - 1);
         }
         // Both coins are drawn whether or not there is anything to grow them from, so the stream stays aligned.
         let want_stalactite = random.next_double() < chance;
