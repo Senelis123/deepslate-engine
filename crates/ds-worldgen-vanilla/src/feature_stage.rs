@@ -533,10 +533,10 @@ impl FeatureStage {
                                     seen += 1;
                                     println!("  position {position:?}");
                                 }
-                                if let Some(predicate) = predicate {
-                                    if !self.predicate_holds(predicate, world, position) {
-                                        return None;
-                                    }
+                                if let Some(predicate) = predicate
+                                    && !self.predicate_holds(predicate, world, position)
+                                {
+                                    return None;
                                 }
                                 self.apply_feature(
                                     features, position, world, random, anchor, biome_at, 0,
@@ -648,10 +648,10 @@ impl FeatureStage {
         let mut sink = |at: Position, step: Step<'_>, random: &mut R| -> Option<i32> {
             match step {
                 Step::Place(predicate) => {
-                    if let Some(predicate) = predicate {
-                        if !self.predicate_holds(predicate, world, at) {
-                            return None;
-                        }
+                    if let Some(predicate) = predicate
+                        && !self.predicate_holds(predicate, world, at)
+                    {
+                        return None;
                     }
                     self.apply_feature(features, at, world, random, anchor, biome_at, depth);
                     None
