@@ -863,3 +863,14 @@ and the branch is entered when the coin passes at `chance_of_speleothem`, which 
 `getChanceOfStalagmiteOrStalactite` (a clamped map from the distance to the cluster's edge up to one). The next thing
 to check is the column count: 369 columns for 78 clusters is 4.7 a cluster, and a cluster with a radius of up to eight
 should cover far more than that.
+
+**Where the dripstone really comes from: three clusters a chunk, and their columns are not the game's.** The tally for
+chunk (8,4) reads 78 clusters and 75 of them refused at the origin, which is the jar's own first check
+(`SpeleothemUtils.isEmptyOrWater`) and is right: a cluster whose origin is not air or water does nothing. So three
+clusters do all the work, they cover 369 columns between them (123 a cluster, which is what a radius of two to eight
+should give), and 167 of those columns roll a speleothem. The game's dripstone in the same four chunks is 514 blocks,
+about 128 a chunk, which is 45 patches of 2.9. So either the game's columns are far fewer, or its coin passes far less
+often, and neither is visible from here: `chance_of_speleothem` is already the jar's `getChanceOfStalagmiteOrStalactite`
+clamped map, and it returns one for every column three or more blocks from the cluster's edge, which is most of them.
+That, together with only 93 of our 913 base blocks landing where the game has one, says the clusters themselves are
+standing in the wrong places rather than writing too much, which is the same shape of problem the trees have.
