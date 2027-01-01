@@ -101,9 +101,7 @@ impl World for Area {
             self.blocks
                 .get(&(x, *y, z))
                 .and_then(Option::as_ref)
-                .is_some_and(|state| {
-                    ds_worldgen_vanilla::feature_stage::stops_motion(state.name())
-                })
+                .is_some_and(|state| ds_worldgen_vanilla::feature_stage::stops_motion(state.name()))
         });
         self.tops.borrow_mut().insert((x, z), found);
         found
@@ -468,9 +466,7 @@ fn main() {
                                         sections
                                             .iter()
                                             .find(|section| i32::from(section.y) == y >> 4)
-                                            .map(|section| {
-                                                section.state_at(x, y & 15, z).clone()
-                                            })
+                                            .map(|section| section.state_at(x, y & 15, z).clone())
                                             .map(|state| BlockState::new(state.name))
                                             .filter(|state| {
                                                 !(strip_features && is_feature_block(state.name()))
@@ -712,7 +708,9 @@ fn main() {
                     let column = ((z as usize) * 16 + x as usize) * height;
                     let index =
                         column + usize::try_from(y - stages.min_y()).expect("inside the span");
-                    let ours = blocks[index].as_ref().map_or("minecraft:air", BlockState::name);
+                    let ours = blocks[index]
+                        .as_ref()
+                        .map_or("minecraft:air", BlockState::name);
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
                     if structure_box.is_some_and(|(low_x, low_y, low_z, high_x, high_y, high_z)| {
@@ -773,7 +771,9 @@ fn main() {
                     if only.is_some() {
                         // Did this feature's writes land where the game's own did? A write on a block the game left
                         // alone is a position error; a write where the game wrote something else is a shape error.
-                        let was = before[index].as_ref().map_or("minecraft:air", BlockState::name);
+                        let was = before[index]
+                            .as_ref()
+                            .map_or("minecraft:air", BlockState::name);
                         if was != ours {
                             one_ours += 1;
                             if game != was {

@@ -89,7 +89,10 @@ mod tests {
         let plain = BlockState::new("minecraft:grass_block").with("snowy", "false");
         assert_eq!(snowy.name(), plain.name());
         assert_ne!(snowy, plain);
-        assert_eq!(snowy.properties().get("snowy").map(String::as_str), Some("true"));
+        assert_eq!(
+            snowy.properties().get("snowy").map(String::as_str),
+            Some("true")
+        );
     }
 
     #[test]

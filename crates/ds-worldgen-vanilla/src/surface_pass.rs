@@ -8,9 +8,9 @@
 //! Nothing here decides a block the pass did not touch: a solid block the rules say nothing about stays stone,
 //! which is the state the game's own noise column starts from.
 
-use crate::block_state::BlockState;
 use crate::NoiseSet;
 use crate::aquifer::Substance;
+use crate::block_state::BlockState;
 use crate::carving::CarvingMask;
 use crate::climate::{BiomeEntry, TargetPoint, nearest_biome, quantize};
 use crate::compile::{Node, eval};

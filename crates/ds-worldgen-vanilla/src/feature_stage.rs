@@ -137,7 +137,8 @@ impl World for ChunkWorld<'_> {
         let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
         (0..self.height).rev().find_map(|slot| {
             let state = self.blocks[column + slot].as_ref()?;
-            stops_motion(state.name()).then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
+            stops_motion(state.name())
+                .then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
         })
     }
 }
