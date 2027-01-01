@@ -724,8 +724,8 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:simple_random_selector" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
         // whole chain in, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band against
-        // 99.01% and 64.26% without any tree. DS_TREE_POS shows the game has trunks at columns our stream never
-        // produces, so the divergence is inside the feature's own draws, not in the placement modifiers.
+        // 99.01% and 64.26% without any tree. The placement modifiers are ruled out by the jar, so the divergence
+        // is inside the feature's own draws; DS_TREE_POS and DS_FEATURE_SEED_ID are the diagnostics for it.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)

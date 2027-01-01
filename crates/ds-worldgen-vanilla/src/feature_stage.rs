@@ -644,7 +644,11 @@ impl FeatureStage {
                     .unwrap_or(index);
                 let feature_seed = seed_override
                     .unwrap_or(decoration_seed + index as i64 + 10_000 * step_index as i64);
-                if std::env::var("DS_FEATURE_SEED").is_ok() && id.contains("dripstone") {
+                let seed_filter = std::env::var("DS_FEATURE_SEED_ID").ok();
+                let wanted = seed_filter
+                    .as_deref()
+                    .map_or_else(|| id.contains("dripstone"), |wanted| id == wanted);
+                if std::env::var("DS_FEATURE_SEED").is_ok() && wanted {
                     println!(
                         "  {id} step {step_index} index {index} seed {feature_seed} for chunk {chunk:?}"
                     );
