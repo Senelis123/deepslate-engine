@@ -290,6 +290,20 @@ impl WalkSink for MaskSink<'_> {
     }
 
     fn carve(&mut self, tunnel: &Tunnel) {
+        // Every ellipsoid a chunk's carving writes, so a missing block can be measured against the shapes that
+        // should have covered it rather than guessed at from the block counts.
+        if std::env::var("DS_CARVE_DUMP").is_ok() {
+            println!(
+                "CARVE {} {} {:.4} {:.4} {:.4} {:.4} {:.4}",
+                self.chunk.0,
+                self.chunk.1,
+                tunnel.x,
+                tunnel.y,
+                tunnel.z,
+                tunnel.radius_xz,
+                tunnel.radius_y
+            );
+        }
         carve_ellipsoid(
             self.chunk.0,
             self.chunk.1,

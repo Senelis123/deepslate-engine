@@ -95,19 +95,27 @@ Every differing position in one chunk, our terrain against the game's, grouped b
 
 The 511 missing cave blocks are not spread evenly: by height they pile up at y -25 to -20 (49, 84, 69, 64 and 53 blocks at those five levels, 319 of the 511), with a tail down to y -15 and a handful at y 24 and 25. A band at that height is where the large noise caves sit, so the cave work starts there.
 
-Their shape is a shell, not an edge effect: the missing blocks sit in two-wide sheets at the chunk's west edge
-(x 0-1, every z) and in the interior (x 12-14 for z 1-5, plus a patch along z 13-15), with our nearest air to the
-west sheet two blocks away at x 2. Our caves are consistently a couple of blocks smaller than the game's, which
-points at the tunnel's radius or thickness per step rather than at anything that decides whether to carve at all.
-`can_reach` and `carve_ellipsoid`'s clipping (including the asymmetric low-side minus one and the loop that stops
-one above the bottom) were both read against the jar and match.
+They are not the carver. Every one of the 520 missing positions sits at least 4.9 tunnel radii from every
+ellipsoid our carving writes into chunk (0,0) - 3000 of them, dumped with `DS_CARVE_DUMP` - and the median is 7.0.
+No radius, thickness or clipping rule can miss a block that no tunnel comes near. What the missing blocks are is one
+connected cavern of 462 blocks spanning x 0-13, y -27 to -15, z 0-15, plus a 42-block pocket at x 11-13, y -24 to
+-21 and a 9-block pocket at y 24-25: noise caves, which are the density function's own caverns and not something
+the carvers make at all.
+
+The carver side is still worth having ruled out, because it was the standing suspect. `create_tunnel` was read
+against the jar instruction by instruction and matches on every line - the size `1.5 + sin(step*PI/maxSteps) *
+thickness`, the walk, the momentum decay before the wobble draws, the six draws in the game's order, the fork, the
+per-step `nextInt(4) == 0` skip that advances without carving, `canReach` returning out of the whole walk, and the
+radii `size*horizontal` across and `size*yScale*vertical` down, where the third radius sample defaults to a constant
+1.0 both in our parser and in the jar's codec. `can_reach` and `carve_ellipsoid`'s clipping (including the
+asymmetric low-side minus one and the loop that stops one above the bottom) match as well.
 
 Over nine chunks the ten largest difference pairs are dominated by dripstone, about 1793 blocks in both directions - 594, 273 and 233 where we write dripstone the game does not, and 491 and 202 where the game has it and we do not. That is the accepted biome gap above, not the dripstone code.
 
 ## Open
 
 1. The biome gap above, accepted for now: 17 cells in chunk (0,0), 159 of 1728 across the nine, cause unknown, effect measured.
-2. The 511 missing cave blocks a chunk, concentrated at y -25 to -20 and shaped like a shell around our own caves.
+2. The 511 missing cave blocks a chunk: noise-cave volume our density function does not carve, one 462-block cavern plus two pockets, nothing to do with the carvers.
 3. The 126 blocks of aquifer water a chunk, and the geode feature we do not place.
 4. Mineshafts and trial chambers are structures we do not generate at all; they are not terrain errors.
 5. The two iron rows that move the wrong way under the game's biomes: a note, not work yet.
