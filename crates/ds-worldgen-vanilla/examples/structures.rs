@@ -184,6 +184,10 @@ fn main() {
         compare_blocks(&structures, &region, &game);
         return;
     }
+    if std::env::var("DS_STRUCT_CHUNKS").is_ok() {
+        compare_chunks(&structures, &region, &pack, seed, &game);
+        return;
+    }
     if std::env::var("DS_STRUCT_PIECES").is_ok() {
         compare_pieces(&structures, &region, &game);
         return;
@@ -678,4 +682,238 @@ fn region_blocks(
         out.insert((int(root.get("xPos")), int(root.get("zPos"))), blocks);
     }
     out
+}
+
+/// Generate the chunks around a structure with our own terrain, the beard and the pieces, and compare each one
+/// with the chunk the game generated: the first number that puts the chamber inside a chunk parity figure.
+#[allow(clippy::too_many_lines)]
+fn compare_chunks(
+    structures: &Structures,
+    region: &PathBuf,
+    pack: &std::path::Path,
+    seed: i64,
+    game: &BTreeMap<(i32, i32), Vec<KeyPiece>>,
+) {
+    use ds_chunk::decode_chunk as decode_sections;
+    use ds_worldgen_vanilla::carver::parse_config;
+    use ds_worldgen_vanilla::carving::CarverGeometry;
+    use ds_worldgen_vanilla::feature_stage::ChunkWorld;
+    use ds_worldgen_vanilla::generate::VanillaStages;
+
+    let min_y = structures.min_y;
+    let max_y = structures.max_y;
+    let height = usize::try_from(max_y - min_y).expect("inside the span");
+    let stages = VanillaStages::load(pack, seed).expect("the vanilla stages");
+    let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
+        .iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+                .expect("a carver config");
+            let value = ds_json::parse(&text).expect("valid json");
+            let config = parse_config(&value).expect("a readable carver config");
+            (config.probability, CarverGeometry::from(&config))
+        })
+        .collect();
+    let bytes = std::fs::read(region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        decoded.insert((int(root.get("xPos")), int(root.get("zPos"))), sections);
+    }
+    // The chunks the chamber's pieces reach, which are the ones worth comparing.
+    let Some((chunk_x, chunk_z)) = game.keys().next().copied() else {
+        return;
+    };
+    let start = structures.start_for(
+        chunk_x,
+        chunk_z,
+        &|_, _, _| "minecraft:plains".to_owned(),
+        &|_| true,
+        &|_, _| 0,
+    );
+    let Some(start) = start else {
+        return;
+    };
+    let mut whole = (0_usize, 0_usize);
+    let mut without_structure = (0_usize, 0_usize);
+    let mut chunks = 0_usize;
+    // The chamber's own blocks, tallied on their own: what the structure stage is responsible for, independent
+    // of the features this run does not place.
+    let mut chamber: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    let limit: usize = std::env::var("DS_STRUCT_CHUNK_LIMIT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(usize::MAX);
+    for (piece_chunk_x, piece_chunk_z) in start_chunks(&start).into_iter().take(limit) {
+        let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
+            continue;
+        };
+        let (mask, _) = stages.mask((piece_chunk_x, piece_chunk_z), &carvers);
+        // The beard needs every start whose pieces reach this chunk, and the starts live on the grid, so the
+        // cell of this chunk and its eight neighbours are the only places one can be.
+        let mut starts = Vec::new();
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let cell_x = (piece_chunk_x / structures.grid.spacing + dx)
+                    * structures.grid.spacing
+                    + structures.grid.spacing / 2;
+                let cell_z = (piece_chunk_z / structures.grid.spacing + dz)
+                    * structures.grid.spacing
+                    + structures.grid.spacing / 2;
+                for cx in
+                    (cell_x - structures.grid.spacing / 2)..(cell_x + structures.grid.spacing / 2)
+                {
+                    for cz in (cell_z - structures.grid.spacing / 2)
+                        ..(cell_z + structures.grid.spacing / 2)
+                    {
+                        if !structures.grid.is_structure_chunk(seed, cx, cz) {
+                            continue;
+                        }
+                        if let Some(found) = structures.start_for(
+                            cx,
+                            cz,
+                            &|_, _, _| "minecraft:plains".to_owned(),
+                            &|_| true,
+                            &|_, _| 0,
+                        ) {
+                            starts.push(found);
+                        }
+                    }
+                }
+            }
+        }
+        let refs: Vec<&Start> = starts.iter().collect();
+        let beard =
+            ds_worldgen_vanilla::structure::Beard::for_chunk(&refs, [piece_chunk_x, piece_chunk_z]);
+        let mut blocks =
+            stages.blocks_with_beard((piece_chunk_x, piece_chunk_z), Some(&mask), beard.as_ref());
+        let mut random = ds_noise::legacy::LegacyRandom::new(0);
+        let chunk_bbox = BBox {
+            min_x: piece_chunk_x * 16,
+            min_y,
+            min_z: piece_chunk_z * 16,
+            max_x: piece_chunk_x * 16 + 15,
+            max_y: max_y - 1,
+            max_z: piece_chunk_z * 16 + 15,
+        };
+        {
+            let mut world = ChunkWorld {
+                blocks: &mut blocks,
+                chunk: (piece_chunk_x, piece_chunk_z),
+                min_y,
+                height,
+            };
+            for found in &starts {
+                structures.place_start(&mut world, found, &chunk_bbox, &mut random);
+            }
+        }
+        let mut chunk_whole = (0_usize, 0_usize);
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                for y in min_y..max_y {
+                    let Some(section) = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                    else {
+                        continue;
+                    };
+                    let theirs = section.state_at(x, y & 15, z).name.clone();
+                    let slot = ((z as usize) * 16 + x as usize) * height
+                        + usize::try_from(y - min_y).expect("inside the span");
+                    let ours = blocks[slot].as_ref().map_or_else(
+                        || "minecraft:air".to_owned(),
+                        |state| state.name().to_owned(),
+                    );
+                    let same = ours == theirs
+                        || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
+                        || (theirs == "minecraft:air" && ours == "minecraft:cave_air");
+                    if is_structure_block(&theirs) || is_structure_block(&ours) {
+                        let entry = chamber.entry(theirs.clone()).or_default();
+                        entry.1 += 1;
+                        if ours == theirs {
+                            entry.0 += 1;
+                        }
+                    }
+                    if same {
+                        chunk_whole.0 += 1;
+                        whole.0 += 1;
+                        without_structure.0 += 1;
+                    } else {
+                        chunk_whole.1 += 1;
+                        whole.1 += 1;
+                        if !is_structure_block(&ours) && !is_structure_block(&theirs) {
+                            without_structure.1 += 1;
+                        }
+                    }
+                }
+            }
+        }
+        chunks += 1;
+        println!(
+            "chunk ({piece_chunk_x},{piece_chunk_z}): {:.2}% of {} blocks",
+            if chunk_whole.0 + chunk_whole.1 == 0 {
+                0.0
+            } else {
+                100.0 * chunk_whole.0 as f64 / (chunk_whole.0 + chunk_whole.1) as f64
+            },
+            chunk_whole.0 + chunk_whole.1
+        );
+    }
+    let percent = |(same, different): (usize, usize)| {
+        if same + different == 0 {
+            0.0
+        } else {
+            100.0 * same as f64 / (same + different) as f64
+        }
+    };
+    println!(
+        "chunks: {chunks}, whole {:.2}% of {} blocks, with the chamber's own blocks out {:.2}%",
+        percent(whole),
+        whole.0 + whole.1,
+        percent(without_structure)
+    );
+    let mut chamber_same = 0;
+    let mut chamber_total = 0;
+    for (name, (same, total, _)) in &chamber {
+        if *total > 50 {
+            println!("  {name}: {same} of {total} in the same place");
+        }
+        chamber_same += same;
+        chamber_total += total;
+    }
+    println!(
+        "chamber blocks: {chamber_same} of {chamber_total} in the same place ({:.2}%)",
+        if chamber_total == 0 {
+            0.0
+        } else {
+            100.0 * chamber_same as f64 / chamber_total as f64
+        }
+    );
+}
+
+/// Whether a name is a block only a structure puts in the world.
+fn is_structure_block(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:tuff_bricks"
+            | "minecraft:polished_tuff"
+            | "minecraft:chiseled_tuff"
+            | "minecraft:tuff_brick_stairs"
+            | "minecraft:tuff_brick_slab"
+            | "minecraft:tuff_brick_wall"
+            | "minecraft:chiseled_tuff_bricks"
+            | "minecraft:copper_grate"
+            | "minecraft:copper_bulb"
+            | "minecraft:vault"
+            | "minecraft:trial_spawner"
+    ) || name.starts_with("minecraft:waxed_")
+        || name.starts_with("minecraft:oxidized_")
+        || name.starts_with("minecraft:weathered_")
+        || name.starts_with("minecraft:exposed_")
 }

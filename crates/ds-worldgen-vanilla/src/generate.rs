@@ -498,7 +498,20 @@ impl VanillaStages {
     /// returns them. Nothing means air.
     #[must_use]
     pub fn blocks(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Option<BlockState>> {
-        let substances = self.substances(chunk, mask);
+        self.blocks_with_beard(chunk, mask, None)
+    }
+
+    /// The block state of every block of one chunk, with a structure's terrain adaptation added to the density
+    /// before the aquifer sees it, which is what `terrain_adaptation: encapsulate` means: the rock closes over
+    /// the chamber instead of the chamber sitting in a hole.
+    #[must_use]
+    pub fn blocks_with_beard(
+        &self,
+        chunk: (i32, i32),
+        mask: Option<&CarvingMask>,
+        beard: Option<&crate::structure::Beard>,
+    ) -> Vec<Option<BlockState>> {
+        let substances = self.substances_with_beard(chunk, mask, beard);
         let mut blocks = SurfaceInputs {
             noises: &self.noises,
             rules: &self.rules,
@@ -601,6 +614,18 @@ impl VanillaStages {
     /// What fills every block of one chunk, column-major: `(z * 16 + x) * height + (y - min_y)`.
     #[must_use]
     pub fn substances(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Substance> {
+        self.substances_with_beard(chunk, mask, None)
+    }
+
+    /// The same, with a beardifier's contribution added to every block's density before the aquifer decides what
+    /// fills it.
+    #[must_use]
+    pub fn substances_with_beard(
+        &self,
+        chunk: (i32, i32),
+        mask: Option<&CarvingMask>,
+        beard: Option<&crate::structure::Beard>,
+    ) -> Vec<Substance> {
         let noises = &self.noises;
         let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
             eval(&self.surface_level, f64::from(x), 0.0, f64::from(z), noises).floor() as i32
@@ -682,13 +707,17 @@ impl VanillaStages {
                     let density = if carved {
                         0.0
                     } else {
-                        eval(
+                        let density = eval(
                             &self.density,
                             f64::from(block_x),
                             f64::from(y),
                             f64::from(block_z),
                             &cell,
-                        )
+                        );
+                        match beard {
+                            Some(beard) => density + f64::from(beard.sample(block_x, y, block_z)),
+                            None => density,
+                        }
                     };
                     out.push(aquifer.substance(block_x, y, block_z, density));
                 }
