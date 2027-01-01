@@ -1177,4 +1177,3 @@ mod tests {
         assert_eq!(at(6, "ore_copper"), Some(46));
     }
 }
-
