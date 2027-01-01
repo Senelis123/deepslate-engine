@@ -208,6 +208,21 @@ fn main() {
         .split(',')
         .map(|name| format!("minecraft:{}", name.trim().trim_start_matches("minecraft:")))
         .collect();
+    // The game decorates a chunk with the biomes that chunk's own cells hold, sampled at quart resolution over the
+    // full height. A hand-written list standing in for that silently drops a biome's features from every chunk it
+    // appears in, which is the same class of error as a filter asking the wrong position.
+    let derived = std::env::var("DS_BIOMES_DERIVED").is_ok();
+    let biomes_of = |chunk: (i32, i32)| -> Vec<String> {
+        let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for qz in 0..4 {
+            for qx in 0..4 {
+                for y in (stages.min_y()..stages.max_y()).step_by(4) {
+                    found.insert(stages.biome_at(chunk.0 * 16 + qx * 4, y, chunk.1 * 16 + qz * 4));
+                }
+            }
+        }
+        found.into_iter().collect()
+    };
     println!(
         "features: min_y {} max_y {}, {} placed ore features, {} biomes, {biome} asks for {}",
         stages.min_y(),
@@ -403,6 +418,27 @@ fn main() {
         }
         let chunk_x = coordinate(&root, "xPos");
         let chunk_z = coordinate(&root, "zPos");
+        if derived {
+            let mut around: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let held = biomes_of((chunk_x + dx, chunk_z + dz));
+                    println!(
+                        "biomes of chunk ({}, {}): {} [{}]",
+                        chunk_x + dx,
+                        chunk_z + dz,
+                        held.len(),
+                        held.join(" ")
+                    );
+                    around.extend(held);
+                }
+            }
+            println!(
+                "biomes around chunk ({chunk_x}, {chunk_z}): {} [{}]",
+                around.len(),
+                around.into_iter().collect::<Vec<String>>().join(" ")
+            );
+        }
         // A measurement that needs a chunk's whole three-by-three neighbourhood covered (a biome dump that only
         // holds part of the world, say) can start the comparison at a chunk away from the edge.
         if let Ok(bounds) = std::env::var("DS_CHUNK_MIN") {
@@ -529,7 +565,14 @@ fn main() {
             };
             for dz in -1..=1 {
                 for dx in -1..=1 {
-                    if std::env::var("DS_BIOMES").is_ok() {
+                    if std::env::var("DS_BIOMES").is_ok() || derived {
+                        // Each chunk is decorated with the biomes its own cells hold, which is what the game does;
+                        // DS_BIOMES_DERIVED derives that set instead of taking one typed list for the region.
+                        let neighbour_biomes = if derived {
+                            biomes_of((chunk_x + dx, chunk_z + dz))
+                        } else {
+                            biomes.clone()
+                        };
                         // DS_BIOME_FILTER keeps a position only where the biome that holds the feature is the one
                         // actually there, which is the game's own filter. Without it every biome's features run
                         // everywhere, which over-places.
@@ -542,7 +585,7 @@ fn main() {
                             };
                             features.apply_world_biomes_with(
                                 (chunk_x + dx, chunk_z + dz),
-                                &biomes,
+                                &neighbour_biomes,
                                 &mut area,
                                 only.as_deref(),
                                 &biome_at,
@@ -550,7 +593,7 @@ fn main() {
                         } else {
                             features.apply_world_biomes(
                                 (chunk_x + dx, chunk_z + dz),
-                                &biomes,
+                                &neighbour_biomes,
                                 &mut area,
                                 only.as_deref(),
                             );
