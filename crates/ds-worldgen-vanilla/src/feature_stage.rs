@@ -615,6 +615,9 @@ impl FeatureStage {
             cluster_stats::bump(&cluster_stats::REFUSED);
             return;
         }
+        if std::env::var("DS_CLUSTER_ORIGINS").is_ok() {
+            println!("  cluster origin {origin:?}");
+        }
         // The order the game draws them in: height, wetness, density, then a radius for each axis.
         let height = cluster.height.sample(random);
         let wetness = cluster.wetness.sample(random);
