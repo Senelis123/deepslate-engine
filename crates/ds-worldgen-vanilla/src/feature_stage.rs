@@ -1473,7 +1473,11 @@ impl FeatureStage {
                 continue;
             }
             let (tx, ty, tz) = six[random.next_int(6) as usize];
-            self.place_base_block(world, speleothem, (second.0 + tx, second.1 + ty, second.2 + tz));
+            self.place_base_block(
+                world,
+                speleothem,
+                (second.0 + tx, second.1 + ty, second.2 + tz),
+            );
         }
         let taller = random.next_float() < speleothem.chance_of_taller_generation && {
             let next = name_at(world, x, y + step, z);
