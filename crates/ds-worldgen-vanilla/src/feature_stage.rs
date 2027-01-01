@@ -993,7 +993,7 @@ fn sample_height<R: Draw>(provider: &HeightProvider, random: &mut R, anchor: Anc
 ///
 /// This is the game's own order: a stream of positions, each drawn and then handed to the feature before the next
 /// one is drawn. Batching the expansion and placing afterwards draws the same numbers in a different order.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn walk<R: Draw>(
     modifiers: &[Modifier],
     at: usize,
@@ -1192,8 +1192,8 @@ fn sample_int<R: Draw>(provider: &IntProvider, random: &mut R) -> i32 {
 
 /// A normal draw from the two uniforms the game's own `nextGaussian` uses.
 fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
-    let first = f32::from(random.next_float());
-    let second = f32::from(random.next_float());
+    let first = random.next_float();
+    let second = random.next_float();
     let magnitude = (-2.0 * first.max(f32::MIN_POSITIVE).ln()).sqrt();
     let angle = std::f32::consts::TAU * second;
     mean + deviation * magnitude * angle.cos()
