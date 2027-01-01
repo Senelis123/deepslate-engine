@@ -184,6 +184,27 @@ fn main() {
         compare_blocks(&structures, &region, &game);
         return;
     }
+    if std::env::var("DS_STRUCT_FEATURES").is_ok() {
+        let tag_path = pack
+            .parent()
+            .map_or_else(|| pack.clone(), std::path::Path::to_path_buf)
+            .join("tags/worldgen/biome/has_structure/trial_chambers.json");
+        let mut valid_biomes = Vec::new();
+        if let Ok(text) = std::fs::read_to_string(&tag_path)
+            && let Ok(value) = ds_json::parse(&text)
+            && let Some(ds_json::Value::Array(list)) = value.get("values")
+        {
+            for entry in list {
+                if let ds_json::Value::String(name) = entry {
+                    valid_biomes.push(name.clone());
+                }
+            }
+        }
+        let stage = ds_worldgen_vanilla::structure::StructureStage::load(&pack, seed, -64, 320, valid_biomes)
+            .expect("the structure stage");
+        compare_chunks_with_features(&stage, &region, &pack, seed, &game);
+        return;
+    }
     if std::env::var("DS_STRUCT_CHUNKS").is_ok() {
         compare_chunks(&structures, &region, &pack, seed, &game);
         return;
@@ -915,4 +936,246 @@ fn is_structure_block(name: &str) -> bool {
         || name.starts_with("minecraft:oxidized_")
         || name.starts_with("minecraft:weathered_")
         || name.starts_with("minecraft:exposed_")
+}
+
+/// A world the features can write into: a sparse map of positions, with the column tops the ore stage asks for.
+struct FeatureArea {
+    blocks: BTreeMap<(i32, i32, i32), Option<ds_worldgen_vanilla::block_state::BlockState>>,
+    tops: std::cell::RefCell<BTreeMap<(i32, i32), Option<i32>>>,
+}
+
+impl ds_worldgen_vanilla::feature_stage::World for FeatureArea {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
+        self.blocks.get(&(x, y, z)).cloned().flatten()
+    }
+
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &ds_worldgen_vanilla::block_state::BlockState) {
+        self.blocks.insert((x, y, z), Some(state.clone()));
+    }
+
+    fn top(&self, x: i32, z: i32) -> Option<i32> {
+        if let Some(found) = self.tops.borrow().get(&(x, z)) {
+            return *found;
+        }
+        let found = self
+            .blocks
+            .iter()
+            .filter(|((bx, _, bz), state)| {
+                *bx == x && *bz == z && state.is_some()
+            })
+            .map(|((_, by, _), _)| *by)
+            .max();
+        self.tops.borrow_mut().insert((x, z), found);
+        found
+    }
+}
+
+/// The same comparison with the feature stage in it, so the number can be put beside the baseline: the terrain,
+/// the beard and the chamber are written into a three-by-three neighbourhood, the features run over it exactly as
+/// the surface-blocks example runs them, and the centre chunk is compared.
+#[allow(clippy::too_many_lines)]
+fn compare_chunks_with_features(
+    stage: &ds_worldgen_vanilla::structure::StructureStage,
+    region: &PathBuf,
+    pack: &std::path::Path,
+    seed: i64,
+    game: &BTreeMap<(i32, i32), Vec<KeyPiece>>,
+) {
+    use ds_chunk::decode_chunk as decode_sections;
+    use ds_worldgen_vanilla::carver::parse_config;
+    use ds_worldgen_vanilla::carving::CarverGeometry;
+    use ds_worldgen_vanilla::feature_stage::FeatureStage;
+    use ds_worldgen_vanilla::generate::VanillaStages;
+
+    let min_y = stage.structures.min_y;
+    let max_y = stage.structures.max_y;
+    let height = usize::try_from(max_y - min_y).expect("inside the span");
+    let stages = VanillaStages::load(pack, seed).expect("the vanilla stages");
+    let tags = pack
+        .parent()
+        .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
+        .join("tags/block");
+    let mut features = FeatureStage::load(pack, &tags, seed, min_y, max_y).expect("the feature stage");
+    let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
+        concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt").to_owned()
+    });
+    if let Ok(text) = std::fs::read_to_string(&order_path) {
+        features.with_feature_order(ds_worldgen_vanilla::feature_stage::parse_feature_order(&text));
+    }
+    let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
+        .iter()
+        .map(|name| {
+            let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+                .expect("a carver config");
+            let value = ds_json::parse(&text).expect("valid json");
+            let config = parse_config(&value).expect("a readable carver config");
+            (config.probability, CarverGeometry::from(&config))
+        })
+        .collect();
+    let bytes = std::fs::read(region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        decoded.insert((int(root.get("xPos")), int(root.get("zPos"))), sections);
+    }
+    let Some((chunk_x, chunk_z)) = game.keys().next().copied() else {
+        return;
+    };
+    let Some(start) = stage.structures.start_for(
+        chunk_x,
+        chunk_z,
+        &|_, _, _| "minecraft:plains".to_owned(),
+        &|_| true,
+        &|_, _| 0,
+    ) else {
+        return;
+    };
+    let skip_structure = std::env::var("DS_STRUCT_NO_CHAMBER").is_ok();
+    let limit: usize = std::env::var("DS_STRUCT_CHUNK_LIMIT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(usize::MAX);
+    let mut whole = (0_usize, 0_usize);
+    let mut chamber_same = 0_usize;
+    let mut chamber_total = 0_usize;
+    let mut chunks = 0_usize;
+    for (piece_chunk_x, piece_chunk_z) in start_chunks(&start).into_iter().take(limit) {
+        let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
+            continue;
+        };
+        // The neighbourhood the features reach into, with the chamber already in it: a feature in a neighbour
+        // writes into the centre chunk, and the ore stage reads the blocks the chamber left.
+        let mut area = FeatureArea {
+            blocks: BTreeMap::new(),
+            tops: std::cell::RefCell::new(BTreeMap::new()),
+        };
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                let neighbour = (piece_chunk_x + dx, piece_chunk_z + dz);
+                let (mask, _) = stages.mask(neighbour, &carvers);
+                let starts = stage.starts_near([neighbour.0, neighbour.1], &|_, _, _| {
+                    "minecraft:plains".to_owned()
+                });
+                let beard = if skip_structure {
+                    None
+                } else {
+                    stage.beard(&starts, [neighbour.0, neighbour.1])
+                };
+                let mut blocks = stages.blocks_with_beard(neighbour, Some(&mask), beard.as_ref());
+                let bbox = BBox {
+                    min_x: neighbour.0 * 16,
+                    min_y,
+                    min_z: neighbour.1 * 16,
+                    max_x: neighbour.0 * 16 + 15,
+                    max_y: max_y - 1,
+                    max_z: neighbour.1 * 16 + 15,
+                };
+                let mut random = ds_noise::legacy::LegacyRandom::new(0);
+                {
+                    let mut world = ds_worldgen_vanilla::feature_stage::ChunkWorld {
+                        blocks: &mut blocks,
+                        chunk: neighbour,
+                        min_y,
+                        height,
+                    };
+                    if !skip_structure {
+                        stage.place(&mut world, &starts, &bbox, &mut random);
+                    }
+                }
+                for z in 0..16_i32 {
+                    for x in 0..16_i32 {
+                        for y in min_y..max_y {
+                            let at = ((z as usize) * 16 + x as usize) * height
+                                + usize::try_from(y - min_y).expect("inside the span");
+                            area.blocks.insert(
+                                (neighbour.0 * 16 + x, y, neighbour.1 * 16 + z),
+                                blocks[at].clone(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        // Every biome the centre chunk holds, which is what the game decorates with.
+        let mut biomes: Vec<String> = Vec::new();
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                let name = stages.biome_at(piece_chunk_x * 16 + x, 0, piece_chunk_z * 16 + z);
+                if !biomes.contains(&name) {
+                    biomes.push(name);
+                }
+            }
+        }
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                features.apply_world_biomes(
+                    (piece_chunk_x + dx, piece_chunk_z + dz),
+                    &biomes,
+                    &mut area,
+                    None,
+                );
+            }
+        }
+        let mut chunk_whole = (0_usize, 0_usize);
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                for y in min_y..max_y {
+                    let Some(section) = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                    else {
+                        continue;
+                    };
+                    let theirs = section.state_at(x, y & 15, z).name.clone();
+                    let ours = area
+                        .blocks
+                        .get(&(piece_chunk_x * 16 + x, y, piece_chunk_z * 16 + z))
+                        .cloned()
+                        .flatten()
+                        .map_or_else(|| "minecraft:air".to_owned(), |state| state.name().to_owned());
+                    let same = ours == theirs
+                        || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
+                        || (theirs == "minecraft:air" && ours == "minecraft:cave_air");
+                    if is_structure_block(&theirs) || is_structure_block(&ours) {
+                        chamber_total += 1;
+                        if ours == theirs {
+                            chamber_same += 1;
+                        }
+                    }
+                    if same {
+                        chunk_whole.0 += 1;
+                        whole.0 += 1;
+                    } else {
+                        chunk_whole.1 += 1;
+                        whole.1 += 1;
+                    }
+                }
+            }
+        }
+        chunks += 1;
+        println!(
+            "chunk ({piece_chunk_x},{piece_chunk_z}): {:.2}% of {} blocks",
+            if chunk_whole.0 + chunk_whole.1 == 0 {
+                0.0
+            } else {
+                100.0 * chunk_whole.0 as f64 / (chunk_whole.0 + chunk_whole.1) as f64
+            },
+            chunk_whole.0 + chunk_whole.1
+        );
+    }
+    println!(
+        "chunks: {chunks}, whole {:.2}% of {} blocks, chamber blocks {chamber_same} of {chamber_total}",
+        if whole.0 + whole.1 == 0 {
+            0.0
+        } else {
+            100.0 * whole.0 as f64 / (whole.0 + whole.1) as f64
+        },
+        whole.0 + whole.1
+    );
 }
