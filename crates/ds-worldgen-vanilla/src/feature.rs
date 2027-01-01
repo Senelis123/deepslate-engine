@@ -803,7 +803,9 @@ impl Tree {
             .and_then(ds_json::Value::as_str)
             .unwrap_or_default();
         if placer_type != "minecraft:straight_trunk_placer" {
-            return Err(format!("{placer_type} is not a trunk placer this reads yet"));
+            return Err(format!(
+                "{placer_type} is not a trunk placer this reads yet"
+            ));
         }
         let number = |at: &ds_json::Value, field: &str| -> Result<i32, String> {
             at.get(field)
@@ -1282,7 +1284,8 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
                     .get("feature")
                     .and_then(ds_json::Value::as_str)
                     .ok_or_else(|| {
-                        "a random selector entry is written inline, which this does not read yet".to_owned()
+                        "a random selector entry is written inline, which this does not read yet"
+                            .to_owned()
                     })?;
                 out.push(RandomEntry {
                     chance: chance as f32,

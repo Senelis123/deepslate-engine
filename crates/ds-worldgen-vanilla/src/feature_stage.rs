@@ -839,7 +839,8 @@ impl FeatureStage {
                 if std::env::var("DS_TREE_DEBUG").is_ok() {
                     println!(
                         "  predicate at {at:?} below {below:?} dirt {}",
-                        below.as_deref()
+                        below
+                            .as_deref()
                             .is_some_and(|name| self.tags.contains("minecraft:dirt", name))
                     );
                 }
