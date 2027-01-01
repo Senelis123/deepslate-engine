@@ -574,13 +574,17 @@ the two tips met, and the column builder the single speleothem already had. It w
 not from a decompiler: the 26.4.1 class does not match the 26.3 source that is published, in the height deviation's
 type, in where the height comes from, and in how a merged tip is decided.
 
-What it measures today, in the region the comparison counts: 38 `dripstone_block` against the game's 24 and 10
-`pointed_dripstone` against the game's 8, but only 1 and 0 of those in the same place. That region is the world
-outside the trial-chamber boxes, which the comparison skips because the chambers are not implemented: it holds
-about four per cent of the game's dripstone, so the ratio is a signal and not a verdict. So the counts are the
-right order of magnitude and the placement is not yet the game's. Some of that residual is the feature and some of it is
-the cave it grows in - a column is one to three blocks wide, so a cave floor one block off moves every tip in the
-chunk - and separating the two is the next piece of work rather than something this number can tell us.
+It was also not running at all until late in the night: the stage loads a placed feature only when its configured
+feature is one it can place, and this type was missing from that list, so every measurement of it was really a
+measurement of the single-speleothem feature. With the type let through, and with the reader taking
+`replaceable_blocks` as a tag or a list (the ice version of the feature writes an empty list), it places.
+
+What it measures today, over the 25 compared chunks with the trial-chamber boxes included: 2810 `dripstone_block`
+against the game's 575 and 235 `pointed_dripstone` against 123, with 100 and 9 in the same place. The counters say
+where that comes from: 1945 clusters are asked to place, 1857 are refused because the origin is neither air nor
+water, and the 88 that survive write about 280 base blocks each where the game writes 23 a chunk. So the gate is
+passing about five times as often as the game's, and the next thing to measure is the biome map that sits above it,
+not the cluster itself.
 
 The comparison counts dripstone at all only since the two names went into its watched list; before that a cluster
 could place nothing, or twice what the game places, and the report read the same.
