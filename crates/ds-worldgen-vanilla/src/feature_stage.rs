@@ -38,6 +38,58 @@ pub struct FeatureStage {
     max_y: i32,
 }
 
+/// Read the placed features a `random_selector` names, and the configured features they place.
+///
+/// A selector names placed features, and those are not reachable from any biome: they are read in a second pass so
+/// that a tree's own `spruce_checked` placement (its sapling check) runs where the game runs it. One pass is enough
+/// because a tree does not select another tree.
+fn load_nested_placed(
+    placed: &mut BTreeMap<String, PlacedFeature>,
+    features: &mut BTreeMap<String, Vec<Feature>>,
+    placed_json: &BTreeMap<String, ds_json::Value>,
+    configured: &BTreeMap<String, ds_json::Value>,
+) {
+    let mut nested: BTreeSet<String> = BTreeSet::new();
+    for parsed in placed.values() {
+        let Some(list) = features.get(&parsed.feature) else {
+            continue;
+        };
+        for feature in list {
+            if let Feature::RandomSelector { entries, default } = feature {
+                for entry in entries {
+                    nested.insert(entry.feature.clone());
+                }
+                if let Some(default) = default {
+                    nested.insert(default.clone());
+                }
+            }
+        }
+    }
+    for id in nested {
+        if placed.contains_key(&id) {
+            continue;
+        }
+        let Some(value) = placed_json.get(&id) else {
+            continue;
+        };
+        let Ok(parsed) = PlacedFeature::parse(value) else {
+            continue;
+        };
+        let Some(list) = configured.get(&parsed.feature) else {
+            continue;
+        };
+        if !is_ore(list) {
+            continue;
+        }
+        if !features.contains_key(&parsed.feature)
+            && let Ok(found) = parse_configured(list)
+        {
+            features.insert(parsed.feature.clone(), found);
+        }
+        placed.insert(id, parsed);
+    }
+}
+
 /// One feature's position as it moves through the modifiers.
 type Position = (i32, i32, i32);
 
@@ -247,48 +299,7 @@ impl FeatureStage {
                 Err(error) => return Err(format!("{name}: {error}")),
             }
         }
-        // A selector names placed features, and those are not reachable from any biome: they are read here, in a
-        // second pass, so that a tree's own `spruce_checked` placement (its sapling check) runs where the game
-        // runs it. One pass is enough because a tree does not select another tree.
-        let mut nested: BTreeSet<String> = BTreeSet::new();
-        for parsed in placed.values() {
-            let Some(list) = features.get(&parsed.feature) else {
-                continue;
-            };
-            for feature in list {
-                if let Feature::RandomSelector { entries, default } = feature {
-                    for entry in entries {
-                        nested.insert(entry.feature.clone());
-                    }
-                    if let Some(default) = default {
-                        nested.insert(default.clone());
-                    }
-                }
-            }
-        }
-        for id in nested {
-            if placed.contains_key(&id) {
-                continue;
-            }
-            let Some(value) = placed_json.get(&id) else {
-                continue;
-            };
-            let Ok(parsed) = PlacedFeature::parse(value) else {
-                continue;
-            };
-            let Some(list) = configured.get(&parsed.feature) else {
-                continue;
-            };
-            if !is_ore(list) {
-                continue;
-            }
-            if !features.contains_key(&parsed.feature)
-                && let Ok(found) = parse_configured(list)
-            {
-                features.insert(parsed.feature.clone(), found);
-            }
-            placed.insert(id, parsed);
-        }
+        load_nested_placed(&mut placed, &mut features, &placed_json, &configured);
         let mut biomes = BTreeMap::new();
         for path in json_files(&pack.join("biome"))? {
             let name = id_for(&pack.join("biome"), &path);
@@ -643,7 +654,7 @@ impl FeatureStage {
                 Feature::SpeleothemCluster(cluster) => {
                     self.place_speleothem_cluster(cluster, position, world, random);
                 }
-                Feature::Tree(tree) => self.place_tree(tree, position, world, random),
+                Feature::Tree(tree) => Self::place_tree(tree, position, world, random),
                 Feature::Selector(entries) => {
                     if entries.is_empty() {
                         continue;
@@ -745,7 +756,6 @@ impl FeatureStage {
     /// `two_layers_feature_size` space check (a tree here grows through anything above it) and the leaf distance
     /// flood fill (the leaves carry the pack's own `distance`, not the distance to the trunk).
     fn place_tree<R: Draw, W: World>(
-        &self,
         tree: &Tree,
         origin: Position,
         world: &mut W,
