@@ -474,6 +474,11 @@ impl FeatureStage {
                     .unwrap_or(index);
                 let feature_seed = seed_override
                     .unwrap_or(decoration_seed + index as i64 + 10_000 * step_index as i64);
+                if std::env::var("DS_FEATURE_SEED").is_ok() && id.contains("dripstone") {
+                    println!(
+                        "  {id} step {step_index} index {index} seed {feature_seed} for chunk {chunk:?}"
+                    );
+                }
                 let mut random = R::from_seed(feature_seed);
                 if std::env::var("DS_ORE_DEBUG").is_ok() {
                     println!("  {id} modifiers {:?}", placed.modifiers);
