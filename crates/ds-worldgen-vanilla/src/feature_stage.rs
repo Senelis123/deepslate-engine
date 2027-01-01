@@ -677,6 +677,10 @@ impl FeatureStage {
                     Ok(text) if id.contains("trees_taiga") => text.parse().unwrap_or(index),
                     _ => index,
                 };
+                let index = match std::env::var("DS_CLUSTER_INDEX") {
+                    Ok(text) if id.contains("dripstone_cluster") => text.parse().unwrap_or(index),
+                    _ => index,
+                };
                 let step_for_seed = match std::env::var("DS_TREE_STEP") {
                     Ok(text) if id.contains("trees_taiga") => text.parse().unwrap_or(step_index),
                     _ => step_index,

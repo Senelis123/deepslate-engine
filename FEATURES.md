@@ -874,3 +874,15 @@ often, and neither is visible from here: `chance_of_speleothem` is already the j
 clamped map, and it returns one for every column three or more blocks from the cluster's edge, which is most of them.
 That, together with only 93 of our 913 base blocks landing where the game has one, says the clusters themselves are
 standing in the wrong places rather than writing too much, which is the same shape of problem the trees have.
+
+**The ores are placed perfectly and the dripstone is not, and the difference is the biome at its own height.** Chunk
+(0,0), one run: copper ore 54 against the game's 54 with **100% of ours in the same place**, iron 21 against 21 with
+100%, coal 21 against 43 with 100% of ours where the game has one (so the coal count is a separate, countable bug: half
+the veins are missing). Dripstone: ours 6 against the game's 16, **none of them in the same place**. So the feature
+stream, the seeds, the modifiers and the world are all right for step 6, and the dripstone cluster is wrong in the one
+thing the ores never ask: the biome filter at the position's own height. The cluster's placement is a count, a square,
+a height range from the bottom of the world to 256, and the biome filter, so its positions are spread over the whole
+column and only the ones inside `dripstone_caves` survive. Our biome map is only ever verified at the surface
+(`DS_BIOME_DIFF`), and the key stores its biomes at every quart height: `examples/biomedump` writes them, one line per
+quart, `cx cz quartX quartY quartZ name`. Comparing those two at a cluster's y is the next measurement, and it is the
+same measurement the trees need.
