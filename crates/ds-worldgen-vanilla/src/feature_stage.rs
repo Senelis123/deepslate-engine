@@ -658,49 +658,51 @@ impl FeatureStage {
         }
         // The pool is rolled before either speleothem, and a pool that lands moves the floor down one.
         if random.next_float() < wetness {
-            if let Some(floor_y) = floor {
-                if self.can_place_pool(cluster, world, (x, floor_y, z)) {
-                    world.set(
-                        x,
-                        floor_y,
-                        z,
-                        &BlockState::new("minecraft:water".to_owned()),
-                    );
-                    floor = Some(floor_y - 1);
-                }
+            if let Some(floor_y) = floor
+                && self.can_place_pool(cluster, world, (x, floor_y, z))
+            {
+                world.set(
+                    x,
+                    floor_y,
+                    z,
+                    &BlockState::new("minecraft:water".to_owned()),
+                );
+                floor = Some(floor_y - 1);
             }
         }
         // Both coins are drawn whether or not there is anything to grow them from, so the stream stays aligned.
         let want_stalactite = random.next_double() < chance;
         let mut stalactite = 0;
-        if let Some(ceiling_y) = ceiling {
-            if want_stalactite && name_at(world, x, ceiling_y, z) != "minecraft:lava" {
-                let thickness = cluster.speleothem_block_layer_thickness.sample(random);
-                self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
-                let mut max_height = cluster_height;
-                if let Some(floor_y) = floor {
-                    max_height = cluster_height.min(ceiling_y - floor_y);
-                }
-                stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
+        if let Some(ceiling_y) = ceiling
+            && want_stalactite
+            && name_at(world, x, ceiling_y, z) != "minecraft:lava"
+        {
+            let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+            self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
+            let mut max_height = cluster_height;
+            if let Some(floor_y) = floor {
+                max_height = cluster_height.min(ceiling_y - floor_y);
             }
+            stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
         }
         let want_stalagmite = random.next_double() < chance;
         let mut stalagmite = 0;
-        if let Some(floor_y) = floor {
-            if want_stalagmite && name_at(world, x, floor_y, z) != "minecraft:lava" {
-                let thickness = cluster.speleothem_block_layer_thickness.sample(random);
-                self.replace_with_base(cluster, world, (x, floor_y, z), thickness, -1);
-                stalagmite = if ceiling.is_some() {
-                    let difference = random_between_inclusive(
-                        random,
-                        -cluster.max_stalagmite_stalactite_height_diff,
-                        cluster.max_stalagmite_stalactite_height_diff,
-                    );
-                    (stalactite + difference).max(0)
-                } else {
-                    cluster.height_of_column(random, dx, dz, density, cluster_height)
-                };
-            }
+        if let Some(floor_y) = floor
+            && want_stalagmite
+            && name_at(world, x, floor_y, z) != "minecraft:lava"
+        {
+            let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+            self.replace_with_base(cluster, world, (x, floor_y, z), thickness, -1);
+            stalagmite = if ceiling.is_some() {
+                let difference = random_between_inclusive(
+                    random,
+                    -cluster.max_stalagmite_stalactite_height_diff,
+                    cluster.max_stalagmite_stalactite_height_diff,
+                );
+                (stalactite + difference).max(0)
+            } else {
+                cluster.height_of_column(random, dx, dz, density, cluster_height)
+            };
         }
         // A height is only as tall as the room in front of it.
         if let Some(ceiling_y) = ceiling {
@@ -1145,7 +1147,7 @@ impl Draw for Xoroshiro {
     }
     fn next_boolean(&mut self) -> bool {
         // One whole generator output, keeping its top bit, which is the game's `nextBoolean` on this source.
-        (self.next_long() as u64) >> 63 != 0
+        self.next_long() >> 63 != 0
     }
     fn next_gaussian(&mut self) -> f64 {
         // The bare source holds no gaussian state, so the draw is built from its own doubles and nothing is
