@@ -681,9 +681,8 @@ impl FeatureStage {
                     Ok(text) if id.contains("trees_taiga") => text.parse().unwrap_or(step_index),
                     _ => step_index,
                 };
-                let feature_seed = seed_override.unwrap_or(
-                    decoration_seed + index as i64 + 10_000 * step_for_seed as i64,
-                );
+                let feature_seed = seed_override
+                    .unwrap_or(decoration_seed + index as i64 + 10_000 * step_for_seed as i64);
                 let seed_filter = std::env::var("DS_FEATURE_SEED_ID").ok();
                 let wanted = seed_filter
                     .as_deref()
