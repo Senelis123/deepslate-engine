@@ -815,6 +815,7 @@ impl FeatureStage {
                 return;
             }
             world.set(x, cursor, z, &BlockState::new(cluster.base_block.clone()));
+            cluster_stats::bump(&cluster_stats::BASE_WRITTEN);
         }
     }
 
@@ -1238,6 +1239,8 @@ pub mod cluster_stats {
     pub static WRITTEN: AtomicUsize = AtomicUsize::new(0);
     /// Clusters refused because the origin was neither air nor water, which is the game's own gate.
     pub static REFUSED: AtomicUsize = AtomicUsize::new(0);
+    /// Base blocks written under and over the columns.
+    pub static BASE_WRITTEN: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1246,7 +1249,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 8] {
+    pub fn read() -> [usize; 9] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1256,6 +1259,7 @@ pub mod cluster_stats {
             STALAGMITES.load(Ordering::Relaxed),
             WRITTEN.load(Ordering::Relaxed),
             REFUSED.load(Ordering::Relaxed),
+            BASE_WRITTEN.load(Ordering::Relaxed),
         ]
     }
 }
