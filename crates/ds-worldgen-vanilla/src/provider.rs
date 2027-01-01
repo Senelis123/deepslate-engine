@@ -29,6 +29,17 @@ pub enum FloatProvider {
         /// How wide the flat top is.
         plateau: f32,
     },
+    /// A value drawn from a normal curve, then clamped into the range. The dripstone cluster's wetness is one.
+    ClampedNormal {
+        /// The middle of the curve.
+        mean: f32,
+        /// How wide the curve is.
+        deviation: f32,
+        /// The lowest value the clamp allows.
+        min: f32,
+        /// The highest value the clamp allows.
+        max: f32,
+    },
 }
 
 impl FloatProvider {
@@ -43,6 +54,12 @@ impl FloatProvider {
                 let slope = range - half;
                 min + random.next_float() * slope + random.next_float() * half
             }
+            FloatProvider::ClampedNormal {
+                mean,
+                deviation,
+                min,
+                max,
+            } => (mean + random.next_gaussian() as f32 * deviation).clamp(min, max),
         }
     }
 }
@@ -50,6 +67,8 @@ impl FloatProvider {
 /// A distribution of integers, with both ends included.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IntProvider {
+    /// One value, always, and it costs no draw.
+    Constant(i32),
     /// Any value in the range, evenly.
     Uniform {
         /// The lowest value.
@@ -77,6 +96,7 @@ impl IntProvider {
     /// Draw a value.
     pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
         match *self {
+            IntProvider::Constant(value) => value,
             IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
             IntProvider::VeryBiasedToBottom { min, max } => {
                 let width = max - min + 1;
@@ -234,4 +254,26 @@ mod tests {
             assert!((-56..=180).contains(&height), "{height}");
         }
     }
+    /// The clamped normal against the game: the dripstone cluster's wetness field, five draws from
+    /// `LegacyRandomSource(12345L)` with mean 0.1, deviation 0.3, clamped to 0.1..0.9, taken from the running
+    /// 26.4.1 server jar. Two of the five land below the floor and come back as the floor itself.
+    #[test]
+    fn the_clamped_normal_is_the_games() {
+        let wetness = FloatProvider::ClampedNormal {
+            mean: 0.1,
+            deviation: 0.3,
+            min: 0.1,
+            max: 0.9,
+        };
+        let expected = [0x3dcc_cccd_u32, 0x3e8d_9575, 0x3ec4_efb9, 0x3dcc_cccd, 0x3dcc_cccd];
+        let mut random = LegacyRandom::new(12_345);
+        for (draw, bits) in expected.into_iter().enumerate() {
+            assert_eq!(
+                wetness.sample(&mut random).to_bits(),
+                bits,
+                "wetness draw {draw}"
+            );
+        }
+    }
+
 }
