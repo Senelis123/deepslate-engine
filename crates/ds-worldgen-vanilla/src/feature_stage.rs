@@ -1234,10 +1234,10 @@ impl FeatureStage {
         {
             let thickness = cluster.speleothem_block_layer_thickness.sample(random);
             self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
-            let mut max_height = cluster_height;
-            if let Some(floor_y) = floor {
-                max_height = cluster_height.min(ceiling_y - floor_y);
-            }
+            // The column's own height does not cap the draw: `getMaxHeightForThisColumn` only clamps to the
+            // column when the placement mode is not `floor_and_ceiling`, and the pack's mode is the default one.
+            // The room in front of the column caps it later, in `available_height`.
+            let max_height = cluster_height;
             if max_height <= 1 {
                 cluster_stats::bump(&cluster_stats::TIGHT);
             }
@@ -2256,7 +2256,9 @@ fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
 /// game's `Column.scan`, once down for a floor and once up for a ceiling.
 fn scan_column<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, range: i32) -> Option<i32> {
     let mut cursor = y;
-    for _ in 0..=range {
+    // The game moves at most `range - 1` steps from the origin before it tests the target, so the furthest
+    // position it can call a floor or a ceiling is `origin + range - 1`.
+    for _ in 0..range {
         if is_empty_or_water(&name_at(world, x, cursor, z)) {
             cursor += step;
         } else {
