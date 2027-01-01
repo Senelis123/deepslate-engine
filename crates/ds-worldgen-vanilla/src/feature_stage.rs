@@ -792,11 +792,12 @@ impl FeatureStage {
         for index in 0..thickness {
             let cursor = y + step * index;
             let name = name_at(world, x, cursor, z);
-            if cluster.may_replace(&self.tags, &name) {
-                world.set(x, cursor, z, &BlockState::new(cluster.base_block.clone()));
-            } else if index > 0 {
-                break;
+            // The game stops at the first block it may not replace, so a patch never reaches past stone it
+            // cannot take: `placeBaseBlockIfPossible` returns false and `replaceBlocksWithBaseBlocks` returns.
+            if !cluster.may_replace(&self.tags, &name) {
+                return;
             }
+            world.set(x, cursor, z, &BlockState::new(cluster.base_block.clone()));
         }
     }
 
