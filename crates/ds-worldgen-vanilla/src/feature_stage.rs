@@ -178,9 +178,13 @@ fn free_height<W: World>(tree: &Tree, origin: Position, height: i32, world: &W) 
         };
         for dx in -size..=size {
             for dz in -size..=size {
-                let open = world
-                    .state(x + dx, y + row, z + dz)
-                    .is_none_or(|state| replaceable_by_tree(state.name()));
+                // A log is free to the game's `TrunkPlacer.isFree`, which counts air, the pack's
+                // replaceable-by-trees blocks and anything in the `minecraft:logs` tag. Treating another tree's
+                // trunk as an obstacle is what made this check reject trees the game keeps.
+                let open = world.state(x + dx, y + row, z + dz).is_none_or(|state| {
+                    let name = state.name();
+                    replaceable_by_tree(name) || is_log(name)
+                });
                 if !open {
                     return row - 2;
                 }
@@ -188,6 +192,19 @@ fn free_height<W: World>(tree: &Tree, origin: Position, height: i32, world: &W) 
         }
     }
     height
+}
+
+/// Whether a block is a log, which the game's trunk space check lets a tree grow through.
+fn is_log(state: &str) -> bool {
+    matches!(
+        state.rsplit_once(':').map(|(_, name)| name),
+        Some(
+            name
+        ) if name.ends_with("_log")
+            || name.ends_with("_wood")
+            || name.ends_with("_stem")
+            || name.ends_with("_hyphae")
+    )
 }
 
 /// Whether a tree may write over a block: air, or a block the pack lets a tree replace. The game's `validTreePos`.

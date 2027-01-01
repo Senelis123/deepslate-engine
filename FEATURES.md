@@ -783,3 +783,9 @@ already spent. With the check in, chunk (8,4) reads 98.97% of the whole chunk an
 is worse than the 98.82% / 64.89% without it and worse than the 99.01% / 64.26% without any tree. The likely reason
 is that our `replaceable_by_tree` is not the game's `TrunkPlacer.isFree`, so the check rejects trees the game keeps;
 that is the next thing to read from the jar. The gate stays shut.
+
+**The space check's log rule, read from the jar.** `TrunkPlacer.isFree` is `validTreePos` or a block in
+`minecraft:logs`: a tree may grow through another tree's trunk. Treating a log as an obstacle was the first
+suspicion for what the space check was rejecting, and with the rule in the measurement did not move at all - chunk
+(8,4) still 98.97% whole and 64.21% surface - so in this chunk the check is rejecting trees for another reason and
+the log rule is not it. The gate stays shut.
