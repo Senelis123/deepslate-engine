@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, HeightmapKind, IntProvider,
-    Foliage, Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
+    BiomeFeatures, BlockPredicate, Count, Feature, Foliage, HeightProvider, HeightmapKind,
+    IntProvider, Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
     parse_configured,
 };
 use crate::provider::AnchorContext;
@@ -795,7 +795,11 @@ impl FeatureStage {
             Foliage::Spruce(spruce) => {
                 let foliage_height = (height - sample_int(&spruce.trunk_height, random)).max(4);
                 let radius_cap = sample_int(&spruce.radius, random);
-                (foliage_height, radius_cap, sample_int(&spruce.offset, random))
+                (
+                    foliage_height,
+                    radius_cap,
+                    sample_int(&spruce.offset, random),
+                )
             }
             Foliage::Pine(pine) => {
                 let foliage_height = sample_int(&pine.height, random);
