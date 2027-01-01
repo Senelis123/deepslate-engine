@@ -164,6 +164,11 @@ pub fn stops_motion(state: &str) -> bool {
     )
 }
 
+/// Whether a tree may write over a block: air, or a block the pack lets a tree replace. The game's `validTreePos`.
+fn replaceable_by_tree(state: &str) -> bool {
+    !stops_motion(state) && !matches!(state, "minecraft:water" | "minecraft:lava")
+}
+
 /// One chunk's blocks as a [`World`]: the layout the generator returns, `(z * 16 + x) * height + (y - min_y)`.
 #[derive(Debug)]
 pub struct ChunkWorld<'a> {
@@ -783,15 +788,20 @@ impl FeatureStage {
         let height = tree.trunk.base_height
             + random.next_int((tree.trunk.height_rand_a + 1) as u32) as i32
             + random.next_int((tree.trunk.height_rand_b + 1) as u32) as i32;
+        // The order of the draws is the game's: the trunk's height, then the crown's height, then the crown's
+        // radius, and only when the crown is placed its offset. A tree that drew the offset before the radius put
+        // every tree after it in the chunk somewhere else.
         let foliage_height = (height - sample_int(&tree.foliage.trunk_height, random)).max(4);
-        let offset = sample_int(&tree.foliage.offset, random);
         let radius_cap = sample_int(&tree.foliage.radius, random);
+        let offset = sample_int(&tree.foliage.offset, random);
         let (x, y, z) = origin;
+        // The ground under the trunk becomes the pack's soil: the game replaces it whenever the block there is
+        // not air or a plant, which is every grass block a taiga tree stands on.
         if let Some(soil) = &tree.below_trunk {
-            let open = world
+            let valid = world
                 .state(x, y - 1, z)
-                .is_none_or(|state| !stops_motion(state.name()));
-            if open {
+                .is_none_or(|state| replaceable_by_tree(state.name()));
+            if !valid {
                 world.set(x, y - 1, z, &BlockState::new(soil.clone()));
             }
         }
@@ -813,17 +823,16 @@ impl FeatureStage {
             let dy = row - (y + height);
             for dx in -radius..=radius {
                 for dz in -radius..=radius {
-                    // The far corners are the game's `shouldSkipLocation`: a coin, and always on the top row.
-                    if dx.abs() == radius
-                        && dz.abs() == radius
-                        && (random.next_int(2) == 0 || dy == 0)
-                    {
+                    // The far corners are the spruce's own `shouldSkipLocation`: both offsets at the radius, and
+                    // only when the radius is positive. It draws nothing, and a crown that drew a coin here moved
+                    // every later position in the chunk.
+                    if dx.abs() == radius && dz.abs() == radius && radius > 0 {
                         continue;
                     }
                     let (leaf_x, leaf_z) = (x + dx, z + dz);
                     let open = world
                         .state(leaf_x, row, leaf_z)
-                        .is_none_or(|state| !stops_motion(state.name()));
+                        .is_none_or(|state| replaceable_by_tree(state.name()));
                     if open {
                         world.set(leaf_x, row, leaf_z, &leaf);
                     }

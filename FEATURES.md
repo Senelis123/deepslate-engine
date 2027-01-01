@@ -748,3 +748,19 @@ chunk. There are two known places ours draws differently, and they are the next 
 draws are never taken where the game takes them; and our crown draws its corner coin in a loop whose count depends on
 the row rule, which is the mapping the notes leave open. Until both match the game's draw for draw, the positions
 cannot line up however right the geometry is.
+
+**The draw order was wrong, the corner coin was wrong, and the trees are still in the wrong columns.** With the
+spruce's own corner rule in (both offsets at the radius, only when the radius is positive, and no random draw at
+all), the offset sampled where the game samples it (after the radius, not before), and the soil under the trunk
+written where the block there is not air or a tree-replaceable block, chunk (8,4) reads 98.75% of the whole chunk
+and **64.65% of the surface band**: the band is 0.39 points better than without the tree, and the whole chunk is
+0.26 worse. Both numbers are recorded here and the gate in `is_ore()` is shut, so the default measurement is the
+99.01% / 64.26% one.
+
+The bytecode is now read exactly rather than remembered, and the reading is in the parity notes: `javap` is
+reachable with `java --add-modules jdk.jdeps com.sun.tools.javap.Main`, and it settles the draw order in
+`TreeFeature.doPlace`, the spruce's corner rule, `placeLeavesRow`'s bounds, `tryPlaceLeaf`'s air-or-replaceable test,
+and `StraightTrunkPlacer`'s soil rule. Our trees in chunk (8,4) sit at (137,71) (135,74) (143,65) (139,72) (142,65)
+(128,68) (128,65) (138,73) (142,75) where the game's log columns are (129,76) (132,66) (135,75) (136,71) (139,70)
+(141,75): close, never equal. What is left to match is the pine (its configured feature is not read, so its draws are
+never taken), the `getMaxFreeTreeHeight` space check, and the attachment's offset values.
