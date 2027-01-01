@@ -722,10 +722,10 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
-        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
-        // spruce and the pine both in, chunk (8,4) reads 98.82% of the whole chunk against 99.01% without them,
-        // and 64.89% of the surface band against 64.26%: the crowns are closer, and the trunks still stand in
-        // columns the game does not have one in, so the gate stays shut until the positions line up.
+        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The whole
+        // chain is in now - spruce, pine, the crown rules, the soil under the trunk and the two-layer space check -
+        // and chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band against 99.01% and 64.26%
+        // without any tree. The trunks still stand in columns the game has none in, so the gate stays shut.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -805,6 +805,12 @@ pub struct Tree {
     pub foliage: Foliage,
     /// The block placed under the trunk when the ground is not soil: `soil_beneath_tree` is dirt.
     pub below_trunk: Option<String>,
+    /// The two-layer size check: the square the trunk needs below this height, and above it.
+    pub limit: i32,
+    /// The square below the limit.
+    pub lower_size: i32,
+    /// The square at and above the limit.
+    pub upper_size: i32,
 }
 
 impl Tree {
@@ -887,7 +893,20 @@ impl Tree {
                 "minecraft:soil_beneath_tree" => "minecraft:dirt".to_owned(),
                 other => other.to_owned(),
             });
+        let size = kind("minimum_size")?;
+        let size_type = size
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        if size_type != "minecraft:two_layers_feature_size" {
+            return Err(format!(
+                "{size_type} is not a feature size this reads yet"
+            ));
+        }
         Ok(Self {
+            limit: number(size, "limit")?,
+            lower_size: number(size, "lower_size").unwrap_or(1),
+            upper_size: number(size, "upper_size")?,
             trunk_block: block(trunk_state),
             trunk_axis,
             foliage_block: block(kind("foliage_provider")?),

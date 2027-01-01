@@ -807,7 +807,32 @@ impl FeatureStage {
                 (foliage_height, radius_cap, sample_int(&pine.offset, random))
             }
         };
+        // The space check: the game walks every row the trunk could occupy, asks the size at that row, and stops at
+        // the first block a tree could not stand in. A tree that does not fit is not placed at all, and its draws
+        // are already spent, which is why this runs after the sampling.
         let (x, y, z) = origin;
+        let mut free = height;
+        'rows: for row in 0..=height + 1 {
+            let size = if row < tree.limit {
+                tree.lower_size
+            } else {
+                tree.upper_size
+            };
+            for dx in -size..=size {
+                for dz in -size..=size {
+                    let open = world
+                        .state(x + dx, y + row, z + dz)
+                        .is_none_or(|state| replaceable_by_tree(state.name()));
+                    if !open {
+                        free = row - 2;
+                        break 'rows;
+                    }
+                }
+            }
+        }
+        if free < height {
+            return;
+        }
         // The ground under the trunk becomes the pack's soil: the game replaces it whenever the block there is
         // not air or a plant, which is every grass block a taiga tree stands on.
         if let Some(soil) = &tree.below_trunk {

@@ -774,3 +774,12 @@ narrow: our trunks stand in columns the game has none in, so the extra logs and 
 canopy earns. The two suspects left are the `getMaxFreeTreeHeight` space check, which truncates a trunk when
 something is above it and so changes the crown with it, and the attachment's `foliageHeightOffset` and
 `radiusOffsetXZ` values.
+
+**The space check is in, read from the jar, and it takes the trees back out again.** `getMaxFreeTreeHeight` walks
+every row the trunk could occupy, asks `TwoLayersFeatureSize.getSizeAtHeight` for the square at that row (the lower
+size below the limit, the upper size at and above it), and stops at the first block a tree cannot stand in, returning
+that row less two. A tree that comes back shorter than its drawn height is not placed at all, and its draws are
+already spent. With the check in, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band, which
+is worse than the 98.82% / 64.89% without it and worse than the 99.01% / 64.26% without any tree. The likely reason
+is that our `replaceable_by_tree` is not the game's `TrunkPlacer.isFree`, so the check rejects trees the game keeps;
+that is the next thing to read from the jar. The gate stays shut.
