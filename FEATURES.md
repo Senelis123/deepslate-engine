@@ -899,3 +899,30 @@ being dropped because the biome there is not `dripstone_caves`. The ores never a
 
 The fix is the 3D biome selection: the cave biomes are chosen from the same noise router the terrain uses, and until
 this generator answers them, every cave feature will keep placing nothing.
+
+**Correction to the section above, and the first real number for the cave biomes.** Measured over the whole column set
+of chunk (0,0) - 1513 cells where our biome map and the key both answer - this generator is right on 1431 of them,
+94.6%, and wrong on 82. So the biome map is not missing the cave biomes everywhere: it is wrong in the cave band
+(y = 30, 160 of 208 columns, key `dripstone_caves` against our `snowy_plains`) and right at y = -20, 0 and 50.
+
+Recomputing the choice offline from the six axes this generator prints (`biome-grid` with `DS_CLIMATE=1`) says which
+axis is wrong. Adding a constant to one axis and re-picking the nearest point over those 1513 cells:
+
+| axis | best constant | cells right |
+| --- | --- | --- |
+| none | 0 | 1431 / 1513 |
+| **depth** | **+1000** | **1499 / 1513** |
+| continentalness | +400 | 1441 / 1513 |
+| temperature, humidity, weirdness, erosion | any | 1431 / 1513 |
+
+So one constant on the depth axis fixes 68 of the 82 wrong cells, and the other five axes are right as they stand. The
+depth axis is `minecraft:overworld/depth`, the y gradient plus the offset spline, and the offset spline is pinned by the
+surface, which matches the game on 99.79% of this chunk's blocks. That leaves the gradient term, or the depth ranges in
+the parameter list, as the thing to check.
+
+In 26.4.1 the climate is sampled through `Climate$Sampler.sample(quartX, quartY, quartZ)`, which converts each quart
+coordinate with `QuartPos.toBlock` - so the sample point is the cell corner, which is what this generator does - and each
+of the six axes is a `DensitySampler$Bound`. This version compiles density functions through a new
+`DensitySampler`/`ContextBoundSampler`/`DomainWarpFunction`/`GradientFunction` layer, so a `minecraft:noise` with shifts
+and a `minecraft:gradient` may no longer mean what they meant in 1.21. `GradientFunction` and
+`DomainWarpFunction$FlatXzSampler` are the next two classes to read.
