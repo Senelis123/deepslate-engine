@@ -91,6 +91,8 @@ impl LegacyRandom {
     /// Set the generator's state from a seed, mixed the way construction mixes it.
     pub fn set_seed(&mut self, seed: i64) {
         self.seed = ((seed as u64) ^ SEED_MIX) & MASK;
+        // The game's gaussian source is reset with the seed, so a held second value does not survive it.
+        self.next_next_gaussian = None;
     }
 
     /// The next 64 bits, as the game's `nextLong`: two 32-bit draws, high first.
@@ -194,4 +196,14 @@ mod tests {
         }
     }
 
+    /// Setting the seed drops the held second gaussian, as the game's gaussian source is reset with its source:
+    /// a stream restarted at the same seed draws the same first value rather than the leftover of the pair.
+    #[test]
+    fn setting_the_seed_drops_the_held_gaussian() {
+        let mut random = LegacyRandom::new(12_345);
+        let first = random.next_gaussian().to_bits();
+        let _ = random.next_gaussian();
+        random.set_seed(12_345);
+        assert_eq!(random.next_gaussian().to_bits(), first);
+    }
 }
