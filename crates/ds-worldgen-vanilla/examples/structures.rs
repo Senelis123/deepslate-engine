@@ -944,47 +944,8 @@ fn is_structure_block(name: &str) -> bool {
         || name.starts_with("minecraft:exposed_")
 }
 
-/// A world the features can write into: a sparse map of positions, with the column tops the ore stage asks for.
-struct FeatureArea {
-    blocks: BTreeMap<(i32, i32, i32), Option<ds_worldgen_vanilla::block_state::BlockState>>,
-    tops: std::cell::RefCell<BTreeMap<(i32, i32), Option<i32>>>,
-}
-
-impl ds_worldgen_vanilla::feature_stage::World for FeatureArea {
-    fn state(
-        &self,
-        x: i32,
-        y: i32,
-        z: i32,
-    ) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
-        self.blocks.get(&(x, y, z)).cloned().flatten()
-    }
-
-    fn set(
-        &mut self,
-        x: i32,
-        y: i32,
-        z: i32,
-        state: &ds_worldgen_vanilla::block_state::BlockState,
-    ) {
-        self.blocks.insert((x, y, z), Some(state.clone()));
-        let mut tops = self.tops.borrow_mut();
-        let entry = tops.entry((x, z)).or_insert(None);
-        if entry.is_none_or(|top| y > top) {
-            *entry = Some(y);
-        }
-    }
-
-    /// The heightmap the ore features read, filled in one pass when the neighbourhood is built: a scan of the whole
-    /// map per call is what made the first run of this mode take an hour.
-    fn top(&self, x: i32, z: i32) -> Option<i32> {
-        self.tops.borrow().get(&(x, z)).copied().flatten()
-    }
-}
-
-/// The same comparison with the feature stage in it, so the number can be put beside the baseline: the terrain,
-/// the beard and the chamber are written into a three-by-three neighbourhood, the features run over it exactly as
-/// the surface-blocks example runs them, and the centre chunk is compared.
+/// The same comparison with the decoration in it, so the number can be put beside the baseline: the terrain, the
+/// beard, the chamber and the features come from `structure::generate`, the same call the generator makes.
 #[allow(clippy::too_many_lines)]
 fn compare_chunks_with_features(
     stage: &ds_worldgen_vanilla::structure::StructureStage,
@@ -998,10 +959,10 @@ fn compare_chunks_with_features(
     use ds_worldgen_vanilla::carving::CarverGeometry;
     use ds_worldgen_vanilla::feature_stage::FeatureStage;
     use ds_worldgen_vanilla::generate::VanillaStages;
+    use ds_worldgen_vanilla::structure::generate::Decoration;
 
     let min_y = stage.structures.min_y;
     let max_y = stage.structures.max_y;
-    let height = usize::try_from(max_y - min_y).expect("inside the span");
     let stages = VanillaStages::load(pack, seed).expect("the vanilla stages");
     let tags = pack
         .parent()
@@ -1045,18 +1006,23 @@ fn compare_chunks_with_features(
     let Some(start) = stage.structures.start_for(
         chunk_x,
         chunk_z,
-        &|_, _, _| "minecraft:plains".to_owned(),
-        &|_| true,
+        &|x, y, z| stages.biome_at(x, y, z),
+        &|name| stage.valid_biomes.iter().any(|valid| valid == name),
         &|_, _| 0,
     ) else {
         return;
     };
-    let skip_structure = std::env::var("DS_STRUCT_NO_CHAMBER").is_ok();
+    let decoration = Decoration {
+        stages: &stages,
+        features: &features,
+        structures: stage,
+        carvers: &carvers,
+        place_structure: std::env::var("DS_STRUCT_NO_CHAMBER").is_err(),
+    };
     let limit: usize = std::env::var("DS_STRUCT_CHUNK_LIMIT")
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(usize::MAX);
-    let mut whole = (0_usize, 0_usize);
     // The baseline this number is meant to sit beside leaves the chamber out of its comparison, so the same block
     // set is reported here: the start's box, one block wide of it.
     let boxed = |x: i32, y: i32, z: i32| {
@@ -1067,6 +1033,7 @@ fn compare_chunks_with_features(
             && z >= start.bbox.min_z - 1
             && z <= start.bbox.max_z + 1
     };
+    let mut whole = (0_usize, 0_usize);
     let mut outside = (0_usize, 0_usize);
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
@@ -1075,98 +1042,7 @@ fn compare_chunks_with_features(
         let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
             continue;
         };
-        // The neighbourhood the features reach into, with the chamber already in it: a feature in a neighbour
-        // writes into the centre chunk, and the ore stage reads the blocks the chamber left.
-        let mut area = FeatureArea {
-            blocks: BTreeMap::new(),
-            tops: std::cell::RefCell::new(BTreeMap::new()),
-        };
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let neighbour = (piece_chunk_x + dx, piece_chunk_z + dz);
-                let (mask, _) = stages.mask(neighbour, &carvers);
-                let starts = stage.starts_near([neighbour.0, neighbour.1], &|_, _, _| {
-                    "minecraft:plains".to_owned()
-                });
-                let beard = if skip_structure {
-                    None
-                } else {
-                    stage.beard(&starts, [neighbour.0, neighbour.1])
-                };
-                let mut blocks = stages.blocks_with_beard(neighbour, Some(&mask), beard.as_ref());
-                let bbox = BBox {
-                    min_x: neighbour.0 * 16,
-                    min_y,
-                    min_z: neighbour.1 * 16,
-                    max_x: neighbour.0 * 16 + 15,
-                    max_y: max_y - 1,
-                    max_z: neighbour.1 * 16 + 15,
-                };
-                let mut random = ds_noise::legacy::LegacyRandom::new(0);
-                {
-                    let mut world = ds_worldgen_vanilla::feature_stage::ChunkWorld {
-                        blocks: &mut blocks,
-                        chunk: neighbour,
-                        min_y,
-                        height,
-                    };
-                    if !skip_structure {
-                        stage.place(&mut world, &starts, &bbox, &mut random);
-                    }
-                }
-                for z in 0..16_i32 {
-                    for x in 0..16_i32 {
-                        for y in min_y..max_y {
-                            let at = ((z as usize) * 16 + x as usize) * height
-                                + usize::try_from(y - min_y).expect("inside the span");
-                            area.blocks.insert(
-                                (neighbour.0 * 16 + x, y, neighbour.1 * 16 + z),
-                                blocks[at].clone(),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-        {
-            let mut tops = area.tops.borrow_mut();
-            for ((x, y, z), state) in &area.blocks {
-                if state.is_none() {
-                    continue;
-                }
-                let entry = tops.entry((*x, *z)).or_insert(None);
-                if entry.is_none_or(|top| *y > top) {
-                    *entry = Some(*y);
-                }
-            }
-        }
-        // Every biome the centre chunk holds, sampled on the four-by-four-by-four cells the game's biome storage
-        // uses, so the cave biomes that place the dripstone and the glow lichen are in the list too.
-        let mut biomes: Vec<String> = Vec::new();
-        for y in (min_y..max_y).step_by(4) {
-            for z in (0..16_i32).step_by(4) {
-                for x in (0..16_i32).step_by(4) {
-                    let name = stages.biome_at(piece_chunk_x * 16 + x, y, piece_chunk_z * 16 + z);
-                    if !biomes.contains(&name) {
-                        biomes.push(name);
-                    }
-                }
-            }
-        }
-        // The game keeps a feature position only where the biome that holds the feature is the biome actually
-        // there, which is what stops a dripstone cave's copper being written into the plains above it.
-        let biome_at = |x: i32, y: i32, z: i32| Some(stages.biome_at(x, y, z));
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                features.apply_world_biomes_with(
-                    (piece_chunk_x + dx, piece_chunk_z + dz),
-                    &biomes,
-                    &mut area,
-                    None,
-                    &biome_at,
-                );
-            }
-        }
+        let ours_blocks = decoration.blocks((piece_chunk_x, piece_chunk_z));
         let mut chunk_whole = (0_usize, 0_usize);
         for z in 0..16_i32 {
             for x in 0..16_i32 {
@@ -1178,15 +1054,14 @@ fn compare_chunks_with_features(
                         continue;
                     };
                     let theirs = section.state_at(x, y & 15, z).name.clone();
-                    let ours = area
-                        .blocks
-                        .get(&(piece_chunk_x * 16 + x, y, piece_chunk_z * 16 + z))
-                        .cloned()
-                        .flatten()
-                        .map_or_else(
-                            || "minecraft:air".to_owned(),
-                            |state| state.name().to_owned(),
-                        );
+                    let ours = ours_blocks[((z as usize) * 16 + x as usize)
+                        * usize::try_from(max_y - min_y).expect("inside the span")
+                        + usize::try_from(y - min_y).expect("inside the span")]
+                    .clone()
+                    .map_or_else(
+                        || "minecraft:air".to_owned(),
+                        |state| state.name().to_owned(),
+                    );
                     let same = ours == theirs
                         || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
                         || (theirs == "minecraft:air" && ours == "minecraft:cave_air");

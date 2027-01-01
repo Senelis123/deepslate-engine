@@ -10,6 +10,7 @@
 //! `structure/templatesystem/StructureTemplate`) and the template and pool data comes from the same jar's
 //! data pack.
 
+pub mod generate;
 mod jigsaw;
 mod place;
 mod pool;
