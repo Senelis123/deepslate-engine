@@ -66,8 +66,26 @@ order, the first pointed block sitting one step past the origin with the growth 
 column height not being capped under `floor_and_ceiling`. A seed sweep (index -2..+2, step 0..10) showed the
 over-write is not placement order.
 
+## The error budget, chunk (0,0)
+
+Every differing position in one chunk, our terrain against the game's, grouped by the pair of blocks:
+
+| blocks | what it is |
+| --- | --- |
+| 511 | 333 ours deepslate against the game's cave air and 178 against its air: a cave the game carved and we did not. The largest single item. |
+| 126 | ours air against the game's water, levels 1 and 8: aquifer water we do not place. |
+| 113 | ours air against the game's cave air: both empty, a name difference only. |
+| 100 | ours deepslate against the game's smooth basalt or calcite: the geode feature, which we do not place at all. |
+| 64 | ours air against the game's oak planks, every one at y -27 in a strip from x 10 to 14: a structure's deck, probably a mineshaft. Not terrain, and not ours to claim either way until the structure starts are dumped. |
+| rest | small swaps of diorite, dripstone and tuff. |
+
+The 511 missing cave blocks are not spread evenly: by height they pile up at y -25 to -20 (49, 84, 69, 64 and 53 blocks at those five levels, 319 of the 511), with a tail down to y -15 and a handful at y 24 and 25. A band at that height is where the large noise caves sit, so the cave work starts there.
+
+Over nine chunks the ten largest difference pairs are dominated by dripstone, about 1793 blocks in both directions - 594, 273 and 233 where we write dripstone the game does not, and 491 and 202 where the game has it and we do not. That is the accepted biome gap above, not the dripstone code.
+
 ## Open
 
 1. The biome gap above, accepted for now: 17 cells, cause unknown, effect measured.
-2. Coal and the two iron rows under the game's biomes: the residual once the filter is right.
-3. Cave shapes, the 0.3 points between the two headline rows.
+2. The 511 missing cave blocks a chunk, concentrated at y -25 to -20.
+3. The 126 blocks of aquifer water a chunk, and the geode feature we do not place.
+4. The two iron rows that move the wrong way under the game's biomes: a note, not work yet.
