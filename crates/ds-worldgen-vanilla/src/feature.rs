@@ -899,9 +899,7 @@ impl Tree {
             .and_then(ds_json::Value::as_str)
             .unwrap_or_default();
         if size_type != "minecraft:two_layers_feature_size" {
-            return Err(format!(
-                "{size_type} is not a feature size this reads yet"
-            ));
+            return Err(format!("{size_type} is not a feature size this reads yet"));
         }
         Ok(Self {
             limit: number(size, "limit")?,
