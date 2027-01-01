@@ -185,30 +185,7 @@ fn main() {
         return;
     }
     if std::env::var("DS_STRUCT_FEATURES").is_ok() {
-        let tag_path = pack
-            .parent()
-            .map_or_else(|| pack.clone(), std::path::Path::to_path_buf)
-            .join("tags/worldgen/biome/has_structure/trial_chambers.json");
-        let mut valid_biomes = Vec::new();
-        if let Ok(text) = std::fs::read_to_string(&tag_path)
-            && let Ok(value) = ds_json::parse(&text)
-            && let Some(ds_json::Value::Array(list)) = value.get("values")
-        {
-            for entry in list {
-                if let ds_json::Value::String(name) = entry {
-                    valid_biomes.push(name.clone());
-                }
-            }
-        }
-        let stage = ds_worldgen_vanilla::structure::StructureStage::load(
-            &pack,
-            seed,
-            -64,
-            320,
-            valid_biomes,
-        )
-        .expect("the structure stage");
-        compare_chunks_with_features(&stage, &region, &pack, seed, &game);
+        compare_chunks_with_features(&region, &pack, seed, &game);
         return;
     }
     if std::env::var("DS_STRUCT_CHUNKS").is_ok() {
@@ -948,7 +925,6 @@ fn is_structure_block(name: &str) -> bool {
 /// beard, the chamber and the features come from `structure::generate`, the same call the generator makes.
 #[allow(clippy::too_many_lines)]
 fn compare_chunks_with_features(
-    stage: &ds_worldgen_vanilla::structure::StructureStage,
     region: &PathBuf,
     pack: &std::path::Path,
     seed: i64,
@@ -957,27 +933,11 @@ fn compare_chunks_with_features(
     use ds_chunk::decode_chunk as decode_sections;
     use ds_worldgen_vanilla::carver::parse_config;
     use ds_worldgen_vanilla::carving::CarverGeometry;
-    use ds_worldgen_vanilla::feature_stage::FeatureStage;
-    use ds_worldgen_vanilla::generate::VanillaStages;
-    use ds_worldgen_vanilla::structure::generate::Decoration;
+    use ds_worldgen_vanilla::structure::generate::{Decorator, trial_chamber_biomes};
 
-    let min_y = stage.structures.min_y;
-    let max_y = stage.structures.max_y;
-    let stages = VanillaStages::load(pack, seed).expect("the vanilla stages");
-    let tags = pack
-        .parent()
-        .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
-        .join("tags/block");
-    let mut features =
-        FeatureStage::load(pack, &tags, seed, min_y, max_y).expect("the feature stage");
     let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt").to_owned()
     });
-    if let Ok(text) = std::fs::read_to_string(&order_path) {
-        features.with_feature_order(ds_worldgen_vanilla::feature_stage::parse_feature_order(
-            &text,
-        ));
-    }
     let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
         .iter()
         .map(|name| {
@@ -988,6 +948,20 @@ fn compare_chunks_with_features(
             (config.probability, CarverGeometry::from(&config))
         })
         .collect();
+    // The engine's own entry point: every stage the decoration needs, loaded once.
+    let mut decorator = Decorator::load(
+        pack,
+        seed,
+        carvers,
+        Some(std::path::Path::new(&order_path)),
+        trial_chamber_biomes(pack),
+    )
+    .expect("the decorator");
+    decorator.place_structure(std::env::var("DS_STRUCT_NO_CHAMBER").is_err());
+    let stages = decorator.stages();
+    let structures = decorator.structures();
+    let min_y = stages.min_y();
+    let max_y = stages.max_y();
     let bytes = std::fs::read(region).expect("the region file");
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
     let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
@@ -1003,21 +977,14 @@ fn compare_chunks_with_features(
     let Some((chunk_x, chunk_z)) = game.keys().next().copied() else {
         return;
     };
-    let Some(start) = stage.structures.start_for(
+    let Some(start) = structures.structures.start_for(
         chunk_x,
         chunk_z,
         &|x, y, z| stages.biome_at(x, y, z),
-        &|name| stage.valid_biomes.iter().any(|valid| valid == name),
+        &|name| structures.valid_biomes.iter().any(|valid| valid == name),
         &|_, _| 0,
     ) else {
         return;
-    };
-    let decoration = Decoration {
-        stages: &stages,
-        features: &features,
-        structures: stage,
-        carvers: &carvers,
-        place_structure: std::env::var("DS_STRUCT_NO_CHAMBER").is_err(),
     };
     let limit: usize = std::env::var("DS_STRUCT_CHUNK_LIMIT")
         .ok()
@@ -1070,7 +1037,7 @@ fn compare_chunks_with_features(
         if !generated {
             continue;
         }
-        let ours_blocks = decoration.blocks((piece_chunk_x, piece_chunk_z));
+        let ours_blocks = decorator.blocks((piece_chunk_x, piece_chunk_z));
         let mut chunk_whole = (0_usize, 0_usize);
         for z in 0..16_i32 {
             for x in 0..16_i32 {

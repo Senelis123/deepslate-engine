@@ -114,6 +114,16 @@ impl Decoration<'_> {
     /// terrain of all nine chunks, the pieces are written into whichever of them they cover, and the features of all
     /// nine run before the centre chunk is read back.
     pub fn blocks(&self, chunk: (i32, i32)) -> Vec<Option<BlockState>> {
+        let height =
+            usize::try_from(self.stages.max_y() - self.stages.min_y()).expect("inside the span");
+        let mut out = vec![None; 16 * 16 * height];
+        self.blocks_into(chunk, &mut out);
+        out
+    }
+
+    /// The same blocks written into a buffer the caller already holds, column-major and `16 * 16 * height` long,
+    /// which is the shape a comparison harness keeps its own chunk in.
+    pub fn blocks_into(&self, chunk: (i32, i32), out: &mut [Option<BlockState>]) {
         let stages = self.stages;
         let min_y = stages.min_y();
         let max_y = stages.max_y();
@@ -198,19 +208,123 @@ impl Decoration<'_> {
                 );
             }
         }
-        let mut out = Vec::with_capacity(16 * 16 * height);
+        let mut at = 0;
         for z in 0..16_i32 {
             for x in 0..16_i32 {
                 for y in min_y..max_y {
-                    out.push(
-                        area.blocks
-                            .get(&(chunk.0 * 16 + x, y, chunk.1 * 16 + z))
-                            .cloned()
-                            .flatten(),
-                    );
+                    out[at] = area
+                        .blocks
+                        .get(&(chunk.0 * 16 + x, y, chunk.1 * 16 + z))
+                        .cloned()
+                        .flatten();
+                    at += 1;
                 }
             }
         }
-        out
     }
+}
+
+/// The same decoration with everything it needs owned, so a harness can build it once and call it per chunk.
+#[allow(missing_debug_implementations)]
+pub struct Decorator {
+    stages: VanillaStages,
+    features: FeatureStage,
+    structures: StructureStage,
+    carvers: Vec<(f32, CarverGeometry)>,
+    place_structure: bool,
+}
+
+impl Decorator {
+    /// Load every stage once. `feature_order` is the game's `feature_order.json` flattened to the text
+    /// `parse_feature_order` reads; without it the features run in the order the pack lists them, which is not the
+    /// game's.
+    pub fn load(
+        pack: &std::path::Path,
+        seed: i64,
+        carvers: Vec<(f32, CarverGeometry)>,
+        feature_order: Option<&std::path::Path>,
+        valid_biomes: Vec<String>,
+    ) -> Result<Self, String> {
+        let stages = VanillaStages::load(pack, seed).map_err(|error| error.to_string())?;
+        let tags = pack
+            .parent()
+            .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
+            .join("tags/block");
+        let mut features = FeatureStage::load(pack, &tags, seed, stages.min_y(), stages.max_y())
+            .map_err(|error| error.to_string())?;
+        if let Some(path) = feature_order
+            && let Ok(text) = std::fs::read_to_string(path)
+        {
+            features.with_feature_order(crate::feature_stage::parse_feature_order(&text));
+        }
+        let structures =
+            StructureStage::load(pack, seed, stages.min_y(), stages.max_y(), valid_biomes)
+                .map_err(|error| error.to_string())?;
+        Ok(Self {
+            stages,
+            features,
+            structures,
+            carvers,
+            place_structure: true,
+        })
+    }
+
+    /// Whether the structure is placed at all. Turning it off is what makes a with-and-without pair comparable.
+    pub fn place_structure(&mut self, place: bool) {
+        self.place_structure = place;
+    }
+
+    /// The stages, for a harness that needs the terrain or the biomes on their own.
+    pub fn stages(&self) -> &VanillaStages {
+        &self.stages
+    }
+
+    /// The structures, for a harness that needs the start a chunk holds.
+    pub fn structures(&self) -> &StructureStage {
+        &self.structures
+    }
+
+    /// The decoration of one chunk, borrowing what this holds.
+    pub fn decoration(&self) -> Decoration<'_> {
+        Decoration {
+            stages: &self.stages,
+            features: &self.features,
+            structures: &self.structures,
+            carvers: &self.carvers,
+            place_structure: self.place_structure,
+        }
+    }
+
+    /// Every block of one chunk, column-major.
+    pub fn blocks(&self, chunk: (i32, i32)) -> Vec<Option<BlockState>> {
+        self.decoration().blocks(chunk)
+    }
+
+    /// The same blocks written into a buffer the caller already holds.
+    pub fn blocks_into(&self, chunk: (i32, i32), out: &mut [Option<BlockState>]) {
+        self.decoration().blocks_into(chunk, out);
+    }
+}
+
+/// The biomes trial chambers are allowed to sit in, read from the pack's own tag.
+pub fn trial_chamber_biomes(pack: &std::path::Path) -> Vec<String> {
+    let path = pack
+        .parent()
+        .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
+        .join("tags/worldgen/biome/has_structure/trial_chambers.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(value) = ds_json::parse(&text) else {
+        return Vec::new();
+    };
+    let Some(ds_json::Value::Array(list)) = value.get("values") else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|entry| match entry {
+            ds_json::Value::String(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
 }
