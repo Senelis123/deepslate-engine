@@ -745,6 +745,12 @@ fn main() {
                 if std::env::var("DS_BIOME_DIFF").is_ok() {
                     let world_x = chunk_x * 16 + x;
                     let world_z = chunk_z * 16 + z;
+                    // A height of the caller's choosing, because the biomes that matter to a cave feature are the
+                    // ones at its own height and the surface check never looks down there.
+                    let top = std::env::var("DS_BIOME_DIFF_Y")
+                        .ok()
+                        .and_then(|text| text.parse().ok())
+                        .unwrap_or(top);
                     let ours = stages.biome_at(world_x, top, world_z);
                     let theirs = oracle
                         .as_ref()

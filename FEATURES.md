@@ -886,3 +886,16 @@ column and only the ones inside `dripstone_caves` survive. Our biome map is only
 (`DS_BIOME_DIFF`), and the key stores its biomes at every quart height: `examples/biomedump` writes them, one line per
 quart, `cx cz quartX quartY quartZ name`. Comparing those two at a cluster's y is the next measurement, and it is the
 same measurement the trees need.
+
+**The cave biomes are missing from the biome map, and that is the dripstone cluster's whole problem.** `DS_BIOME_DIFF`
+with the new `DS_BIOME_DIFF_Y` compares our biome against the key's stored biomes at any height rather than only at the
+surface. Chunk (0,0), 256 columns: at y = -20, 0 and 50 every column agrees; at **y = 30, 160 of 208 columns differ**,
+and the difference is always the same one - the key says `minecraft:dripstone_caves` and this generator says
+`minecraft:snowy_plains`. So the 3D cave biomes are not in this generator's biome map at all: it answers the surface
+biome at every height. That is why the dripstone cluster places six blocks where the game places sixteen and none of
+them in the same place - its only biome-dependent step is the biome filter at its own height, and every position is
+being dropped because the biome there is not `dripstone_caves`. The ores never ask that question, which is why they are
+100% in the same place.
+
+The fix is the 3D biome selection: the cave biomes are chosen from the same noise router the terrain uses, and until
+this generator answers them, every cave feature will keep placing nothing.
