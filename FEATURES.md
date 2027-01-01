@@ -624,12 +624,13 @@ wrong. Over the same 25 chunks:
 | our terrain feeding the ore stage | 97.99% | 96.82% |
 | the game's terrain feeding it | 98.23% | 97.44% |
 
-So 0.24 points of the 2.01-point gap on that sample are veins landing elsewhere because the world they read differs
-by about a tenth of a percent; the other 1.77 points are not ore. With the right world under it the stage still
-leaves a few blocks a chunk, mostly in the stone-variant blobs, so it is close rather than exact. The conclusion for
-the next person is the useful part: tuning the ore stage will not close that gap, because what moves the veins is the
-terrain under them. The remaining 1.77 points are the structures this generator does not build - trial chambers own
-most of it - the dripstone cluster's positions, and a handful of surface vegetation states.
+That reading does not survive a second sample, and it is withdrawn. The flag does not only feed the ore stage the
+game's blocks: it also answers every neighbouring chunk from the game's sections as a bare block name, with the
+properties dropped. On the newer answer key the same flag over the same kind of sample reads 96.32% whole and
+84.57% of the surface band against 99.71% and 99.03% without it - a flag that moves the surface band by fifteen
+points is not measuring the ore stage's share of anything. What the two runs do say is narrower: with the game's
+own blocks under it the ore stage still leaves the stone-variant blobs in the wrong places, so the stage is close
+rather than exact, and a chunk's blobs can be missing altogether where the stream diverges earlier in the chunk.
 
 **Which chunks of the answer key are fair to compare.** A finished chunk stores its final heightmaps; an unfinished one
 stores only the worldgen set. By that test the key holds finished chunks at x 1..5, z 1..5, and every chunk at x 6 or
