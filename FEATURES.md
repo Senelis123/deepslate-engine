@@ -630,3 +630,11 @@ leaves a few blocks a chunk, mostly in the stone-variant blobs, so it is close r
 the next person is the useful part: tuning the ore stage will not close that gap, because what moves the veins is the
 terrain under them. The remaining 1.77 points are the structures this generator does not build - trial chambers own
 most of it - the dripstone cluster's positions, and a handful of surface vegetation states.
+
+**Which chunks of the answer key are fair to compare.** A finished chunk stores its final heightmaps; an unfinished one
+stores only the worldgen set. By that test the key holds finished chunks at x 1..5, z 1..5, and every chunk at x 6 or
+more or z 6 or more is empty terrain with only the worldgen heightmaps. A chunk can only be compared when its whole
+three-by-three neighbourhood is finished, which leaves x 2..4 by z 2..4 - nine chunks - and those are the ones that
+measure 99.39% of the whole chunk and 98.91% of the surface band. The wider twenty-five-chunk window includes sixteen
+chunks the game generated against an empty world edge, and it is that edge, not the generator, that the 97.99% figure
+is measuring. `examples/hm.rs` prints the test.
