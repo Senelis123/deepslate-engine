@@ -579,12 +579,15 @@ feature is one it can place, and this type was missing from that list, so every 
 measurement of the single-speleothem feature. With the type let through, and with the reader taking
 `replaceable_blocks` as a tag or a list (the ice version of the feature writes an empty list), it places.
 
-What it measures today, over the 25 compared chunks with the trial-chamber boxes included: 2810 `dripstone_block`
-against the game's 575 and 235 `pointed_dripstone` against 123, with 100 and 9 in the same place. The counters say
-where that comes from: 1945 clusters are asked to place, 1857 are refused because the origin is neither air nor
-water, and the 88 that survive write about 280 base blocks each where the game writes 23 a chunk. So the gate is
-passing about five times as often as the game's, and the next thing to measure is the biome map that sits above it,
-not the cluster itself.
+What it measures today, over the 25 compared chunks with the trial-chamber boxes included: 1134 `dripstone_block`
+against the game's 575 and 241 `pointed_dripstone` against 123 - about twice each - but only 60 and 2 of those in
+the same place. On the nine chunks where the caves are the game's to a block, the base blocks are 251 against 115
+and the pointed blocks 37 against 31.
+
+The counters are what moved those numbers: a column needs two blocks between its floor and its ceiling to be a
+column at all, which is the game's own rule and which this code was missing, and before it 65% of the branches that
+wrote a base patch were a one-block crack. With that in place the counts are within a factor of two and the
+positions are still not the game's - a different problem, and the next one.
 
 The comparison counts dripstone at all only since the two names went into its watched list; before that a cluster
 could place nothing, or twice what the game places, and the report read the same.
