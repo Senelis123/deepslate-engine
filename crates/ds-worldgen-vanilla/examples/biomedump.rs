@@ -48,28 +48,39 @@ fn main() {
                 Some(Tag::LongArray(values)) => Some(values.clone()),
                 _ => None,
             };
-            for index in 0..64_usize {
-                let picked = match &data {
-                    Some(values) => {
-                        let Some(word) = values.get(index / 16) else {
+            // 26.4.1 stores a biome per block: a section's container holds 4096 entries, one per block, packed
+            // at the palette's own width - one bit for a two-entry palette, two for three or four, and so on.
+            // The order is the block order, `x + z*16 + y*256`. The quart cell's own biome is the one at the
+            // cell's corner block, which is where the game samples the climate for that cell.
+            let bits = match palette.len() {
+                0 | 1 => continue,
+                size => 32 - (size as u32 - 1).leading_zeros(),
+            };
+            let Some(values) = &data else {
+                continue;
+            };
+            let mask = (1_u64 << bits) - 1;
+            let per_word = 64 / bits;
+            for qy in 0..4_usize {
+                for qz in 0..4_usize {
+                    for qx in 0..4_usize {
+                        let index = qx * 4 + qz * 4 * 16 + qy * 4 * 256;
+                        let Some(word) = values.get(index / per_word as usize) else {
                             continue;
                         };
-                        (((*word as u64) >> ((index % 16) as u32 * 4)) & 0xf) as usize
+                        let shift = (index % per_word as usize) as u32 * bits;
+                        let picked = (((*word as u64) >> shift) & mask) as usize;
+                        let Some(name) = palette.get(picked) else {
+                            continue;
+                        };
+                        println!(
+                            "{cx} {cz} {} {} {} {name}",
+                            cx * 4 + qx as i32,
+                            i32::from(*sy) * 4 + qy as i32,
+                            cz * 4 + qz as i32
+                        );
                     }
-                    None => 0,
-                };
-                let Some(name) = palette.get(picked) else {
-                    continue;
-                };
-                let qx = index % 4;
-                let qz = (index / 4) % 4;
-                let qy = index / 16;
-                println!(
-                    "{cx} {cz} {} {} {} {name}",
-                    cx * 4 + qx as i32,
-                    i32::from(*sy) * 4 + qy as i32,
-                    cz * 4 + qz as i32
-                );
+                }
             }
         }
     }

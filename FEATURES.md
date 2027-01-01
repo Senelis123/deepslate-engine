@@ -960,3 +960,21 @@ which is that same band. Either the region reader's vertical mapping is off by t
 the climate above the cell corner; either way the key cannot be used as a cave-biome oracle until that is settled, and
 the dripstone cluster's "wrong positions" conclusion rests on it.
 
+
+**The biome reader was wrong, and with it every cave-biome conclusion of the night.** 26.4.1 stores a biome per
+*block*: a section's container holds 4096 entries packed at the palette's own width - one bit for a two-entry palette,
+two for three or four - in block order (`x + z*16 + y*256`). `biomedump` was reading 64 entries at four bits from the
+first four longs, which silently dropped every cell whose nibble fell outside a two-entry palette. Rebuilt to read the
+real format, and re-measured:
+
+- the game's own parameter list, given this generator's six axes, picks the same biome as this generator on **1536 of
+  1536** cells of chunk (0,0), and the same biome as the corrected key on 239 of 256;
+- the seventeen cells where the key and the game's code disagree are all at the cave band's edge, in both directions;
+- `dripstone_caves` in chunk (0,0) runs y = -12..16 in both the game's selection and this generator's, so the "cave
+  biomes are missing" and "the dripstone clusters are in the wrong place because of the biome filter" notes above are
+  both withdrawn. The cave band was an artifact of the reader.
+
+What remains is a real but small difference: 17 of 256 stored cells disagree with what this version's own code picks for
+the same seed and axes, all of them on the band's boundary. That is the only biome question left, and it does not
+explain a 6-versus-16 dripstone block count.
+
