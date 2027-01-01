@@ -534,8 +534,10 @@ fn main() {
                         // actually there, which is the game's own filter. Without it every biome's features run
                         // everywhere, which over-places.
                         if std::env::var("DS_BIOME_FILTER").is_ok() {
+                            // The dump is per block, so it is looked up per block: shifting the position first
+                            // read a key the map never holds, which quietly made every oracle run a no-op.
                             let biome_at = |x: i32, y: i32, z: i32| match &oracle {
-                                Some(grid) => grid.get(&(x >> 2, y >> 2, z >> 2)).cloned(),
+                                Some(grid) => grid.get(&(x, y, z)).cloned(),
                                 None => Some(stages.biome_at(x, y, z)),
                             };
                             features.apply_world_biomes_with(
