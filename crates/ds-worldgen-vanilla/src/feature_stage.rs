@@ -691,9 +691,6 @@ impl FeatureStage {
                 max_height = cluster_height.min(ceiling_y - floor_y);
             }
             stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
-            if stalactite > 0 {
-                cluster_stats::bump(&cluster_stats::STALACTITES);
-            }
         }
         let want_stalagmite = random.next_double() < chance;
         let mut stalagmite = 0;
@@ -713,9 +710,6 @@ impl FeatureStage {
             } else {
                 cluster.height_of_column(random, dx, dz, density, cluster_height)
             };
-            if stalagmite > 0 {
-                cluster_stats::bump(&cluster_stats::STALAGMITES);
-            }
         }
         // A height is only as tall as the room in front of it.
         if let Some(ceiling_y) = ceiling {
@@ -723,6 +717,13 @@ impl FeatureStage {
         }
         if let Some(floor_y) = floor {
             stalagmite = available_height(world, x, floor_y + 1, z, 1, stalagmite);
+        }
+        // Counted after the room clamp, because a height that survives the draw and not the clamp grows nothing.
+        if stalactite > 0 {
+            cluster_stats::bump(&cluster_stats::STALACTITES);
+        }
+        if stalagmite > 0 {
+            cluster_stats::bump(&cluster_stats::STALAGMITES);
         }
         // The coin is drawn before anything is compared, so a column with nothing to merge still spends it.
         let merged = random.next_boolean()
