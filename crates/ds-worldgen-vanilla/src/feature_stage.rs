@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, Count, Feature, HeightProvider, Modifier, Ore, PlacedFeature, Speleothem, Tags,
-    is_ore, parse_configured,
+    BiomeFeatures, Count, Feature, HeightProvider, IntProvider, Modifier, Ore, PlacedFeature, Speleothem,
+    Tags, is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -180,7 +180,11 @@ impl FeatureStage {
             if !configured.get(feature).is_some_and(is_ore) {
                 continue;
             }
-            let parsed = PlacedFeature::parse(&value)?;
+            // A placed feature whose placement this stage cannot read is skipped, not fatal: the modifier it asks
+            // for is work not being done, and failing here would stop a run for a feature that places nothing.
+            let Ok(parsed) = PlacedFeature::parse(&value) else {
+                continue;
+            };
             wanted.insert(feature.to_owned());
             placed.insert(name, parsed);
         }
@@ -496,6 +500,23 @@ impl FeatureStage {
                             Feature::Speleothem(speleothem) => {
                                 self.place_speleothem(speleothem, position, world, random);
                             }
+                            Feature::Selector(entries) => {
+                                if entries.is_empty() {
+                                    continue;
+                                }
+                                let picked = random.next_int(entries.len() as u32) as usize;
+                                let entry = &entries[picked];
+                                let Some(found) = self.scan(position, entry, world) else {
+                                    continue;
+                                };
+                                match entry.feature.as_ref() {
+                                    Feature::Ore(ore) => self.place_ore(ore, found, world, random),
+                                    Feature::Speleothem(speleothem) => {
+                                        self.place_speleothem(speleothem, found, world, random);
+                                    }
+                                    Feature::Selector(_) => {}
+                                }
+                            }
                         }
                     }
                 };
@@ -524,6 +545,36 @@ impl FeatureStage {
         let block_x = i64::from(chunk.0) * 16;
         let block_z = i64::from(chunk.1) * 16;
         (block_x * first + block_z * second) ^ self.world_seed
+    }
+
+    /// Find where a selector entry's scan lands: walk in its direction through air and water until a solid block,
+    /// then step the entry's own offset, which is the cell the speleothem grows from.
+    fn scan<W: World>(
+        &self,
+        origin: Position,
+        entry: &crate::feature::SelectorEntry,
+        world: &W,
+    ) -> Option<Position> {
+        let (x, mut y, z) = origin;
+        for _ in 0..entry.max_steps {
+            let next = y + entry.direction;
+            if next < self.min_y || next >= self.max_y {
+                return None;
+            }
+            // This world says air by holding nothing, so nothing is open space rather than the end of the scan.
+            let open = world.state(x, next, z).is_none_or(|state| {
+                matches!(
+                    state.name(),
+                    "minecraft:air" | "minecraft:cave_air" | "minecraft:water"
+                )
+            });
+            if open {
+                y = next;
+                continue;
+            }
+            return Some((x, next + entry.offset_y, z));
+        }
+        None
     }
 
     /// Write the base block at a position if the block there is one the speleothem may replace.
@@ -615,7 +666,7 @@ impl FeatureStage {
             };
             let water = name_at(world, position.0, position.1, position.2) == "minecraft:water";
             let state = BlockState::new(speleothem.pointed_block.clone())
-                .with("tip_direction", direction)
+                .with("vertical_direction", direction)
                 .with("thickness", thickness)
                 .with("waterlogged", if water { "true" } else { "false" });
             world.set(position.0, position.1, position.2, &state);
@@ -1026,6 +1077,21 @@ fn walk<R: Draw>(
         }
         // The game's biome filter: the position survives only where the biome there is one of the biomes that hold
         // this feature. A single-biome run has nothing to filter, and answers without asking.
+        Modifier::Offset { x: dx, y: dy, z: dz } => {
+            let offset_x = sample_int(dx, random);
+            let offset_y = sample_int(dy, random);
+            let offset_z = sample_int(dz, random);
+            walk(
+                modifiers,
+                at + 1,
+                (x + offset_x, y + offset_y, z + offset_z),
+                random,
+                anchor,
+                sink,
+                allowed,
+                biome_at,
+            );
+        }
         Modifier::Biome => {
             let found = biome_at(x, y, z);
             let keep = allowed.is_none_or(|names| {
@@ -1093,6 +1159,40 @@ pub(crate) fn id_for(root: &Path, path: &Path) -> String {
             .to_string()
             .replace('\\', "/")
     )
+}
+
+/// Draw one value from an int provider the way the game does.
+fn sample_int<R: Draw>(provider: &IntProvider, random: &mut R) -> i32 {
+    match provider {
+        IntProvider::Constant(value) => *value,
+        IntProvider::Uniform { min, max } => {
+            if max < min {
+                *min
+            } else {
+                *min + random.next_int((*max - *min + 1) as u32) as i32
+            }
+        }
+        IntProvider::ClampedNormal {
+            mean,
+            deviation,
+            min,
+            max,
+        } => {
+            // The game draws a normal from two uniforms and clamps it; the clamp is what keeps an offset inside
+            // the range the config names, so it is the part that matters here.
+            let draw = normal(random, *mean, *deviation);
+            (draw.round() as i32).clamp(*min, *max)
+        }
+    }
+}
+
+/// A normal draw from the two uniforms the game's own `nextGaussian` uses.
+fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
+    let first = f32::from(random.next_float());
+    let second = f32::from(random.next_float());
+    let magnitude = (-2.0 * first.max(f32::MIN_POSITIVE).ln()).sqrt();
+    let angle = std::f32::consts::TAU * second;
+    mean + deviation * magnitude * angle.cos()
 }
 
 /// The block name at a position, with air for nothing.

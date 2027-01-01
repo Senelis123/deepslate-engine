@@ -363,6 +363,85 @@ impl Count {
     }
 }
 
+/// A number a placement modifier draws, which the pack writes three ways.
+#[derive(Debug, Clone)]
+pub enum IntProvider {
+    /// One value, every time.
+    Constant(i32),
+    /// A value between two inclusive bounds.
+    Uniform { min: i32, max: i32 },
+    /// A normal draw, clamped to a range.
+    ClampedNormal {
+        mean: f32,
+        deviation: f32,
+        min: i32,
+        max: i32,
+    },
+}
+
+impl IntProvider {
+    /// Read a provider, which the pack writes as a bare number or as a typed object.
+    ///
+    /// # Errors
+    ///
+    /// Returns the provider this code cannot read yet.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        if let Some(number) = value.as_f64() {
+            return Ok(IntProvider::Constant(number as i32));
+        }
+        let kind = value
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        let int = |key: &str| -> Result<i32, String> {
+            value
+                .get(key)
+                .and_then(ds_json::Value::as_f64)
+                .map(|number| number as i32)
+                .ok_or_else(|| format!("an int provider has no {key}"))
+        };
+        match kind {
+            "minecraft:constant" => Ok(IntProvider::Constant(int("value")?)),
+            "minecraft:uniform" => Ok(IntProvider::Uniform {
+                min: int("min_inclusive")?,
+                max: int("max_inclusive")?,
+            }),
+            "minecraft:clamped_normal" => {
+                let float = |key: &str| -> Result<f32, String> {
+                    value
+                        .get(key)
+                        .and_then(ds_json::Value::as_f64)
+                        .map(|number| number as f32)
+                        .ok_or_else(|| format!("a clamped normal has no {key}"))
+                };
+                Ok(IntProvider::ClampedNormal {
+                    mean: float("mean")?,
+                    deviation: float("deviation")?,
+                    min: int("min_inclusive")?,
+                    max: int("max_inclusive")?,
+                })
+            }
+            other => Err(format!("{other} is not an int provider this reads yet")),
+        }
+    }
+}
+
+/// One entry of a `minecraft:simple_random_selector`: a feature and the scan that finds where it goes.
+///
+/// The dripstone configs are the only users: each entry scans up or down for a solid block, then steps one cell
+/// back into the open space beside it. A selector whose entries are not that shape is refused rather than guessed.
+#[derive(Debug, Clone)]
+pub struct SelectorEntry {
+    /// What the entry places.
+    pub feature: Box<Feature>,
+    /// Which way the scan looks: `-1` down, `1` up.
+    pub direction: i32,
+    /// How far it looks.
+    pub max_steps: i32,
+    /// The step taken after the scan finds its target, in y.
+    pub offset_y: i32,
+}
+
 /// One placement modifier a placed feature asks for.
 #[derive(Debug, Clone)]
 pub enum Modifier {
@@ -376,6 +455,15 @@ pub enum Modifier {
     HeightRange(HeightProvider),
     /// Keep the position only where the biome allows the feature.
     Biome,
+    /// Move the position by a drawn amount.
+    Offset {
+        /// The x offset.
+        x: IntProvider,
+        /// The y offset.
+        y: IntProvider,
+        /// The z offset.
+        z: IntProvider,
+    },
 }
 
 impl Modifier {
@@ -409,6 +497,23 @@ impl Modifier {
                     .ok_or_else(|| "a height range has no height".to_owned())?,
             )?)),
             "minecraft:biome" => Ok(Modifier::Biome),
+            "minecraft:offset" => Ok(Modifier::Offset {
+                x: IntProvider::parse(
+                    value
+                        .get("x")
+                        .ok_or_else(|| "an offset has no x".to_owned())?,
+                )?,
+                y: IntProvider::parse(
+                    value
+                        .get("y")
+                        .ok_or_else(|| "an offset has no y".to_owned())?,
+                )?,
+                z: IntProvider::parse(
+                    value
+                        .get("z")
+                        .ok_or_else(|| "an offset has no z".to_owned())?,
+                )?,
+            }),
             other => Err(format!(
                 "{other} is not a placement modifier this reads yet"
             )),
@@ -457,7 +562,7 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         .and_then(ds_json::Value::as_str)
         .unwrap_or_default()
     {
-        "minecraft:ore" | "minecraft:speleothem" => true,
+        "minecraft:ore" | "minecraft:speleothem" | "minecraft:simple_random_selector" => true,
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -477,6 +582,8 @@ pub enum Feature {
     Ore(Ore),
     /// A speleothem: a pointed block grown from a base, which is what the dripstone features are.
     Speleothem(Speleothem),
+    /// One of a list, chosen at random: `minecraft:simple_random_selector`.
+    Selector(Vec<SelectorEntry>),
 }
 
 /// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
@@ -542,6 +649,85 @@ impl Speleothem {
     }
 }
 
+/// The direction and reach of the `minecraft:environment_scan` in a placement list.
+///
+/// The dripstone configs scan for a solid block through air or water and nothing else; a scan with a different
+/// shape is refused, because placing at the wrong cell would look like a working feature.
+fn scan_of(placement: &[ds_json::Value]) -> Result<(i32, i32), String> {
+    for modifier in placement {
+        if modifier
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default()
+            != "minecraft:environment_scan"
+        {
+            continue;
+        }
+        let direction = match modifier
+            .get("direction_of_search")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default()
+        {
+            "down" => -1,
+            "up" => 1,
+            other => return Err(format!("a scan looks {other}, which this does not read")),
+        };
+        let max_steps = modifier
+            .get("max_steps")
+            .and_then(ds_json::Value::as_f64)
+            .ok_or_else(|| "a scan has no max_steps".to_owned())? as i32;
+        let allowed = modifier
+            .get("allowed_search_condition")
+            .ok_or_else(|| "a scan has no allowed condition".to_owned())?;
+        let any_of = allowed
+            .get("predicates")
+            .and_then(ds_json::Value::as_array)
+            .ok_or_else(|| "a scan's allowed condition is not a list".to_owned())?;
+        let air_or_water = any_of.iter().all(|predicate| {
+            let kind = predicate
+                .get("type")
+                .and_then(ds_json::Value::as_str)
+                .unwrap_or_default();
+            let tag = predicate.get("tag").and_then(ds_json::Value::as_str);
+            let blocks = predicate.get("blocks").and_then(ds_json::Value::as_str);
+            (kind == "minecraft:matching_block_tag" && tag == Some("minecraft:air"))
+                || (kind == "minecraft:matching_blocks" && blocks == Some("minecraft:water"))
+        });
+        if !air_or_water {
+            return Err("a scan allows blocks this does not read".to_owned());
+        }
+        let target = modifier
+            .get("target_condition")
+            .and_then(|target| target.get("type"))
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        if target != "minecraft:solid" {
+            return Err(format!("a scan targets {target}, which this does not read"));
+        }
+        return Ok((direction, max_steps));
+    }
+    Err("a selector entry has no scan".to_owned())
+}
+
+/// The y step a placement list takes after its scan.
+fn offset_of(placement: &[ds_json::Value]) -> Result<i32, String> {
+    for modifier in placement {
+        if modifier
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default()
+            == "minecraft:offset"
+        {
+            let step = modifier
+                .get("y")
+                .and_then(ds_json::Value::as_f64)
+                .ok_or_else(|| "an offset has no y".to_owned())?;
+            return Ok(step as i32);
+        }
+    }
+    Ok(0)
+}
+
 /// Read a configured feature, which the pack writes either as one feature or as a sequence of them.
 ///
 /// # Errors
@@ -555,6 +741,35 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
     match kind {
         "minecraft:ore" => Ok(vec![Feature::Ore(Ore::parse(value)?)]),
         "minecraft:speleothem" => Ok(vec![Feature::Speleothem(Speleothem::parse(value)?)]),
+        "minecraft:simple_random_selector" => {
+            let entries = value
+                .get("features")
+                .and_then(ds_json::Value::as_array)
+                .ok_or_else(|| "a selector has no features".to_owned())?;
+            let mut out = Vec::with_capacity(entries.len());
+            for entry in entries {
+                let inner = entry
+                    .get("feature")
+                    .ok_or_else(|| "a selector entry has no feature".to_owned())?;
+                let mut parsed = parse_configured(inner)?;
+                if parsed.len() != 1 {
+                    return Err("a selector entry holds more than one feature".to_owned());
+                }
+                let placement = entry
+                    .get("placement")
+                    .and_then(ds_json::Value::as_array)
+                    .ok_or_else(|| "a selector entry has no placement".to_owned())?;
+                let (direction, max_steps) = scan_of(placement)?;
+                let offset_y = offset_of(placement)?;
+                out.push(SelectorEntry {
+                    feature: Box::new(parsed.remove(0)),
+                    direction,
+                    max_steps,
+                    offset_y,
+                });
+            }
+            Ok(vec![Feature::Selector(out)])
+        }
         "minecraft:sequence" => {
             let features = value
                 .get("features")
