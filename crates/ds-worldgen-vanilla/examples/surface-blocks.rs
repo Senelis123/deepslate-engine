@@ -595,6 +595,38 @@ fn main() {
                 }
             }
         }
+        if std::env::var("DS_DRIPSTONE_CHUNK").is_ok_and(|wanted| {
+            wanted == format!("{chunk_x},{chunk_z}")
+        }) {
+            let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
+            let mut ours_at: Vec<(i32, i32, i32)> = Vec::new();
+            let mut game_at: Vec<(i32, i32, i32)> = Vec::new();
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        let column = ((z as usize) * 16 + x as usize) * height;
+                        let at =
+                            column + usize::try_from(y - stages.min_y()).expect("inside the span");
+                        let is_dripstone = |name: &str| {
+                            name == "minecraft:dripstone_block"
+                                || name == "minecraft:pointed_dripstone"
+                        };
+                        if blocks[at].as_ref().is_some_and(|state| is_dripstone(state.name())) {
+                            ours_at.push((x, y, z));
+                        }
+                        let theirs = sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                            .map_or("?", |section| section.name_at(x, y & 15, z));
+                        if is_dripstone(theirs) {
+                            game_at.push((x, y, z));
+                        }
+                    }
+                }
+            }
+            println!("  ours {ours_at:?}");
+            println!("  game {game_at:?}");
+        }
         if std::env::var("DS_CLUSTER_STATS").is_ok() {
             let count_in_game = |wanted: &str| {
                 sections
