@@ -755,8 +755,8 @@ fn main() {
                 if std::env::var("DS_TOPS").is_ok() {
                     let column = ((z as usize) * 16 + x as usize) * height;
                     let our_top = (stages.min_y()..stages.max_y()).rev().find(|y| {
-                        let index = column
-                            + usize::try_from(*y - stages.min_y()).expect("inside the span");
+                        let index =
+                            column + usize::try_from(*y - stages.min_y()).expect("inside the span");
                         blocks[index]
                             .as_ref()
                             .is_some_and(|state| state.name() != "minecraft:air")

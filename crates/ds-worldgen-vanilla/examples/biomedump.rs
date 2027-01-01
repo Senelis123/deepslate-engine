@@ -12,8 +12,14 @@ fn main() {
         let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
             continue;
         };
-        let cx = match root.get("xPos") { Some(Tag::Int(v)) => *v, _ => 0 };
-        let cz = match root.get("zPos") { Some(Tag::Int(v)) => *v, _ => 0 };
+        let cx = match root.get("xPos") {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
+        let cz = match root.get("zPos") {
+            Some(Tag::Int(v)) => *v,
+            _ => 0,
+        };
         let Some(Tag::List(sections)) = root.get("sections") else {
             continue;
         };
