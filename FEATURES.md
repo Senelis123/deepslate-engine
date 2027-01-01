@@ -639,3 +639,15 @@ three-by-three neighbourhood is finished, which leaves x 2..4 by z 2..4 - nine c
 measure 99.39% of the whole chunk and 98.91% of the surface band. The wider twenty-five-chunk window includes sixteen
 chunks the game generated against an empty world edge, and it is that edge, not the generator, that the 97.99% figure
 is measuring. `examples/hm.rs` prints the test.
+
+**The comparison's biome list was too short, and that was costing whole-chunk agreement.** `DS_BIOMES` names the
+biomes whose surface rules and feature lists the run loads. The second answer key also holds `snowy_taiga`,
+`frozen_river` and `deep_dark`, and leaving them out dropped whole-chunk agreement where they occur: chunk (8,4)
+reads 96.57% with `DS_BIOMES="dripstone_caves,snowy_plains"` and 99.01% once the three are added, with its surface
+band unchanged at 64%. `examples/biomedump.rs` writes the stored biomes in the form the oracle reads, and the names
+it finds in a key are the list a measurement needs.
+
+Over 83 chunks of that key with the full list, the run reads **99.57% of the whole chunk and 97.66% of the surface
+band**. What is left is concentrated: five chunks around (7,4), (8,4) and (6..8,5) hold the surface band at 64-87%
+while their whole chunk is 99.0-99.3%, and their differences are snow against grass in both directions, which is a
+snow line in the wrong place rather than a terrain shape that is wrong.
