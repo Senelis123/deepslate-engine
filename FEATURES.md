@@ -661,11 +661,14 @@ the key's own for every column, which is how the tree was found: 165 of chunk (8
 higher by 2 to 11. `DS_BIOME_DIFF` with `DS_BIOME_ORACLE` says the surface biome matches the key 256 of 256 there, so
 the boundary is not what is wrong.
 
-**The snow pass runs in the wrong stage, and the chunk that shows it is (8,4).** Vanilla leaves a cold column's snow
-to `minecraft:freeze_top_layer`, the last feature in a biome's list, so the layer lands on whatever the column holds
-by then - a spruce canopy as readily as the ground. This generator places its snow in the terrain pass, before any
-feature has run, so it always lands on the ground. Column 132,64 of that chunk reads exactly that way: the game's snow
-is at y=75, on the tree, and ours at y=68, on the grass below it, with the grass's `snowy` flag following each. The
-pass is not a feature here at all yet, and moving it into the feature stage - where the column top is already the
-tree's - is the next change. The one thing that makes it more than a move: the layer needs the column's biome, which
-the feature stage is handed as a closure rather than holding, so that has to be plumbed through.
+**The snow was moved into the feature stage, measured, and put back.** Column 132,64 of chunk (8,4) has the game's
+snow at y=75 on a spruce canopy and this generator's at y=68 on the grass under it, which reads like the ordering:
+vanilla leaves snow to `minecraft:freeze_top_layer`, the last feature a biome runs, and this generator places it in
+the terrain pass before any feature exists. So the pass was made a feature and the terrain pass removed - and it
+lost. Chunk (8,4)'s band went from 64.26% to 66.26% and its whole chunk from 99.01% to 99.09%, but chunk (0,0), a
+snowy plains chunk with no trees, fell from 99.85% to 87.50% and from 99.79% to 99.49%: a layer that waits for the
+features lands above the grass and flowers that grow on a snowy plain, where the game has it on the ground.
+
+The reading that fits both measurements: for a column without a tree, the terrain pass is right, and the difference
+in a tree column is a consequence of the trees this generator does not place - the game's layer sits on a canopy we
+never built. Nothing was kept; the tree is clean and the numbers are the ones above.
