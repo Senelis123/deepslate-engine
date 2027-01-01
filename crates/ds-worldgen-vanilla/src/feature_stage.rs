@@ -751,7 +751,7 @@ impl FeatureStage {
         }
         let (x, y, z) = start;
         let behind = name_at(world, x, y - step, z);
-        if behind != cluster.base_block && !self.tags.contains(&cluster.replaceable, &behind) {
+        if !cluster.may_replace(&self.tags, &behind) {
             return;
         }
         let direction = if step < 0 { "down" } else { "up" };
@@ -792,7 +792,7 @@ impl FeatureStage {
         for index in 0..thickness {
             let cursor = y + step * index;
             let name = name_at(world, x, cursor, z);
-            if name == cluster.base_block || self.tags.contains(&cluster.replaceable, &name) {
+            if cluster.may_replace(&self.tags, &name) {
                 world.set(x, cursor, z, &BlockState::new(cluster.base_block.clone()));
             } else if index > 0 {
                 break;

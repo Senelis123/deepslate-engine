@@ -583,7 +583,10 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         .and_then(ds_json::Value::as_str)
         .unwrap_or_default()
     {
-        "minecraft:ore" | "minecraft:speleothem" | "minecraft:simple_random_selector" => true,
+        "minecraft:ore"
+        | "minecraft:speleothem"
+        | "minecraft:speleothem_cluster"
+        | "minecraft:simple_random_selector" => true,
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -692,8 +695,10 @@ pub struct SpeleothemCluster {
     pub base_block: String,
     /// The pointed block itself.
     pub pointed_block: String,
-    /// The tag of blocks the base may replace.
+    /// The tag of blocks the base may replace, empty when the config lists the blocks instead.
     pub replaceable: String,
+    /// The blocks the base may replace, empty when the config names a tag instead.
+    pub replaceable_blocks: Vec<String>,
     /// How far the cluster reaches from its centre, drawn once for x and once for z.
     pub radius: IntProvider,
     /// The height a column may reach, drawn once per cluster.
@@ -753,11 +758,20 @@ impl SpeleothemCluster {
             base_block: name("base_block")?,
             pointed_block: name("pointed_block")?,
             // The pack writes a tag as `#minecraft:...` and the tag map is keyed without the hash.
+            // The field is either one tag or a list of blocks; an empty list is a cluster that replaces nothing.
             replaceable: field("replaceable_blocks")?
                 .as_str()
-                .ok_or_else(|| "a cluster's replaceable_blocks is not a tag".to_owned())?
-                .trim_start_matches('#')
-                .to_owned(),
+                .map_or_else(String::new, |tag| tag.trim_start_matches('#').to_owned()),
+            replaceable_blocks: field("replaceable_blocks")?
+                .as_array()
+                .map(|blocks| {
+                    blocks
+                        .iter()
+                        .filter_map(ds_json::Value::as_str)
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default(),
             radius: IntProvider::parse(field("radius")?)?,
             height: IntProvider::parse(field("height")?)?,
             height_deviation: number("height_deviation")?,
@@ -783,6 +797,15 @@ impl SpeleothemCluster {
 }
 
 impl SpeleothemCluster {
+    /// Whether the base of a column may be written over a block: the game's `replaceable_blocks`, which a config
+    /// writes either as one tag or as a list.
+    #[must_use]
+    pub fn may_replace(&self, tags: &Tags, name: &str) -> bool {
+        name == self.base_block
+            || (!self.replaceable.is_empty() && tags.contains(&self.replaceable, name))
+            || self.replaceable_blocks.iter().any(|block| block == name)
+    }
+
     /// How likely a column at an offset is to grow: the game's `getChanceOfStalagmiteOrStalactite`, likeliest at
     /// the centre and falling to the configured chance at the cluster's edge.
     #[must_use]
