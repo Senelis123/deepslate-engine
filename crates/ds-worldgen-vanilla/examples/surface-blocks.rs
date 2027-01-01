@@ -595,9 +595,9 @@ fn main() {
                 }
             }
         }
-        if std::env::var("DS_DRIPSTONE_CHUNK").is_ok_and(|wanted| {
-            wanted == format!("{chunk_x},{chunk_z}")
-        }) {
+        if std::env::var("DS_DRIPSTONE_CHUNK")
+            .is_ok_and(|wanted| wanted == format!("{chunk_x},{chunk_z}"))
+        {
             let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
             let mut ours_at: Vec<(i32, i32, i32)> = Vec::new();
             let mut game_at: Vec<(i32, i32, i32)> = Vec::new();
@@ -611,7 +611,10 @@ fn main() {
                             name == "minecraft:dripstone_block"
                                 || name == "minecraft:pointed_dripstone"
                         };
-                        if blocks[at].as_ref().is_some_and(|state| is_dripstone(state.name())) {
+                        if blocks[at]
+                            .as_ref()
+                            .is_some_and(|state| is_dripstone(state.name()))
+                        {
                             ours_at.push((x, y, z));
                         }
                         let theirs = sections
