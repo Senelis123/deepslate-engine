@@ -596,6 +596,22 @@ fn main() {
             }
         }
         if std::env::var("DS_CLUSTER_STATS").is_ok() {
+            let game_pointed = sections
+                .iter()
+                .map(|section| {
+                    let mut found = 0;
+                    for y in 0..16 {
+                        for z in 0..16 {
+                            for x in 0..16 {
+                                if section.name_at(x, y, z) == "minecraft:pointed_dripstone" {
+                                    found += 1;
+                                }
+                            }
+                        }
+                    }
+                    found
+                })
+                .sum::<usize>();
             let in_chunk = blocks
                 .iter()
                 .filter(|state| {
@@ -604,7 +620,9 @@ fn main() {
                         .is_some_and(|state| state.name() == "minecraft:pointed_dripstone")
                 })
                 .count();
-            println!("  chunk ({chunk_x}, {chunk_z}) holds {in_chunk} pointed blocks");
+            println!(
+                "  chunk ({chunk_x}, {chunk_z}): ours {in_chunk} pointed blocks, the game's {game_pointed}"
+            );
         }
         let changed = before
             .iter()
