@@ -512,6 +512,7 @@ impl VanillaStages {
         }
         .blocks(chunk, &substances, mask);
         self.snow(chunk, &mut blocks);
+        mark_snowy_grass(&mut blocks, self.min_y, self.max_y);
         blocks
     }
 
@@ -694,5 +695,36 @@ impl VanillaStages {
             }
         }
         out
+    }
+}
+
+/// Set `snowy` on every grass block from whether a snow layer sits on it.
+///
+/// The game writes grass with the flag, not as a bare name: a column the snow pass covered has
+/// `grass_block[snowy=true]` and every other one has `grass_block[snowy=false]`. Without the flag the comparison
+/// sees a match on the name and a wrong state underneath it.
+pub(crate) fn mark_snowy_grass(blocks: &mut [Option<BlockState>], min_y: i32, max_y: i32) {
+    let height = usize::try_from(max_y - min_y).unwrap_or(0);
+    if height == 0 {
+        return;
+    }
+    for z in 0..16_usize {
+        for x in 0..16_usize {
+            let column = (z * 16 + x) * height;
+            for slot in 0..height.saturating_sub(1) {
+                let at = column + slot;
+                let Some(state) = blocks[at].as_ref() else {
+                    continue;
+                };
+                if state.name() != "minecraft:grass_block" {
+                    continue;
+                }
+                let covered = blocks[at + 1]
+                    .as_ref()
+                    .is_some_and(|above| above.name() == "minecraft:snow");
+                let snowy = if covered { "true" } else { "false" };
+                blocks[at] = Some(BlockState::new("minecraft:grass_block").with("snowy", snowy));
+            }
+        }
     }
 }

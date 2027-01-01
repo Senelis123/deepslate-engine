@@ -730,7 +730,12 @@ fn main() {
                         continue;
                     }
                     let same = ours == game;
-                    if same && has_properties {
+                    if same
+                        && has_properties
+                        && blocks[index]
+                            .as_ref()
+                            .is_none_or(|state| state.properties() != &game_state.properties)
+                    {
                         property_mismatches += 1;
                     }
                     let open = |name: &str| {
