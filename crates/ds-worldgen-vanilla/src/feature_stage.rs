@@ -16,7 +16,8 @@ use std::path::Path;
 
 use crate::feature::{
     BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, HeightmapKind, IntProvider,
-    Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
+    Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
+    parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -200,12 +201,16 @@ impl FeatureStage {
             let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
             configured.insert(name, value);
         }
-        let mut placed = BTreeMap::new();
-        let mut wanted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut placed_json: BTreeMap<String, ds_json::Value> = BTreeMap::new();
         for path in json_files(&pack.join("placed_feature"))? {
             let name = id_for(&pack.join("placed_feature"), &path);
             let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
             let value = ds_json::parse(&text).map_err(|error| format!("{name}: {error:?}"))?;
+            placed_json.insert(name, value);
+        }
+        let mut placed = BTreeMap::new();
+        let mut wanted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for (name, value) in &placed_json {
             // Only the placed features that ask for a configured feature the pack holds are read: the rest use
             // modifiers this stage does not place, and failing on them would stop a run for work not being done.
             let feature = value
@@ -217,11 +222,11 @@ impl FeatureStage {
             }
             // A placed feature whose placement this stage cannot read is skipped, not fatal: the modifier it asks
             // for is work not being done, and failing here would stop a run for a feature that places nothing.
-            let Ok(parsed) = PlacedFeature::parse(&value) else {
+            let Ok(parsed) = PlacedFeature::parse(value) else {
                 continue;
             };
             wanted.insert(feature.to_owned());
-            placed.insert(name, parsed);
+            placed.insert(name.clone(), parsed);
         }
         let mut features = BTreeMap::new();
         for name in wanted {
@@ -232,10 +237,57 @@ impl FeatureStage {
                 Ok(found) => {
                     features.insert(name, found);
                 }
-                // A configured feature that is not an ore is not this stage's work; anything else names itself.
-                Err(error) if error.contains("is not a configured feature") => {}
+                // A configured feature whose shape this does not read is work not being done, and it is skipped
+                // rather than fatal: a pack full of trees this stage cannot grow should measure what is missing,
+                // not stop the run. Anything that is not that shape still names itself.
+                Err(error)
+                    if error.contains("is not a configured feature")
+                        || error.contains("reads yet")
+                        || error.contains("read yet") => {}
                 Err(error) => return Err(format!("{name}: {error}")),
             }
+        }
+        // A selector names placed features, and those are not reachable from any biome: they are read here, in a
+        // second pass, so that a tree's own `spruce_checked` placement (its sapling check) runs where the game
+        // runs it. One pass is enough because a tree does not select another tree.
+        let mut nested: BTreeSet<String> = BTreeSet::new();
+        for parsed in placed.values() {
+            let Some(list) = features.get(&parsed.feature) else {
+                continue;
+            };
+            for feature in list {
+                if let Feature::RandomSelector { entries, default } = feature {
+                    for entry in entries {
+                        nested.insert(entry.feature.clone());
+                    }
+                    if let Some(default) = default {
+                        nested.insert(default.clone());
+                    }
+                }
+            }
+        }
+        for id in nested {
+            if placed.contains_key(&id) {
+                continue;
+            }
+            let Some(value) = placed_json.get(&id) else {
+                continue;
+            };
+            let Ok(parsed) = PlacedFeature::parse(value) else {
+                continue;
+            };
+            let Some(list) = configured.get(&parsed.feature) else {
+                continue;
+            };
+            if !is_ore(list) {
+                continue;
+            }
+            if !features.contains_key(&parsed.feature) {
+                if let Ok(found) = parse_configured(list) {
+                    features.insert(parsed.feature.clone(), found);
+                }
+            }
+            placed.insert(id, parsed);
         }
         let mut biomes = BTreeMap::new();
         for path in json_files(&pack.join("biome"))? {
@@ -591,6 +643,7 @@ impl FeatureStage {
                 Feature::SpeleothemCluster(cluster) => {
                     self.place_speleothem_cluster(cluster, position, world, random);
                 }
+                Feature::Tree(tree) => self.place_tree(tree, position, world, random),
                 Feature::Selector(entries) => {
                     if entries.is_empty() {
                         continue;
@@ -608,7 +661,9 @@ impl FeatureStage {
                         Feature::SpeleothemCluster(cluster) => {
                             self.place_speleothem_cluster(cluster, found, world, random);
                         }
-                        Feature::Selector(_) | Feature::RandomSelector { .. } => {}
+                        Feature::Selector(_)
+                        | Feature::RandomSelector { .. }
+                        | Feature::Tree(_) => {}
                     }
                 }
                 // The trees are chosen this way: the entries name *placed* features, so each draw runs that
@@ -621,8 +676,10 @@ impl FeatureStage {
                             break;
                         }
                     }
-                    let id = chosen.unwrap_or(default);
-                    self.apply_placed(id, position, world, random, anchor, biome_at, depth + 1);
+                    let id = chosen.or(default.as_ref());
+                    if let Some(id) = id {
+                        self.apply_placed(id, position, world, random, anchor, biome_at, depth + 1);
+                    }
                 }
             }
         }
@@ -641,10 +698,17 @@ impl FeatureStage {
         biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
         depth: usize,
     ) {
+        let debug = std::env::var("DS_TREE_DEBUG").is_ok();
         let Some(placed) = self.placed.get(id) else {
+            if debug {
+                println!("  nested {id}: no placed feature");
+            }
             return;
         };
         let Some(features) = self.features.get(&placed.feature) else {
+            if debug {
+                println!("  nested {id}: no configured feature {}", placed.feature);
+            }
             return;
         };
         let mut sink = |at: Position, step: Step<'_>, random: &mut R| -> Option<i32> {
@@ -673,6 +737,80 @@ impl FeatureStage {
         );
     }
 
+    /// Place a spruce: the trunk, the ground under it, then the crown row by row.
+    ///
+    /// The height is the trunk placer's `base + draw(a) + draw(b)`, the crown's height is the trunk's less a drawn
+    /// trunk height and never under four rows, and the rows widen to the drawn radius cap and then narrow again,
+    /// with the far corners of each square skipped. Two things the game does that this does not: the
+    /// `two_layers_feature_size` space check (a tree here grows through anything above it) and the leaf distance
+    /// flood fill (the leaves carry the pack's own `distance`, not the distance to the trunk).
+    fn place_tree<R: Draw, W: World>(
+        &self,
+        tree: &Tree,
+        origin: Position,
+        world: &mut W,
+        random: &mut R,
+    ) {
+        if std::env::var("DS_TREE_DEBUG").is_ok() {
+            println!("  tree at {origin:?} {}", tree.trunk_block);
+        }
+        let height = tree.trunk.base_height
+            + random.next_int((tree.trunk.height_rand_a + 1) as u32) as i32
+            + random.next_int((tree.trunk.height_rand_b + 1) as u32) as i32;
+        let foliage_height = (height - sample_int(&tree.foliage.trunk_height, random)).max(4);
+        let offset = sample_int(&tree.foliage.offset, random);
+        let radius_cap = sample_int(&tree.foliage.radius, random);
+        let (x, y, z) = origin;
+        if let Some(soil) = &tree.below_trunk {
+            let open = world
+                .state(x, y - 1, z)
+                .is_none_or(|state| !stops_motion(state.name()));
+            if open {
+                world.set(x, y - 1, z, &BlockState::new(soil.clone()));
+            }
+        }
+        let log = BlockState::new(tree.trunk_block.clone()).with("axis", tree.trunk_axis.clone());
+        for step in 0..height {
+            world.set(x, y + step, z, &log);
+        }
+        let leaf = BlockState::new(tree.foliage_block.clone())
+            .with("distance", "7")
+            .with("persistent", "false")
+            .with("waterlogged", "false");
+        let top = y + height + offset;
+        let bottom = y + height - foliage_height;
+        let mut radius = random.next_int(2) as i32;
+        let mut max_radius = 1;
+        let mut last = 0;
+        let mut row = top;
+        while row >= bottom {
+            let dy = row - (y + height);
+            for dx in -radius..=radius {
+                for dz in -radius..=radius {
+                    // The far corners are the game's `shouldSkipLocation`: a coin, and always on the top row.
+                    if dx.abs() == radius && dz.abs() == radius && (random.next_int(2) == 0 || dy == 0) {
+                        continue;
+                    }
+                    let (leaf_x, leaf_z) = (x + dx, z + dz);
+                    let open = world
+                        .state(leaf_x, row, leaf_z)
+                        .is_none_or(|state| !stops_motion(state.name()));
+                    if open {
+                        world.set(leaf_x, row, leaf_z, &leaf);
+                    }
+                }
+            }
+            if radius >= max_radius {
+                radius = last;
+                last = 1;
+                max_radius = (max_radius + 1).min(radius_cap);
+            } else {
+                radius += 1;
+            }
+            row -= 1;
+        }
+    }
+
     /// Whether a block predicate holds at a position.
     ///
     /// `would_survive` is read for the blocks the trees check with it: a sapling needs ground under it that the
@@ -695,8 +833,20 @@ impl FeatureStage {
                 let below = world
                     .state(at.0, at.1 - 1, at.2)
                     .map(|state| state.name().to_owned());
+                if std::env::var("DS_TREE_DEBUG").is_ok() {
+                    println!(
+                        "  predicate at {at:?} below {below:?} dirt {}",
+                        below.as_deref()
+                            .is_some_and(|name| self.tags.contains("minecraft:dirt", name))
+                    );
+                }
+                // This version splits the ground a sapling stands on across two tags: `minecraft:dirt` holds
+                // dirt, coarse dirt and rooted dirt, and `minecraft:grass_blocks` holds grass, podzol and
+                // mycelium. A soil check that reads only the first tag never passes on a taiga's grass, which is
+                // what a tree stood on in every column this was tried on.
                 below.is_some_and(|name| {
                     self.tags.contains("minecraft:dirt", &name)
+                        || self.tags.contains("minecraft:grass_blocks", &name)
                         || matches!(
                             name.as_str(),
                             "minecraft:farmland"

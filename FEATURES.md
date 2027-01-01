@@ -698,3 +698,29 @@ between a column's surface and its floor, which is how the game decides a column
 way as the selector: the same nine chunks before and after are identical block for block, 99.64% of the whole chunk
 and 98.93% of the surface band. What is left before a tree can appear is the tree itself: the trunk placer, the
 spruce foliage placer, the two-layer size check and the leaf-distance fill.
+
+**The tree was built, placed, and measured worse, so the gate stays shut.** The spruce grows end to end now: the
+height is `5 + nextInt(3) + nextInt(2)`, the crown is `max(4, height - trunk_height)` rows starting at the drawn
+offset, the rows widen to the drawn radius and narrow again with the far corners skipped, the trunk carries `axis=y`,
+dirt goes under it, and the leaves carry the pack's own properties. `DS_TREE_DEBUG=1` prints every tree and every
+`would_survive` answer, and trees do place. They made the key worse: chunk (8,4) read 99.01% of the whole chunk and
+64.26% of the surface band before, and 98.78% and 63.48% after. A control chunk with no trees, (0,0), was unchanged
+at 99.79% and 99.85%, so nothing else moved. The trees land in different columns from the game's, which leaves the
+tops wrong and adds logs and leaves the game does not have. `is_ore()` therefore still refuses `minecraft:tree` and
+`minecraft:random_selector`, and the code stays, tested and documented, for the next attempt.
+
+What that attempt settled, and it is worth more than the tree was:
+
+- This version splits the ground a sapling stands on across two tags: `minecraft:dirt` holds dirt, coarse dirt and
+  rooted dirt, and `minecraft:grass_blocks` holds grass, podzol and mycelium. A `would_survive` check that reads only
+  `dirt` fails on every taiga column, which is exactly what the first run did: it placed no tree at all and printed
+  `below Some("minecraft:grass_block") dirt false` for every position.
+- A `random_selector` may write its default, or an entry, inline as a placed-feature object instead of naming one
+  (`dark_forest_vegetation`, `bamboo_vegetation`). The named form is read; the inline form is refused with a message
+  rather than guessed at, and a refused configured feature is skipped rather than fatal.
+- A tree whose shape this does not read (acacia's `forking_trunk_placer`, pine's own foliage placer) is skipped, not
+  fatal: `minecraft:pine_checked` resolves to no configured feature and places nothing, which costs the pines and
+  nothing else.
+- Still missing for a tree that lands where the game's does: the `two_layers_feature_size` space check, and the
+  mapping `createFoliage` uses between its radius and offset and the placer's three reads, which the notes leave as
+  the open question.

@@ -722,6 +722,9 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
+        // `minecraft:tree` and `minecraft:random_selector` are read and tested but not loaded: the trees they
+        // place were measured on 2027-01-01 and made the answer key worse (chunk (8,4): 99.01% whole and 64.26%
+        // surface before, 98.78% and 63.48% after), so the gate stays shut until the geometry is right.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -743,6 +746,129 @@ pub struct RandomEntry {
     pub feature: String,
 }
 
+/// A trunk placer: `minecraft:straight_trunk_placer`, which is the spruce's.
+#[derive(Debug, Clone)]
+pub struct StraightTrunk {
+    /// The shortest trunk, before the two draws.
+    pub base_height: i32,
+    /// The first draw's bound.
+    pub height_rand_a: i32,
+    /// The second draw's bound.
+    pub height_rand_b: i32,
+}
+
+/// A spruce's crown: `minecraft:spruce_foliage_placer`.
+#[derive(Debug, Clone)]
+pub struct SpruceFoliage {
+    /// The widest the rows get.
+    pub radius: IntProvider,
+    /// The row the crown starts at, above the trunk's top.
+    pub offset: IntProvider,
+    /// How far the crown reaches down from the top.
+    pub trunk_height: IntProvider,
+}
+
+/// A tree, as `minecraft:tree` writes it. Only the spruce shape is read: a straight trunk and a spruce crown.
+#[derive(Debug, Clone)]
+pub struct Tree {
+    /// The log.
+    pub trunk_block: String,
+    /// The log's axis property, which the pack writes as `y`.
+    pub trunk_axis: String,
+    /// The leaves.
+    pub foliage_block: String,
+    /// How tall the trunk grows.
+    pub trunk: StraightTrunk,
+    /// How the crown is shaped.
+    pub foliage: SpruceFoliage,
+    /// The block placed under the trunk when the ground is not soil: `soil_beneath_tree` is dirt.
+    pub below_trunk: Option<String>,
+}
+
+impl Tree {
+    /// Read a tree from the pack's json.
+    ///
+    /// # Errors
+    ///
+    /// Returns the shape this code does not read yet, named rather than guessed.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        let kind = |field: &str| -> Result<&ds_json::Value, String> {
+            value
+                .get(field)
+                .ok_or_else(|| format!("a tree has no {field}"))
+        };
+        let trunk_placer = kind("trunk_placer")?;
+        let placer_type = trunk_placer
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        if placer_type != "minecraft:straight_trunk_placer" {
+            return Err(format!("{placer_type} is not a trunk placer this reads yet"));
+        }
+        let number = |at: &ds_json::Value, field: &str| -> Result<i32, String> {
+            at.get(field)
+                .and_then(ds_json::Value::as_i64)
+                .map(|drawn| drawn as i32)
+                .ok_or_else(|| format!("a tree has no {field}"))
+        };
+        let trunk = StraightTrunk {
+            base_height: number(trunk_placer, "base_height")?,
+            height_rand_a: number(trunk_placer, "height_rand_a")?,
+            height_rand_b: number(trunk_placer, "height_rand_b")?,
+        };
+        let foliage_placer = kind("foliage_placer")?;
+        let foliage_type = foliage_placer
+            .get("type")
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or_default();
+        if foliage_type != "minecraft:spruce_foliage_placer" {
+            return Err(format!(
+                "{foliage_type} is not a foliage placer this reads yet"
+            ));
+        }
+        let provider = |at: &ds_json::Value, field: &str| -> Result<IntProvider, String> {
+            IntProvider::parse(
+                at.get(field)
+                    .ok_or_else(|| format!("a foliage placer has no {field}"))?,
+            )
+        };
+        let foliage = SpruceFoliage {
+            radius: provider(foliage_placer, "radius")?,
+            offset: provider(foliage_placer, "offset")?,
+            trunk_height: provider(foliage_placer, "trunk_height")?,
+        };
+        let block = |at: &ds_json::Value| -> String {
+            at.get("id")
+                .and_then(ds_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        let trunk_state = kind("trunk_provider")?;
+        let trunk_axis = trunk_state
+            .get("properties")
+            .and_then(|properties| properties.get("axis"))
+            .and_then(ds_json::Value::as_str)
+            .unwrap_or("y")
+            .to_owned();
+        // The pack writes the soil as a provider id; `soil_beneath_tree` is plain dirt.
+        let below_trunk = value
+            .get("below_trunk_provider")
+            .and_then(ds_json::Value::as_str)
+            .map(|id| match id {
+                "minecraft:soil_beneath_tree" => "minecraft:dirt".to_owned(),
+                other => other.to_owned(),
+            });
+        Ok(Self {
+            trunk_block: block(trunk_state),
+            trunk_axis,
+            foliage_block: block(kind("foliage_provider")?),
+            trunk,
+            foliage,
+            below_trunk,
+        })
+    }
+}
+
 /// A configured feature this stage can place.
 #[derive(Debug, Clone)]
 pub enum Feature {
@@ -754,13 +880,15 @@ pub enum Feature {
     Selector(Vec<SelectorEntry>),
     /// A cluster of speleothems over a radius: `minecraft:speleothem_cluster`.
     SpeleothemCluster(SpeleothemCluster),
+    /// A tree: `minecraft:tree` with a straight trunk and a spruce crown.
+    Tree(Tree),
     /// A weighted choice among placed features: `minecraft:random_selector`, which is how the trees are chosen.
     /// The entries name *placed* features, so placing one re-enters the placement layer.
     RandomSelector {
         /// The entries, tried in order with one draw each.
         entries: Vec<RandomEntry>,
-        /// The placed feature taken when no entry is.
-        default: String,
+        /// The placed feature taken when no entry is, when the pack names one.
+        default: Option<String>,
     },
 }
 
@@ -1123,12 +1251,23 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
             }
             Ok(vec![Feature::Selector(out)])
         }
+        "minecraft:tree" => Ok(vec![Feature::Tree(Tree::parse(value)?)]),
         "minecraft:random_selector" => {
-            let default = value
-                .get("default")
-                .and_then(ds_json::Value::as_str)
-                .ok_or_else(|| "a random selector has no default".to_owned())?
-                .to_owned();
+            // A selector does not have to name a default, and an entry or a default may be written inline as a
+            // placed feature rather than named: this reads the named form, and says so when the pack uses the
+            // other one instead of guessing at it.
+            let default = match value.get("default") {
+                None => None,
+                Some(named) => Some(
+                    named
+                        .as_str()
+                        .ok_or_else(|| {
+                            "a random selector default is written inline, which this does not read yet"
+                                .to_owned()
+                        })?
+                        .to_owned(),
+                ),
+            };
             let entries = value
                 .get("features")
                 .and_then(ds_json::Value::as_array)
@@ -1142,7 +1281,9 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
                 let feature = entry
                     .get("feature")
                     .and_then(ds_json::Value::as_str)
-                    .ok_or_else(|| "a random selector entry names no feature".to_owned())?;
+                    .ok_or_else(|| {
+                        "a random selector entry is written inline, which this does not read yet".to_owned()
+                    })?;
                 out.push(RandomEntry {
                     chance: chance as f32,
                     feature: feature.to_owned(),
@@ -1285,7 +1426,7 @@ mod tests {
         let Feature::RandomSelector { entries, default } = &features[0] else {
             panic!("a random selector reads as one")
         };
-        assert_eq!(default, "minecraft:spruce_checked");
+        assert_eq!(default.as_deref(), Some("minecraft:spruce_checked"));
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].feature, "minecraft:pine_checked");
         assert!((entries[0].chance - 0.333_333_34).abs() < 1e-6);
