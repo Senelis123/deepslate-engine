@@ -12,6 +12,7 @@
 
 pub mod aquifer;
 pub mod block_state;
+pub mod canyon;
 pub mod carver;
 pub mod carving;
 pub mod cave;
