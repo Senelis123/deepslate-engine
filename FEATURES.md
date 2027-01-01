@@ -651,3 +651,17 @@ Over 83 chunks of that key with the full list, the run reads **99.57% of the who
 band**. What is left is concentrated: five chunks around (7,4), (8,4) and (6..8,5) hold the surface band at 64-87%
 while their whole chunk is 99.0-99.3%, and their differences are snow against grass in both directions, which is a
 snow line in the wrong place rather than a terrain shape that is wrong.
+
+**Trees are the surface band's missing points, and they are missing on purpose.** The comparison counts the game's
+spruce leaves and logs, and this generator has no tree feature, so a tree column's top sits two to eleven blocks
+below the game's and the band measured under it is measured in the wrong place. Dropping the spruce blocks from the
+comparison moves the 83-chunk sample from 99.57% whole and 97.66% surface to **99.60% and 98.42%**, and it moves the
+worst chunks - the ones around (7,4) to (8,5) - from a 64-87% band to 81-99%. `DS_TOPS` prints our column top against
+the key's own for every column, which is how the tree was found: 165 of chunk (8,4)'s 256 columns have the game's top
+higher by 2 to 11. `DS_BIOME_DIFF` with `DS_BIOME_ORACLE` says the surface biome matches the key 256 of 256 there, so
+the boundary is not what is wrong.
+
+**The snow pass runs in the wrong stage.** Vanilla leaves a cold column's snow to `minecraft:freeze_top_layer`, the
+last feature in a biome's list; this generator places it in the terrain pass, before any plant exists. A column whose
+plant the game puts under its snow therefore has the two the other way round here. The pass is not implemented as a
+feature at all yet, and moving it there is the next change.
