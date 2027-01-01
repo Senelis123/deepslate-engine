@@ -596,32 +596,37 @@ fn main() {
             }
         }
         if std::env::var("DS_CLUSTER_STATS").is_ok() {
-            let game_pointed = sections
-                .iter()
-                .map(|section| {
-                    let mut found = 0;
-                    for y in 0..16 {
-                        for z in 0..16 {
-                            for x in 0..16 {
-                                if section.name_at(x, y, z) == "minecraft:pointed_dripstone" {
-                                    found += 1;
+            let count_in_game = |wanted: &str| {
+                sections
+                    .iter()
+                    .map(|section| {
+                        let mut found = 0;
+                        for y in 0..16 {
+                            for z in 0..16 {
+                                for x in 0..16 {
+                                    if section.name_at(x, y, z) == wanted {
+                                        found += 1;
+                                    }
                                 }
                             }
                         }
-                    }
-                    found
-                })
-                .sum::<usize>();
-            let in_chunk = blocks
-                .iter()
-                .filter(|state| {
-                    state
-                        .as_ref()
-                        .is_some_and(|state| state.name() == "minecraft:pointed_dripstone")
-                })
-                .count();
+                        found
+                    })
+                    .sum::<usize>()
+            };
+            let game_pointed = count_in_game("minecraft:pointed_dripstone");
+            let game_base = count_in_game("minecraft:dripstone_block");
+            let count_ours = |wanted: &str| {
+                blocks
+                    .iter()
+                    .filter(|state| state.as_ref().is_some_and(|state| state.name() == wanted))
+                    .count()
+            };
+            let ours_pointed = count_ours("minecraft:pointed_dripstone");
+            let ours_base = count_ours("minecraft:dripstone_block");
             println!(
-                "  chunk ({chunk_x}, {chunk_z}): ours {in_chunk} pointed blocks, the game's {game_pointed}"
+                "  chunk ({chunk_x}, {chunk_z}): pointed ours {ours_pointed} game {game_pointed}, \
+                 base ours {ours_base} game {game_base}"
             );
         }
         let changed = before
