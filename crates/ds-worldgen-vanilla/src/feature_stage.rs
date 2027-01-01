@@ -1444,7 +1444,19 @@ impl FeatureStage {
         // The root is the base block the column grows out of, on the far side of the origin from the tip.
         let root = (x, y - step, z);
         self.place_base_block(world, speleothem, root);
-        let horizontal: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        // The four horizontal directions in the game's own order, which is the order it spends its draws in:
+        // `Direction.Plane.HORIZONTAL` runs north, south, west, east.
+        let horizontal: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
+        // A further hop goes in any of the six directions, because the game draws it with `Direction.getRandom`,
+        // which is `nextInt(6)` over every direction and not a pick among the horizontal four.
+        let six: [(i32, i32, i32); 6] = [
+            (0, -1, 0),
+            (0, 1, 0),
+            (0, 0, -1),
+            (0, 0, 1),
+            (-1, 0, 0),
+            (1, 0, 0),
+        ];
         for (dx, dz) in horizontal {
             if random.next_float() > speleothem.chance_of_directional_spread {
                 continue;
@@ -1454,26 +1466,29 @@ impl FeatureStage {
             if random.next_float() > speleothem.chance_of_spread_radius2 {
                 continue;
             }
-            let (sx, sz) = horizontal[random.next_int(4) as usize];
-            let second = (first.0 + sx, first.1, first.2 + sz);
+            let (sx, sy, sz) = six[random.next_int(6) as usize];
+            let second = (first.0 + sx, first.1 + sy, first.2 + sz);
             self.place_base_block(world, speleothem, second);
             if random.next_float() > speleothem.chance_of_spread_radius3 {
                 continue;
             }
-            let (tx, tz) = horizontal[random.next_int(4) as usize];
-            self.place_base_block(world, speleothem, (second.0 + tx, second.1, second.2 + tz));
+            let (tx, ty, tz) = six[random.next_int(6) as usize];
+            self.place_base_block(world, speleothem, (second.0 + tx, second.1 + ty, second.2 + tz));
         }
         let taller = random.next_float() < speleothem.chance_of_taller_generation && {
             let next = name_at(world, x, y + step, z);
             next == "minecraft:air" || next == "minecraft:water"
         };
         let height = if taller { 2 } else { 1 };
-        // The column only grows when the block on the far side of the origin from the tip is a base.
-        if !is_base(&name_at(world, root.0, root.1, root.2)) {
+        // The column only grows when the origin itself is a base: the game checks the block behind its first
+        // pointed block, and that block sits one step past the origin, so the block behind it is the origin. The
+        // patch above can have just written a base there, which is why the check comes after it.
+        if !is_base(&name_at(world, x, y, z)) {
             return;
         }
         let direction = if down { "down" } else { "up" };
-        let mut position = origin;
+        // The first pointed block is one step past the origin, not at it.
+        let mut position = (x, y + step, z);
         for index in 0..height {
             let thickness = if height >= 3 && index == 0 {
                 "base"
