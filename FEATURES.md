@@ -690,3 +690,11 @@ answer key (interior x -2..0 by z -2..0, the full `DS_BIOMES` list, `DS_ORES=1`,
 before and after this change is identical block for block: **99.64% of the whole chunk and 98.93% of the surface
 band**, 18432 band blocks, the same class shares, and the same per-chunk lines. Two tests read the pack's own
 `trees_taiga.json` and `spruce_checked.json` and check what they parse into.
+
+**The rest of the taiga's placement reads too.** A count can be a `weighted_list` (ten trees nine times in ten, eleven
+once), and the two modifiers that need the world are in: `heightmap` (`OCEAN_FLOOR` or `WORLD_SURFACE`, read through
+the walk's sink, which now carries a step rather than a bare position) and `surface_water_depth_filter` (the gap
+between a column's surface and its floor, which is how the game decides a column is under water). Measured the same
+way as the selector: the same nine chunks before and after are identical block for block, 99.64% of the whole chunk
+and 98.93% of the surface band. What is left before a tree can appear is the tree itself: the trunk placer, the
+spruce foliage placer, the two-layer size check and the leaf-distance fill.

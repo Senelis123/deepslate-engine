@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, IntProvider, Modifier, Ore,
-    PlacedFeature, Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
+    BiomeFeatures, BlockPredicate, Count, Feature, HeightProvider, HeightmapKind, IntProvider,
+    Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -40,6 +40,22 @@ pub struct FeatureStage {
 /// One feature's position as it moves through the modifiers.
 type Position = (i32, i32, i32);
 
+/// What the placement walk asks its caller for: to place the feature, or to read a height the world holds.
+enum Step<'a> {
+    /// Place the feature here, if the predicate (when there is one) holds.
+    Place(Option<&'a BlockPredicate>),
+    /// Read the top of the position's column, as the given heightmap sees it.
+    Height(HeightmapKind),
+}
+
+/// The height a heightmap reports for a column: the first air above what it counts.
+fn height_of<W: World>(world: &W, at: Position, kind: HeightmapKind) -> Option<i32> {
+    match kind {
+        HeightmapKind::OceanFloor => world.top(at.0, at.2).map(|top| top + 1),
+        HeightmapKind::WorldSurface => world.surface(at.0, at.2).map(|top| top + 1),
+    }
+}
+
 /// What a feature writes into.
 ///
 /// A vein does not stop at a chunk edge: the game lets a feature started in one chunk write into its neighbours, and
@@ -53,6 +69,11 @@ pub trait World {
     /// The highest position in a column that holds a block stopping motion: the game's `OCEAN_FLOOR_WG`
     /// heightmap, which decides whether a vein is worth starting at all.
     fn top(&self, x: i32, z: i32) -> Option<i32>;
+    /// The highest position in a column that is not air at all, water and plants included: the game's
+    /// `WORLD_SURFACE` heightmap, which is what the water depth filter measures against the floor.
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        self.top(x, z)
+    }
 }
 
 /// Whether a state stops motion, which is what the ocean-floor heightmap counts. Air is nothing, a fluid is not a
@@ -126,6 +147,18 @@ impl World for ChunkWorld<'_> {
         }
         let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
         self.blocks[at] = Some(state.clone());
+    }
+
+    fn surface(&self, x: i32, z: i32) -> Option<i32> {
+        let local_x = x - self.chunk.0 * 16;
+        let local_z = z - self.chunk.1 * 16;
+        if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
+            return None;
+        }
+        let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
+        (0..self.height)
+            .rev()
+            .find_map(|slot| self.blocks[column + slot].as_ref().map(|_| self.min_y + slot as i32))
     }
 
     fn top(&self, x: i32, z: i32) -> Option<i32> {
@@ -489,21 +522,29 @@ impl FeatureStage {
                 let debug = std::env::var("DS_ORE_POSITIONS").is_ok() && only.is_some();
                 let mut seen = 0_usize;
                 let mut sink =
-                    |position: Position, predicate: Option<&BlockPredicate>, random: &mut R| {
-                        if debug
-                            && seen < 400
-                            && position.0.div_euclid(16) == chunk.0
-                            && position.2.div_euclid(16) == chunk.1
-                        {
-                            seen += 1;
-                            println!("  position {position:?}");
+                    |position: Position, step: Step<'_>, random: &mut R| -> Option<i32> {
+                        match step {
+                            Step::Place(predicate) => {
+                                if debug
+                                    && seen < 400
+                                    && position.0.div_euclid(16) == chunk.0
+                                    && position.2.div_euclid(16) == chunk.1
+                                {
+                                    seen += 1;
+                                    println!("  position {position:?}");
+                                }
+                                if let Some(predicate) = predicate {
+                                    if !self.predicate_holds(predicate, world, position) {
+                                        return None;
+                                    }
+                                }
+                                self.apply_feature(
+                                    features, position, world, random, anchor, biome_at, 0,
+                                );
+                                None
+                            }
+                            Step::Height(kind) => height_of(world, position, kind),
                         }
-                        if let Some(predicate) = predicate
-                            && !self.predicate_holds(predicate, world, position)
-                        {
-                            return;
-                        }
-                        self.apply_feature(features, position, world, random, anchor, biome_at, 0);
                     };
                 let names = allowed.and_then(|map| map.get(id));
                 walk(
@@ -604,13 +645,19 @@ impl FeatureStage {
         let Some(features) = self.features.get(&placed.feature) else {
             return;
         };
-        let mut sink = |at: Position, predicate: Option<&BlockPredicate>, random: &mut R| {
-            if let Some(predicate) = predicate {
-                if !self.predicate_holds(predicate, world, at) {
-                    return;
+        let mut sink = |at: Position, step: Step<'_>, random: &mut R| -> Option<i32> {
+            match step {
+                Step::Place(predicate) => {
+                    if let Some(predicate) = predicate {
+                        if !self.predicate_holds(predicate, world, at) {
+                            return None;
+                        }
+                    }
+                    self.apply_feature(features, at, world, random, anchor, biome_at, depth);
+                    None
                 }
+                Step::Height(kind) => height_of(world, at, kind),
             }
-            self.apply_feature(features, at, world, random, anchor, biome_at, depth);
         };
         walk(
             &placed.modifiers,
@@ -1507,12 +1554,12 @@ fn walk<R: Draw>(
     position: Position,
     random: &mut R,
     anchor: AnchorContext,
-    sink: &mut impl FnMut(Position, Option<&BlockPredicate>, &mut R),
+    sink: &mut impl FnMut(Position, Step<'_>, &mut R) -> Option<i32>,
     allowed: Option<&BTreeSet<String>>,
     biome_at: &dyn Fn(i32, i32, i32) -> Option<String>,
 ) {
     let Some(modifier) = modifiers.get(at) else {
-        sink(position, None, random);
+        sink(position, Step::Place(None), random);
         return;
     };
     let (x, y, z) = position;
@@ -1525,6 +1572,25 @@ fn walk<R: Draw>(
                         *min
                     } else {
                         *min + random.next_int((*max - *min + 1) as u32) as i32
+                    }
+                }
+                // A weighted list draws one index from the total weight and walks it, which is the game's
+                // `WeightedList.getOrThrow`.
+                Count::Weighted(list) => {
+                    let total: i32 = list.iter().map(|(_, weight)| weight.max(&0)).sum();
+                    if total <= 0 {
+                        0
+                    } else {
+                        let mut pick = random.next_int(total as u32) as i32;
+                        let mut chosen = list.first().map_or(0, |(value, _)| *value);
+                        for (value, weight) in list {
+                            pick -= weight.max(&0);
+                            if pick < 0 {
+                                chosen = *value;
+                                break;
+                            }
+                        }
+                        chosen
                     }
                 }
             };
@@ -1606,7 +1672,42 @@ fn walk<R: Draw>(
         // The trees' check: the position has to hold ground the sapling can stand on. The predicate is answered by
         // the caller, which holds the world, and it places the feature itself when it holds.
         Modifier::BlockPredicateFilter(predicate) => {
-            sink(position, Some(predicate), random);
+            sink(position, Step::Place(Some(predicate)), random);
+        }
+        // The column's top, read from the world the caller holds: the trees are placed on the surface.
+        Modifier::Heightmap(kind) => {
+            if let Some(next_y) = sink(position, Step::Height(*kind), random) {
+                walk(
+                    modifiers,
+                    at + 1,
+                    (x, next_y, z),
+                    random,
+                    anchor,
+                    sink,
+                    allowed,
+                    biome_at,
+                );
+            }
+        }
+        // The game measures the water over a column as the gap between its surface and its floor, and keeps the
+        // position only when that is shallow enough.
+        Modifier::SurfaceWaterDepth { max_water_depth } => {
+            let floor = sink(position, Step::Height(HeightmapKind::OceanFloor), random);
+            let surface = sink(position, Step::Height(HeightmapKind::WorldSurface), random);
+            if let (Some(floor), Some(surface)) = (floor, surface) {
+                if surface - floor <= *max_water_depth {
+                    walk(
+                        modifiers,
+                        at + 1,
+                        position,
+                        random,
+                        anchor,
+                        sink,
+                        allowed,
+                        biome_at,
+                    );
+                }
+            }
         }
         Modifier::Biome => {
             let found = biome_at(x, y, z);

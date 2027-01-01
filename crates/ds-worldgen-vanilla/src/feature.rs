@@ -319,7 +319,7 @@ impl HeightProvider {
 }
 
 /// How many times a count modifier repeats a position.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub enum Count {
     /// Always this many.
     Constant(i32),
@@ -330,6 +330,8 @@ pub enum Count {
         /// The most.
         max: i32,
     },
+    /// One of these values, drawn by weight: `minecraft:weighted_list`, which is how the taiga counts its trees.
+    Weighted(Vec<(i32, i32)>),
 }
 
 impl Count {
@@ -359,6 +361,27 @@ impl Count {
                 min: field("min_inclusive")?,
                 max: field("max_inclusive")?,
             }),
+            "minecraft:weighted_list" => {
+                let entries = value
+                    .get("distribution")
+                    .and_then(ds_json::Value::as_array)
+                    .ok_or_else(|| "a weighted count has no distribution".to_owned())?;
+                let mut out = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let data = entry
+                        .get("data")
+                        .and_then(ds_json::Value::as_i64)
+                        .ok_or_else(|| "a weighted count entry has no data".to_owned())?
+                        as i32;
+                    let weight = entry
+                        .get("weight")
+                        .and_then(ds_json::Value::as_i64)
+                        .ok_or_else(|| "a weighted count entry has no weight".to_owned())?
+                        as i32;
+                    out.push((data, weight));
+                }
+                Ok(Count::Weighted(out))
+            }
             other => Err(format!("{other} is not a count provider this reads yet")),
         }
     }
@@ -522,6 +545,30 @@ impl BlockPredicate {
     }
 }
 
+/// Which height a `heightmap` modifier moves a position to.
+#[derive(Debug, Clone, Copy)]
+pub enum HeightmapKind {
+    /// The first air above the highest block that stops motion: the game's `OCEAN_FLOOR`.
+    OceanFloor,
+    /// The first air above the highest block that is not air at all: the game's `WORLD_SURFACE`.
+    WorldSurface,
+}
+
+impl HeightmapKind {
+    /// Read a heightmap kind from the pack's json.
+    ///
+    /// # Errors
+    ///
+    /// Returns the heightmap this code does not read yet.
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value {
+            "OCEAN_FLOOR" => Ok(Self::OceanFloor),
+            "WORLD_SURFACE" => Ok(Self::WorldSurface),
+            other => Err(format!("{other} is not a heightmap this reads yet")),
+        }
+    }
+}
+
 /// One placement modifier a placed feature asks for.
 #[derive(Debug, Clone)]
 pub enum Modifier {
@@ -537,6 +584,13 @@ pub enum Modifier {
     Biome,
     /// Keep the position only where a block predicate holds: the trees' `would_survive` check.
     BlockPredicateFilter(BlockPredicate),
+    /// Move the position to the top of its column.
+    Heightmap(HeightmapKind),
+    /// Keep the position only where the water over the column's floor is shallow enough.
+    SurfaceWaterDepth {
+        /// The deepest water the feature still runs in.
+        max_water_depth: i32,
+    },
     /// Move the position by a drawn amount.
     Offset {
         /// The x offset.
@@ -579,6 +633,19 @@ impl Modifier {
                     .ok_or_else(|| "a height range has no height".to_owned())?,
             )?)),
             "minecraft:biome" => Ok(Modifier::Biome),
+            "minecraft:heightmap" => Ok(Modifier::Heightmap(HeightmapKind::parse(
+                value
+                    .get("heightmap")
+                    .and_then(ds_json::Value::as_str)
+                    .ok_or_else(|| "a heightmap modifier names no heightmap".to_owned())?,
+            )?)),
+            "minecraft:surface_water_depth_filter" => Ok(Modifier::SurfaceWaterDepth {
+                max_water_depth: value
+                    .get("max_water_depth")
+                    .and_then(ds_json::Value::as_i64)
+                    .ok_or_else(|| "a water depth filter has no depth".to_owned())?
+                    as i32,
+            }),
             "minecraft:block_predicate_filter" => {
                 Ok(Modifier::BlockPredicateFilter(BlockPredicate::parse(
                     value
@@ -1241,6 +1308,40 @@ mod tests {
             }
             other => panic!("read as {other:?}"),
         }
+    }
+
+    /// The taiga's count is a weighted list: ten trees nine times in ten, eleven once.
+    #[test]
+    fn a_weighted_count_reads_its_distribution() {
+        let count = Count::parse(&json(
+            r#"{"type":"minecraft:weighted_list","distribution":[
+                 {"data":10,"weight":9},{"data":11,"weight":1}]}"#,
+        ))
+        .expect("a weighted count");
+        let Count::Weighted(list) = count else {
+            panic!("a weighted list reads as one")
+        };
+        assert_eq!(list, vec![(10, 9), (11, 1)]);
+    }
+
+    /// A tree's placement is a count, a square, a water depth filter, a heightmap and the biome filter; the two
+    /// that need the world are read here.
+    #[test]
+    fn a_placed_tree_reads_its_water_depth_and_its_heightmap() {
+        let placed = PlacedFeature::parse(&json(
+            r#"{"feature":"minecraft:trees_taiga","placement":[
+                 {"type":"minecraft:surface_water_depth_filter","max_water_depth":0},
+                 {"type":"minecraft:heightmap","heightmap":"OCEAN_FLOOR"}]}"#,
+        ))
+        .expect("a placed tree");
+        assert!(matches!(
+            placed.modifiers[0],
+            Modifier::SurfaceWaterDepth { max_water_depth: 0 }
+        ));
+        assert!(matches!(
+            placed.modifiers[1],
+            Modifier::Heightmap(HeightmapKind::OceanFloor)
+        ));
     }
 
     #[test]
