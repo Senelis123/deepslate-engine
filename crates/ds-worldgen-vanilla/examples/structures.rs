@@ -200,8 +200,14 @@ fn main() {
                 }
             }
         }
-        let stage = ds_worldgen_vanilla::structure::StructureStage::load(&pack, seed, -64, 320, valid_biomes)
-            .expect("the structure stage");
+        let stage = ds_worldgen_vanilla::structure::StructureStage::load(
+            &pack,
+            seed,
+            -64,
+            320,
+            valid_biomes,
+        )
+        .expect("the structure stage");
         compare_chunks_with_features(&stage, &region, &pack, seed, &game);
         return;
     }
@@ -945,11 +951,22 @@ struct FeatureArea {
 }
 
 impl ds_worldgen_vanilla::feature_stage::World for FeatureArea {
-    fn state(&self, x: i32, y: i32, z: i32) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
+    fn state(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
         self.blocks.get(&(x, y, z)).cloned().flatten()
     }
 
-    fn set(&mut self, x: i32, y: i32, z: i32, state: &ds_worldgen_vanilla::block_state::BlockState) {
+    fn set(
+        &mut self,
+        x: i32,
+        y: i32,
+        z: i32,
+        state: &ds_worldgen_vanilla::block_state::BlockState,
+    ) {
         self.blocks.insert((x, y, z), Some(state.clone()));
         let mut tops = self.tops.borrow_mut();
         let entry = tops.entry((x, z)).or_insert(None);
@@ -990,12 +1007,15 @@ fn compare_chunks_with_features(
         .parent()
         .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
         .join("tags/block");
-    let mut features = FeatureStage::load(pack, &tags, seed, min_y, max_y).expect("the feature stage");
+    let mut features =
+        FeatureStage::load(pack, &tags, seed, min_y, max_y).expect("the feature stage");
     let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt").to_owned()
     });
     if let Ok(text) = std::fs::read_to_string(&order_path) {
-        features.with_feature_order(ds_worldgen_vanilla::feature_stage::parse_feature_order(&text));
+        features.with_feature_order(ds_worldgen_vanilla::feature_stage::parse_feature_order(
+            &text,
+        ));
     }
     let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
         .iter()
@@ -1163,7 +1183,10 @@ fn compare_chunks_with_features(
                         .get(&(piece_chunk_x * 16 + x, y, piece_chunk_z * 16 + z))
                         .cloned()
                         .flatten()
-                        .map_or_else(|| "minecraft:air".to_owned(), |state| state.name().to_owned());
+                        .map_or_else(
+                            || "minecraft:air".to_owned(),
+                            |state| state.name().to_owned(),
+                        );
                     let same = ours == theirs
                         || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
                         || (theirs == "minecraft:air" && ours == "minecraft:cave_air");
