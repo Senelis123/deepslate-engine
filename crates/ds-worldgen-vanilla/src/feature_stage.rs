@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, Count, HeightProvider, Modifier, Ore, PlacedFeature, Tags, is_ore,
+    BiomeFeatures, Count, Feature, HeightProvider, Modifier, Ore, PlacedFeature, Tags, is_ore,
     parse_configured,
 };
 use crate::provider::AnchorContext;
@@ -25,7 +25,7 @@ use ds_noise::xoroshiro::{WorldgenRandom, Xoroshiro};
 /// Every ore feature the pack holds, the placed features that ask for them, and the biomes' steps.
 #[derive(Debug)]
 pub struct FeatureStage {
-    ores: BTreeMap<String, Vec<Ore>>,
+    features: BTreeMap<String, Vec<Feature>>,
     /// The game's per-step feature order, when the caller has it: `(step, placed feature)` to its index in the
     /// step's list across every biome.
     order: BTreeMap<(usize, String), usize>,
@@ -184,14 +184,14 @@ impl FeatureStage {
             wanted.insert(feature.to_owned());
             placed.insert(name, parsed);
         }
-        let mut ores = BTreeMap::new();
+        let mut features = BTreeMap::new();
         for name in wanted {
             let Some(value) = configured.get(&name) else {
                 continue;
             };
             match parse_configured(value) {
                 Ok(found) => {
-                    ores.insert(name, found);
+                    features.insert(name, found);
                 }
                 // A configured feature that is not an ore is not this stage's work; anything else names itself.
                 Err(error) if error.contains("is not a configured feature") => {}
@@ -206,7 +206,7 @@ impl FeatureStage {
             biomes.insert(name, BiomeFeatures::parse(&value)?);
         }
         Ok(Self {
-            ores,
+            features,
             order: BTreeMap::new(),
             placed,
             biomes,
@@ -458,7 +458,7 @@ impl FeatureStage {
                 let Some(placed) = self.placed.get(id) else {
                     continue;
                 };
-                let Some(ores) = self.ores.get(&placed.feature) else {
+                let Some(features) = self.features.get(&placed.feature) else {
                     continue;
                 };
                 // Each feature takes its own stream off the chunk's decoration seed, so skipping a feature here
@@ -488,8 +488,13 @@ impl FeatureStage {
                         seen += 1;
                         println!("  position {position:?}");
                     }
-                    for ore in ores {
-                        self.place_ore(ore, position, world, random);
+                    for feature in features {
+                        match feature {
+                            Feature::Ore(ore) => self.place_ore(ore, position, world, random),
+                            // The dripstone stage is not written yet; a speleothem read from the pack places
+                            // nothing until it is, and the comparison counts what that costs.
+                            Feature::Speleothem(_) => {}
+                        }
                     }
                 };
                 let names = allowed.and_then(|map| map.get(id));

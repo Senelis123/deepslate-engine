@@ -449,7 +449,7 @@ impl PlacedFeature {
     }
 }
 
-/// Whether a configured feature is an ore, or a sequence of ores: the only ones this stage runs.
+/// Whether a configured feature is one this stage can place: an ore, a speleothem, or a sequence of them.
 #[must_use]
 pub fn is_ore(value: &ds_json::Value) -> bool {
     match value
@@ -458,6 +458,7 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         .unwrap_or_default()
     {
         "minecraft:ore" => true,
+        "minecraft:speleothem" => true,
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
@@ -470,18 +471,91 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
     }
 }
 
+/// A configured feature this stage can place.
+#[derive(Debug, Clone)]
+pub enum Feature {
+    /// An ore: a vein of one block through another.
+    Ore(Ore),
+    /// A speleothem: a pointed block grown from a base, which is what the dripstone features are.
+    Speleothem(Speleothem),
+}
+
+/// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
+#[derive(Debug, Clone)]
+pub struct Speleothem {
+    /// The block a speleothem grows out of, written under it.
+    pub base_block: String,
+    /// The pointed block itself.
+    pub pointed_block: String,
+    /// The tag of blocks it may replace.
+    pub replaceable: String,
+    /// How often a tip is two blocks rather than one.
+    pub chance_of_taller_generation: f32,
+    /// How often the base patch spreads to a neighbour.
+    pub chance_of_directional_spread: f32,
+    /// How often it spreads a second step.
+    pub chance_of_spread_radius2: f32,
+    /// How often it spreads a third step.
+    pub chance_of_spread_radius3: f32,
+}
+
+impl Speleothem {
+    /// Read a `minecraft:speleothem` configured feature.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field that would not read.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        let name = |key: &str| -> Result<String, String> {
+            let state = value
+                .get(key)
+                .ok_or_else(|| format!("a speleothem has no {key}"))?;
+            // A block is written either as a name or as `{Name: ...}`; both are the same block.
+            match state {
+                ds_json::Value::String(name) => Ok(name.clone()),
+                other => other
+                    .get("Name")
+                    .and_then(ds_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| format!("{key} is not a block name")),
+            }
+        };
+        let chance = |key: &str, default: f32| -> f32 {
+            value
+                .get(key)
+                .and_then(ds_json::Value::as_f64)
+                .map_or(default, |value| value as f32)
+        };
+        let replaceable = value
+            .get("replaceable_blocks")
+            .and_then(ds_json::Value::as_str)
+            .ok_or_else(|| "a speleothem has no replaceable_blocks".to_owned())?
+            .to_owned();
+        Ok(Self {
+            base_block: name("base_block")?,
+            pointed_block: name("pointed_block")?,
+            replaceable,
+            chance_of_taller_generation: chance("chance_of_taller_generation", 0.2),
+            chance_of_directional_spread: chance("chance_of_directional_spread", 0.7),
+            chance_of_spread_radius2: chance("chance_of_spread_radius2", 0.5),
+            chance_of_spread_radius3: chance("chance_of_spread_radius3", 0.5),
+        })
+    }
+}
+
 /// Read a configured feature, which the pack writes either as one feature or as a sequence of them.
 ///
 /// # Errors
 ///
 /// Returns the type this code cannot read yet.
-pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Ore>, String> {
+pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> {
     let kind = value
         .get("type")
         .and_then(ds_json::Value::as_str)
         .unwrap_or_default();
     match kind {
-        "minecraft:ore" => Ok(vec![Ore::parse(value)?]),
+        "minecraft:ore" => Ok(vec![Feature::Ore(Ore::parse(value)?)]),
+        "minecraft:speleothem" => Ok(vec![Feature::Speleothem(Speleothem::parse(value)?)]),
         "minecraft:sequence" => {
             let features = value
                 .get("features")
@@ -565,8 +639,14 @@ mod tests {
         ))
         .expect("a sequence");
         assert_eq!(ores.len(), 2);
-        assert_eq!(ores[0].size, 4);
-        assert_eq!(ores[1].size, 6);
+        let Feature::Ore(first) = &ores[0] else {
+            panic!("a sequence of ores holds ores")
+        };
+        let Feature::Ore(second) = &ores[1] else {
+            panic!("a sequence of ores holds ores")
+        };
+        assert_eq!(first.size, 4);
+        assert_eq!(second.size, 6);
     }
 
     #[test]
