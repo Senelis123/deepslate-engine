@@ -184,6 +184,10 @@ fn main() {
         compare_blocks(&structures, &region, &game);
         return;
     }
+    if std::env::var("DS_STRUCT_PIECES").is_ok() {
+        compare_pieces(&structures, &region, &game);
+        return;
+    }
 
     let mut starts_matched = 0_usize;
     let mut ours_without_theirs = 0_usize;
@@ -327,12 +331,10 @@ fn main() {
 /// The terrain is the game's, so every difference this reports is the block writing itself: a piece that
 /// writes a block the game does not, or misses one it does.
 ///
-/// Two caveats on the numbers this prints, because they are not yet understood: the comparison counts a
-/// missing block and an explicit `minecraft:air` as different, so the `ours minecraft:air / game air` line is
-/// an artefact of the representation and not a difference; and the pairs that remain - our tuff bricks where
-/// the game has air or deepslate - are real and unexplained, which is what the next run has to chase. The
-/// assembly itself is exact (318 of 318 pieces in the same place), so this is the block writing or the order
-/// the game writes it in, not the pieces.
+/// The answer key has to be a world whose chunks were generated all the way through the feature step, or the
+/// pieces exist in the saved structure start but their blocks were never placed: forceloading -64..64 in chunks
+/// leaves the chamber at chunk (4,8) at the structure-starts status and every piece then reads as a difference.
+/// With the world generated over -64..176 the same comparison is 605,606 blocks the same and 10 different.
 #[allow(clippy::too_many_lines)]
 fn compare_blocks(
     structures: &Structures,
@@ -429,18 +431,25 @@ fn compare_blocks(
                             + (x - piece_chunk_x * 16) as usize)
                             * height
                             + usize::try_from(y - min_y).expect("inside the span");
-                        let ours = blocks[slot].as_ref().map(|state| state.name().to_owned());
-                        let theirs = before[slot].as_ref().map(|state| state.name().to_owned());
+                        // A missing block and an explicit `minecraft:air` are the same world, so the names are
+                        // compared with both spelled the same way.
+                        let name_of =
+                            |state: &Option<ds_worldgen_vanilla::block_state::BlockState>| {
+                                state.as_ref().map_or_else(
+                                    || "air".to_owned(),
+                                    |state| match state.name() {
+                                        "minecraft:air" | "minecraft:cave_air" => "air".to_owned(),
+                                        other => other.to_owned(),
+                                    },
+                                )
+                            };
+                        let ours = name_of(&blocks[slot]);
+                        let theirs = name_of(&before[slot]);
                         if ours == theirs {
                             matched += 1;
                         } else {
                             differing += 1;
-                            *pairs
-                                .entry((
-                                    ours.unwrap_or_else(|| "air".to_owned()),
-                                    theirs.unwrap_or_else(|| "air".to_owned()),
-                                ))
-                                .or_default() += 1;
+                            *pairs.entry((ours, theirs)).or_default() += 1;
                         }
                     }
                 }
@@ -453,6 +462,162 @@ fn compare_blocks(
     for ((ours, theirs), count) in top.into_iter().take(10) {
         println!("  ours {ours} / game {theirs}: {count}");
     }
+}
+
+/// Place one piece at a time onto the game's own terrain and report, per rotation, how many of its blocks land
+/// where the game has the same block: a transform that is wrong inside a piece shows up here and nowhere in the
+/// bounding boxes.
+#[allow(clippy::too_many_lines)]
+fn compare_pieces(
+    structures: &Structures,
+    region: &PathBuf,
+    game: &BTreeMap<(i32, i32), Vec<KeyPiece>>,
+) {
+    use ds_chunk::decode_chunk as decode_sections;
+    use ds_worldgen_vanilla::feature_stage::ChunkWorld;
+    let min_y = structures.min_y;
+    let max_y = structures.max_y;
+    let height = usize::try_from(max_y - min_y).expect("inside the span");
+    let bytes = std::fs::read(region).expect("the region file");
+    let raw = ds_trace::read_region(&bytes).expect("a readable region");
+    let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
+    for chunk in &raw {
+        let Ok((_, root)) = ds_trace::decode_chunk(chunk) else {
+            continue;
+        };
+        let Ok(sections) = decode_sections(&root) else {
+            continue;
+        };
+        decoded.insert((int(root.get("xPos")), int(root.get("zPos"))), sections);
+    }
+    let mut by_rotation: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
+    for (chunk_x, chunk_z) in game.keys() {
+        let Some(start) = structures.start_for(
+            *chunk_x,
+            *chunk_z,
+            &|_, _, _| "minecraft:plains".to_owned(),
+            &|_| true,
+            &|_, _| 0,
+        ) else {
+            continue;
+        };
+        for piece in &start.pieces {
+            let mut random = ds_noise::legacy::LegacyRandom::new(0);
+            let name = match piece.rotation {
+                Rotation::None => "none",
+                Rotation::Clockwise90 => "clockwise_90",
+                Rotation::Clockwise180 => "180",
+                Rotation::CounterClockwise90 => "counterclockwise_90",
+            };
+            let entry = by_rotation.entry(name).or_default();
+            for (piece_chunk_x, piece_chunk_z) in start_chunks_of(&piece.bbox) {
+                let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
+                    continue;
+                };
+                let mut blocks: Vec<Option<ds_worldgen_vanilla::block_state::BlockState>> =
+                    vec![None; 16 * 16 * height];
+                for z in 0..16_i32 {
+                    for x in 0..16_i32 {
+                        for y in min_y..max_y {
+                            let Some(section) = sections
+                                .iter()
+                                .find(|section| i32::from(section.y) == y >> 4)
+                            else {
+                                continue;
+                            };
+                            let state = section.state_at(x, y & 15, z);
+                            if state.name == "minecraft:air" {
+                                continue;
+                            }
+                            let slot = ((z as usize) * 16 + x as usize) * height
+                                + usize::try_from(y - min_y).expect("inside the span");
+                            blocks[slot] = Some(ds_worldgen_vanilla::block_state::BlockState::new(
+                                state.name.clone(),
+                            ));
+                        }
+                    }
+                }
+                let before = blocks.clone();
+                let piece_bbox = BBox {
+                    min_x: piece_chunk_x * 16,
+                    min_y,
+                    min_z: piece_chunk_z * 16,
+                    max_x: piece_chunk_x * 16 + 15,
+                    max_y: max_y - 1,
+                    max_z: piece_chunk_z * 16 + 15,
+                };
+                let mut world = ChunkWorld {
+                    blocks: &mut blocks,
+                    chunk: (piece_chunk_x, piece_chunk_z),
+                    min_y,
+                    height,
+                };
+                structures.place_piece(&mut world, piece, &piece_bbox, &mut random);
+                for z in piece.bbox.min_z.max(piece_chunk_z * 16)
+                    ..=piece.bbox.max_z.min(piece_chunk_z * 16 + 15)
+                {
+                    for x in piece.bbox.min_x.max(piece_chunk_x * 16)
+                        ..=piece.bbox.max_x.min(piece_chunk_x * 16 + 15)
+                    {
+                        for y in piece.bbox.min_y..=piece.bbox.max_y.min(max_y - 1) {
+                            let slot = (((z - piece_chunk_z * 16) as usize) * 16
+                                + (x - piece_chunk_x * 16) as usize)
+                                * height
+                                + usize::try_from(y - min_y).expect("inside the span");
+                            let ours = blocks[slot].as_ref().map(|state| state.name().to_owned());
+                            let theirs = before[slot].as_ref().map(|state| state.name().to_owned());
+                            let same = match (&ours, &theirs) {
+                                (Some(a), Some(b)) => a == b,
+                                (None, None) => true,
+                                (Some(a), None) => a == "minecraft:air",
+                                (None, Some(b)) => b == "minecraft:air",
+                            };
+                            if same {
+                                entry.0 += 1;
+                            } else {
+                                entry.1 += 1;
+                                if std::env::var("DS_STRUCT_ONE").is_ok() {
+                                    println!(
+                                        "  piece {} {} at ({x},{y},{z}): ours {:?} / game {:?}",
+                                        start
+                                            .pieces
+                                            .iter()
+                                            .position(|p| std::ptr::eq(p, piece))
+                                            .unwrap_or(0),
+                                        piece.template,
+                                        ours,
+                                        theirs
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (rotation, (same, different)) in by_rotation {
+        let total = same + different;
+        println!(
+            "{rotation}: {same} of {total} blocks the same ({:.2}%), {different} different",
+            if total == 0 {
+                0.0
+            } else {
+                100.0 * same as f64 / total as f64
+            }
+        );
+    }
+}
+
+/// The chunks a box reaches.
+fn start_chunks_of(bbox: &BBox) -> Vec<(i32, i32)> {
+    let mut chunks = Vec::new();
+    for x in (bbox.min_x >> 4)..=(bbox.max_x >> 4) {
+        for z in (bbox.min_z >> 4)..=(bbox.max_z >> 4) {
+            chunks.push((x, z));
+        }
+    }
+    chunks
 }
 
 /// The chunks a start's pieces reach.
