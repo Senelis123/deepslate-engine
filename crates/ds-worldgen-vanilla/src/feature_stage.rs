@@ -15,7 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, Count, Feature, HeightProvider, Modifier, Ore, PlacedFeature, Tags, is_ore,
+    BiomeFeatures, Count, Feature, HeightProvider, Modifier, Ore, PlacedFeature, Speleothem, Tags,
+    is_ore,
     parse_configured,
 };
 use crate::provider::AnchorContext;
@@ -493,7 +494,9 @@ impl FeatureStage {
                             Feature::Ore(ore) => self.place_ore(ore, position, world, random),
                             // The dripstone stage is not written yet; a speleothem read from the pack places
                             // nothing until it is, and the comparison counts what that costs.
-                            Feature::Speleothem(_) => {}
+                            Feature::Speleothem(speleothem) => {
+                                self.place_speleothem(speleothem, position, world, random);
+                            }
                         }
                     }
                 };
@@ -528,6 +531,98 @@ impl FeatureStage {
     // The body is the game's own `place` and `doPlace` in order, and splitting it would hide which draw is which.
     // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
     #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
+    /// Write the base block at a position if the block there is one the speleothem may replace.
+    fn place_base_block<W: World>(&self, world: &mut W, speleothem: &Speleothem, position: Position) {
+        let (x, y, z) = position;
+        let Some(state) = world.state(x, y, z) else {
+            return;
+        };
+        if self.tags.contains(&speleothem.replaceable, state.name()) {
+            world.set(x, y, z, &BlockState::new(speleothem.base_block.clone()));
+        }
+    }
+
+    /// Place one speleothem, the game's own order: pick the tip's direction from the block above or below, write
+    /// the patch of base blocks around its root, then grow the column of pointed blocks from the root to the tip.
+    ///
+    /// The three properties every pointed block carries are written here rather than dropped: a tip is
+    /// `tip_direction` (down or up), `thickness` (tip, frustum, middle, base) and whether the position is water.
+    fn place_speleothem<R: Draw, W: World>(
+        &self,
+        speleothem: &Speleothem,
+        origin: Position,
+        world: &mut W,
+        random: &mut R,
+    ) {
+        let is_base = |name: &str| {
+            name == speleothem.base_block || self.tags.contains(&speleothem.replaceable, name)
+        };
+        let (x, y, z) = origin;
+        // A tip points down when the block above it is a base and up when the block below is, and a coin decides
+        // when both are.
+        let can_above = is_base(&name_at(world, x, y + 1, z));
+        let can_below = is_base(&name_at(world, x, y - 1, z));
+        let down = match (can_above, can_below) {
+            (true, true) => random.next_int(2) == 0,
+            (true, false) => true,
+            (false, true) => false,
+            (false, false) => return,
+        };
+        let step = if down { -1 } else { 1 };
+        // The root is the base block the column grows out of, on the far side of the origin from the tip.
+        let root = (x, y - step, z);
+        self.place_base_block(world, speleothem, root);
+        let horizontal: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        for (dx, dz) in horizontal {
+            if random.next_float() > speleothem.chance_of_directional_spread {
+                continue;
+            }
+            let first = (root.0 + dx, root.1, root.2 + dz);
+            self.place_base_block(world, speleothem, first);
+            if random.next_float() > speleothem.chance_of_spread_radius2 {
+                continue;
+            }
+            let (sx, sz) = horizontal[random.next_int(4) as usize];
+            let second = (first.0 + sx, first.1, first.2 + sz);
+            self.place_base_block(world, speleothem, second);
+            if random.next_float() > speleothem.chance_of_spread_radius3 {
+                continue;
+            }
+            let (tx, tz) = horizontal[random.next_int(4) as usize];
+            self.place_base_block(world, speleothem, (second.0 + tx, second.1, second.2 + tz));
+        }
+        let taller = random.next_float() < speleothem.chance_of_taller_generation
+            && {
+                let next = name_at(world, x, y + step, z);
+                next == "minecraft:air" || next == "minecraft:water"
+            };
+        let height = if taller { 2 } else { 1 };
+        // The column only grows when the block on the far side of the origin from the tip is a base.
+        if !is_base(&name_at(world, root.0, root.1, root.2)) {
+            return;
+        }
+        let direction = if down { "down" } else { "up" };
+        let mut position = origin;
+        for index in 0..height {
+            let thickness = if height >= 3 && index == 0 {
+                "base"
+            } else if height >= 3 && index < height - 2 {
+                "middle"
+            } else if index == height - 2 && height >= 2 {
+                "frustum"
+            } else {
+                "tip"
+            };
+            let water = name_at(world, position.0, position.1, position.2) == "minecraft:water";
+            let state = BlockState::new(speleothem.pointed_block.clone())
+                .with("tip_direction", direction)
+                .with("thickness", thickness)
+                .with("waterlogged", if water { "true" } else { "false" });
+            world.set(position.0, position.1, position.2, &state);
+            position = (position.0, position.1 + step, position.2);
+        }
+    }
+
     fn place_ore<R: Draw, W: World>(
         &self,
         ore: &Ore,
@@ -1071,3 +1166,11 @@ mod tests {
         assert_eq!(at(6, "ore_copper"), Some(46));
     }
 }
+
+/// The block name at a position, with air for nothing.
+fn name_at<W: World>(world: &W, x: i32, y: i32, z: i32) -> String {
+    world
+        .state(x, y, z)
+        .map_or_else(|| "minecraft:air".to_owned(), |state| state.into_name())
+}
+
