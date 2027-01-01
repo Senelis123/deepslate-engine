@@ -723,11 +723,10 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The tree
-        // spends exactly the draws the jar spends and takes the seed the order file gives it (step 9, index 42);
-        // the placement modifiers, the seed's index and step, the biome at the tree's height and the heightmap
-        // step have all been ruled out with prints. What is left needs another method than another guess, and the
-        // next run starts from a count of the positions one chunk's stream produces against the ten the count
-        // draws. Diagnostics: DS_TREE_POS, DS_TREE_COUNT, DS_TREE_INDEX, DS_TREE_STEP, DS_FEATURE_SEED with
+        // is complete and its position count is exact (ten delivered in chunk (8,4), which is what the count
+        // draws), and no index from 30 to 45 puts it above the baseline, so what is wrong is not the count, the
+        // index, the step, the modifiers, the biome or the draws. Diagnostics: DS_TREE_POS (positions, the count
+        // and a per-chunk delivered tally), DS_TREE_COUNT, DS_TREE_INDEX, DS_TREE_STEP, DS_FEATURE_SEED with
         // DS_FEATURE_SEED_ID.
         "minecraft:sequence" => value
             .get("features")

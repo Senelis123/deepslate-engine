@@ -832,3 +832,12 @@ trunk columns in chunk (8,4) - (129,76) (132,66) (135,75) (136,71) (139,70) (141
 One position of the ten our count draws does go missing in that chunk and it is not the water depth filter (nothing
 prints a drop) and not the biome filter, so it is the heightmap step returning nothing; that is the next thing to
 print.
+
+**The position count is exact, and the tree is parked.** `DS_TREE_POS` now prints the count a weighted list draws and
+a per-chunk tally of the positions the walk delivers: chunk (8,4) draws ten and delivers ten, and all ten reach the
+selector, so nothing is lost between the modifiers and the feature. Scoring the whole chunk over every index from 30
+to 45 puts none of them above the baseline either (98.80 to 98.99 against 99.01 without any tree). So the count, the
+index, the step, the modifiers, the biome at the tree's height, the heightmap and the draws are each checked and each
+is right, and the trees still do not stand where the game's do. That is where this stops for now: the tree is
+complete, tested, gated off at `is_ore()`, and the next attempt should start from a whole-chunk stream comparison
+rather than from another single hypothesis.

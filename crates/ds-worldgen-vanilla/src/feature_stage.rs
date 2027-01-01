@@ -701,6 +701,7 @@ impl FeatureStage {
                 // a different order, which puts every vein somewhere else.
                 let debug = std::env::var("DS_ORE_POSITIONS").is_ok() && only.is_some();
                 let mut seen = 0_usize;
+                let mut delivered = 0_usize;
                 let mut sink =
                     |position: Position, step: Step<'_>, random: &mut R| -> Option<i32> {
                         match step {
@@ -713,6 +714,7 @@ impl FeatureStage {
                                     seen += 1;
                                     println!("  position {position:?}");
                                 }
+                                delivered += 1;
                                 if let Some(predicate) = predicate
                                     && !self.predicate_holds(predicate, world, position)
                                 {
@@ -737,6 +739,9 @@ impl FeatureStage {
                     names,
                     biome_at,
                 );
+                if id.contains("trees_taiga") && std::env::var("DS_TREE_POS").is_ok() {
+                    println!("  {id} delivered {delivered} positions in chunk {chunk:?}");
+                }
             }
         }
     }
@@ -1921,6 +1926,9 @@ fn walk<R: Draw>(
                                 chosen = *value;
                                 break;
                             }
+                        }
+                        if std::env::var("DS_TREE_POS").is_ok() {
+                            println!("  weighted count {chosen}");
                         }
                         chosen
                     }
