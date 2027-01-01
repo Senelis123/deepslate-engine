@@ -457,8 +457,7 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         .and_then(ds_json::Value::as_str)
         .unwrap_or_default()
     {
-        "minecraft:ore" => true,
-        "minecraft:speleothem" => true,
+        "minecraft:ore" | "minecraft:speleothem" => true,
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)
