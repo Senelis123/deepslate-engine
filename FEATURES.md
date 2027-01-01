@@ -978,3 +978,16 @@ What remains is a real but small difference: 17 of 256 stored cells disagree wit
 the same seed and axes, all of them on the band's boundary. That is the only biome question left, and it does not
 explain a 6-versus-16 dripstone block count.
 
+
+**What the dripstone difference actually looks like, now that the biome map is trustworthy.** Chunk (0,0), no band
+skipped: `dripstone_block` 6 here against the game's 16, `pointed_dripstone` 2 against 5, and none of ours in the same
+place. The positions say why: the game's dripstone sits at y = -25..-12 in the deepslate, with one small group at
+y = 10..14, and every one of ours sits at y = 17..21. So this is not a count problem, it is a height problem of about
+twenty-eight blocks.
+
+The cluster stage itself barely runs: 61 origins, 60 of them refused because the origin block is not air, one cluster
+placed at (6, -8, -4) which writes 52 base blocks in 18 patches. The six blocks that reach the comparison come from the
+`pointed_dripstone` feature, not from the cluster. `pointed_dripstone`'s placement is the longest chain in the ore
+step - count 192..256, in_square, height_range, a second count 1..5, then an offset whose three axes are clamped
+normals - so the next thing to check is whether the second count and the three normal draws come out of the stream in
+the game's order; a desynchronised stream there would scatter positions rather than move them by a constant.
