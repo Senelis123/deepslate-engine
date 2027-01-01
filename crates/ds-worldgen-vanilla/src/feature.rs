@@ -603,6 +603,8 @@ pub enum Feature {
     Speleothem(Speleothem),
     /// One of a list, chosen at random: `minecraft:simple_random_selector`.
     Selector(Vec<SelectorEntry>),
+    /// A cluster of speleothems over a radius: `minecraft:speleothem_cluster`.
+    SpeleothemCluster(SpeleothemCluster),
 }
 
 /// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
@@ -668,6 +670,16 @@ impl Speleothem {
             chance_of_spread_radius3: chance("chance_of_spread_radius3", 0.5),
         })
     }
+}
+
+/// Map a value from one range onto another, clamping outside it: the game's `Mth.clampedMap`.
+#[must_use]
+pub fn clamped_map(value: f32, from_min: f32, from_max: f32, to_min: f32, to_max: f32) -> f32 {
+    if from_max <= from_min {
+        return to_max;
+    }
+    let fraction = ((value - from_min) / (from_max - from_min)).clamp(0.0, 1.0);
+    to_min + fraction * (to_max - to_min)
 }
 
 /// A cluster of speleothems: the game's `minecraft:speleothem_cluster`, which fills a dripstone cave's floor
@@ -768,6 +780,48 @@ impl SpeleothemCluster {
     }
 }
 
+impl SpeleothemCluster {
+    /// How likely a column at an offset is to grow: the game's `getChanceOfStalagmiteOrStalactite`, likeliest at
+    /// the centre and falling to the configured chance at the cluster's edge.
+    #[must_use]
+    pub fn chance_of_speleothem(&self, x_radius: i32, z_radius: i32, dx: i32, dz: i32) -> f64 {
+        let distance_from_edge = (x_radius - dx.abs()).min(z_radius - dz.abs()) as f32;
+        f64::from(clamped_map(
+            distance_from_edge,
+            0.0,
+            self.max_distance_from_edge_affecting_chance_of_speleothem as f32,
+            self.chance_of_speleothem_at_max_distance_from_center,
+            1.0,
+        ))
+    }
+
+    /// How tall a column reaches: the game's `getSpeleothemHeight`, which draws nothing at all when the density
+    /// draw fails, and otherwise a clamped normal around a mean that falls away from the cluster's centre.
+    pub fn height_of_column<R: crate::feature_stage::Draw>(
+        &self,
+        random: &mut R,
+        dx: i32,
+        dz: i32,
+        density: f32,
+        max_height: i32,
+    ) -> i32 {
+        if random.next_float() > density {
+            return 0;
+        }
+        let distance_from_center = (dx.abs() + dz.abs()) as f32;
+        let height_mean = clamped_map(
+            distance_from_center,
+            0.0,
+            self.max_distance_from_center_affecting_height_bias as f32,
+            max_height as f32 / 2.0,
+            0.0,
+        );
+        // The game's `randomBetweenBiased` is its clamped normal, argument for argument.
+        let drawn = height_mean + random.next_gaussian() as f32 * self.height_deviation;
+        drawn.clamp(0.0, max_height as f32) as i32
+    }
+}
+
 /// The direction and reach of the `minecraft:environment_scan` in a placement list.
 ///
 /// The dripstone configs scan for a solid block through air or water and nothing else; a scan with a different
@@ -860,6 +914,9 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
     match kind {
         "minecraft:ore" => Ok(vec![Feature::Ore(Ore::parse(value)?)]),
         "minecraft:speleothem" => Ok(vec![Feature::Speleothem(Speleothem::parse(value)?)]),
+        "minecraft:speleothem_cluster" => Ok(vec![Feature::SpeleothemCluster(
+            SpeleothemCluster::parse(value)?,
+        )]),
         "minecraft:simple_random_selector" => {
             let entries = value
                 .get("features")

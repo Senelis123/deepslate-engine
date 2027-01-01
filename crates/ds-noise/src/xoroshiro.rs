@@ -132,6 +132,11 @@ impl WorldgenRandom {
         (self.source.next_long() >> (64 - bits)) as i32
     }
 
+    /// A coin: one bit, as the game's `nextBoolean` takes it.
+    pub fn next_boolean(&mut self) -> bool {
+        self.next(1) != 0
+    }
+
     /// A signed 32-bit draw.
     pub fn next_int(&mut self) -> i32 {
         self.next(32)

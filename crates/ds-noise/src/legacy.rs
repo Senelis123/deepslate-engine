@@ -81,6 +81,11 @@ impl LegacyRandom {
         first * factor
     }
 
+    /// A coin: one bit, as the game's `nextBoolean` takes it.
+    pub fn next_boolean(&mut self) -> bool {
+        self.next(1) != 0
+    }
+
     /// A value in `[0, 1)`.
     pub fn next_double(&mut self) -> f64 {
         let high = i64::from(self.next(26)) << 27;

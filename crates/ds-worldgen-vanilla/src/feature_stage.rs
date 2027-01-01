@@ -16,7 +16,7 @@ use std::path::Path;
 
 use crate::feature::{
     BiomeFeatures, Count, Feature, HeightProvider, IntProvider, Modifier, Ore, PlacedFeature,
-    Speleothem, Tags, is_ore, parse_configured,
+    Speleothem, SpeleothemCluster, Tags, is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -500,6 +500,9 @@ impl FeatureStage {
                             Feature::Speleothem(speleothem) => {
                                 self.place_speleothem(speleothem, position, world, random);
                             }
+                            Feature::SpeleothemCluster(cluster) => {
+                                self.place_speleothem_cluster(cluster, position, world, random);
+                            }
                             Feature::Selector(entries) => {
                                 if entries.is_empty() {
                                     continue;
@@ -513,6 +516,9 @@ impl FeatureStage {
                                     Feature::Ore(ore) => self.place_ore(ore, found, world, random),
                                     Feature::Speleothem(speleothem) => {
                                         self.place_speleothem(speleothem, found, world, random);
+                                    }
+                                    Feature::SpeleothemCluster(cluster) => {
+                                        self.place_speleothem_cluster(cluster, found, world, random);
                                     }
                                     Feature::Selector(_) => {}
                                 }
@@ -585,6 +591,223 @@ impl FeatureStage {
             return Some((x, next + entry.offset_y, z));
         }
         None
+    }
+
+    /// Place one cluster of speleothems, the game's `SpeleothemClusterFeature.place`: the height, the wetness,
+    /// the density and the two radii drawn once, then a column at every offset inside the radius box.
+    fn place_speleothem_cluster<R: Draw, W: World>(
+        &self,
+        cluster: &SpeleothemCluster,
+        origin: Position,
+        world: &mut W,
+        random: &mut R,
+    ) {
+        let (x, y, z) = origin;
+        if !is_empty_or_water(&name_at(world, x, y, z)) {
+            return;
+        }
+        // The order the game draws them in: height, wetness, density, then a radius for each axis.
+        let height = cluster.height.sample(random);
+        let wetness = cluster.wetness.sample(random);
+        let density = cluster.density.sample(random);
+        let x_radius = cluster.radius.sample(random);
+        let z_radius = cluster.radius.sample(random);
+        for dx in -x_radius..=x_radius {
+            for dz in -z_radius..=z_radius {
+                let chance = cluster.chance_of_speleothem(x_radius, z_radius, dx, dz);
+                self.place_cluster_column(
+                    cluster,
+                    (x + dx, y, z + dz),
+                    dx,
+                    dz,
+                    wetness,
+                    chance,
+                    height,
+                    density,
+                    world,
+                    random,
+                );
+            }
+        }
+    }
+
+    /// Place one column of a cluster: the game's `placeColumn`, which scans for a floor and a ceiling, rolls a
+    /// pool, a stalactite and a stalagmite in that order, and grows whichever of the two it decided on.
+    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    fn place_cluster_column<R: Draw, W: World>(
+        &self,
+        cluster: &SpeleothemCluster,
+        position: Position,
+        dx: i32,
+        dz: i32,
+        wetness: f32,
+        chance: f64,
+        cluster_height: i32,
+        density: f32,
+        world: &mut W,
+        random: &mut R,
+    ) {
+        let (x, y, z) = position;
+        let range = cluster.floor_to_ceiling_search_range;
+        let ceiling = scan_column(world, x, y, z, 1, range);
+        let mut floor = scan_column(world, x, y, z, -1, range);
+        if ceiling.is_none() && floor.is_none() {
+            return;
+        }
+        // The pool is rolled before either speleothem, and a pool that lands moves the floor down one.
+        if random.next_float() < wetness {
+            if let Some(floor_y) = floor {
+                if self.can_place_pool(cluster, world, (x, floor_y, z)) {
+                    world.set(x, floor_y, z, &BlockState::new("minecraft:water".to_owned()));
+                    floor = Some(floor_y - 1);
+                }
+            }
+        }
+        // Both coins are drawn whether or not there is anything to grow them from, so the stream stays aligned.
+        let want_stalactite = random.next_double() < chance;
+        let mut stalactite = 0;
+        if let Some(ceiling_y) = ceiling {
+            if want_stalactite && name_at(world, x, ceiling_y, z) != "minecraft:lava" {
+                let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+                self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
+                let mut max_height = cluster_height;
+                if let Some(floor_y) = floor {
+                    max_height = cluster_height.min(ceiling_y - floor_y);
+                }
+                stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
+            }
+        }
+        let want_stalagmite = random.next_double() < chance;
+        let mut stalagmite = 0;
+        if let Some(floor_y) = floor {
+            if want_stalagmite && name_at(world, x, floor_y, z) != "minecraft:lava" {
+                let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+                self.replace_with_base(cluster, world, (x, floor_y, z), thickness, -1);
+                stalagmite = if ceiling.is_some() {
+                    let difference = random_between_inclusive(
+                        random,
+                        -cluster.max_stalagmite_stalactite_height_diff,
+                        cluster.max_stalagmite_stalactite_height_diff,
+                    );
+                    (stalactite + difference).max(0)
+                } else {
+                    cluster.height_of_column(random, dx, dz, density, cluster_height)
+                };
+            }
+        }
+        // A height is only as tall as the room in front of it.
+        if let Some(ceiling_y) = ceiling {
+            stalactite = available_height(world, x, ceiling_y - 1, z, -1, stalactite);
+        }
+        if let Some(floor_y) = floor {
+            stalagmite = available_height(world, x, floor_y + 1, z, 1, stalagmite);
+        }
+        // The coin is drawn before anything is compared, so a column with nothing to merge still spends it.
+        let merged = random.next_boolean()
+            && stalactite > 0
+            && stalagmite > 0
+            && match (ceiling, floor) {
+                (Some(ceiling_y), Some(floor_y)) => {
+                    stalactite + stalagmite == ceiling_y - floor_y - 1
+                }
+                _ => false,
+            };
+        if let Some(ceiling_y) = ceiling {
+            self.grow_cluster_column(cluster, (x, ceiling_y - 1, z), -1, stalactite, merged, world);
+        }
+        if let Some(floor_y) = floor {
+            self.grow_cluster_column(cluster, (x, floor_y + 1, z), 1, stalagmite, merged, world);
+        }
+    }
+
+    /// Grow one column of pointed blocks: the game's `growSpeleothem`, whose base sits against the block behind
+    /// it and whose tip is marked as merged when the two tips of a column met.
+    fn grow_cluster_column<W: World>(
+        &self,
+        cluster: &SpeleothemCluster,
+        start: Position,
+        step: i32,
+        height: i32,
+        merged: bool,
+        world: &mut W,
+    ) {
+        if height <= 0 {
+            return;
+        }
+        let (x, y, z) = start;
+        let behind = name_at(world, x, y - step, z);
+        if behind != cluster.base_block && !self.tags.contains(&cluster.replaceable, &behind) {
+            return;
+        }
+        let direction = if step < 0 { "down" } else { "up" };
+        let mut position = start;
+        for index in 0..height {
+            let thickness = if height >= 3 && index == 0 {
+                "base"
+            } else if height >= 3 && index < height - 2 {
+                "middle"
+            } else if height >= 2 && index == height - 2 {
+                "frustum"
+            } else if merged {
+                "tip_merge"
+            } else {
+                "tip"
+            };
+            let water = name_at(world, position.0, position.1, position.2) == "minecraft:water";
+            let state = BlockState::new(cluster.pointed_block.clone())
+                .with("vertical_direction", direction)
+                .with("thickness", thickness)
+                .with("waterlogged", if water { "true" } else { "false" });
+            world.set(position.0, position.1, position.2, &state);
+            position = (position.0, position.1 + step, position.2);
+        }
+    }
+
+    /// Write the patch of base block under or over a column: the game's `replaceBlocksWithBaseBlocks`, which only
+    /// writes where the block there is one the feature may replace.
+    fn replace_with_base<W: World>(
+        &self,
+        cluster: &SpeleothemCluster,
+        world: &mut W,
+        from: Position,
+        thickness: i32,
+        step: i32,
+    ) {
+        let (x, y, z) = from;
+        for index in 0..thickness {
+            let cursor = y + step * index;
+            let name = name_at(world, x, cursor, z);
+            if name == cluster.base_block || self.tags.contains(&cluster.replaceable, &name) {
+                world.set(x, cursor, z, &BlockState::new(cluster.base_block.clone()));
+            } else if index > 0 {
+                break;
+            }
+        }
+    }
+
+    /// Whether a pool may sit at a position: the block there is neither water nor the cluster's own blocks, the
+    /// block above it is not water, and the stone it sits in is stone or water on every side.
+    fn can_place_pool<W: World>(
+        &self,
+        cluster: &SpeleothemCluster,
+        world: &W,
+        position: Position,
+    ) -> bool {
+        let (x, y, z) = position;
+        let here = name_at(world, x, y, z);
+        if here == "minecraft:water" || here == cluster.base_block || here == cluster.pointed_block {
+            return false;
+        }
+        if name_at(world, x, y + 1, z) == "minecraft:water" {
+            return false;
+        }
+        let stone = |name: &str| {
+            name == "minecraft:water" || self.tags.contains("minecraft:base_stone_overworld", name)
+        };
+        stone(&name_at(world, x, y - 1, z))
+            && [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .all(|(dx, dz)| stone(&name_at(world, x + dx, y, z + dz)))
     }
 
     /// Write the base block at a position if the block there is one the speleothem may replace.
@@ -891,6 +1114,8 @@ pub trait Draw {
     fn next_int(&mut self, bound: u32) -> u32;
     /// A value off a normal curve, which is what a clamped normal provider draws.
     fn next_gaussian(&mut self) -> f64;
+    /// A coin, which costs one bit rather than a bounded draw.
+    fn next_boolean(&mut self) -> bool;
 }
 
 impl Draw for Xoroshiro {
@@ -902,6 +1127,9 @@ impl Draw for Xoroshiro {
     }
     fn next_int(&mut self, bound: u32) -> u32 {
         Self::next_int(self, bound)
+    }
+    fn next_boolean(&mut self) -> bool {
+        Self::next_boolean(self)
     }
     fn next_gaussian(&mut self) -> f64 {
         // The bare source holds no gaussian state, so the draw is built from its own doubles and nothing is
@@ -925,6 +1153,9 @@ impl Draw for WorldgenRandom {
     fn next_gaussian(&mut self) -> f64 {
         Self::next_gaussian(self)
     }
+    fn next_boolean(&mut self) -> bool {
+        Self::next_boolean(self)
+    }
     fn next_double(&mut self) -> f64 {
         Self::next_double(self)
     }
@@ -939,6 +1170,9 @@ impl Draw for LegacyRandom {
     }
     fn next_gaussian(&mut self) -> f64 {
         Self::next_gaussian(self)
+    }
+    fn next_boolean(&mut self) -> bool {
+        Self::next_boolean(self)
     }
     fn next_double(&mut self) -> f64 {
         Self::next_double(self)
@@ -1228,6 +1462,49 @@ fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
     let magnitude = (-2.0 * first.max(f32::MIN_POSITIVE).ln()).sqrt();
     let angle = std::f32::consts::TAU * second;
     mean + deviation * magnitude * angle.cos()
+}
+
+
+/// Walk a column from a position while the blocks are air or water and return the first that is neither: the
+/// game's `Column.scan`, once down for a floor and once up for a ceiling.
+fn scan_column<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, range: i32) -> Option<i32> {
+    let mut cursor = y;
+    for _ in 0..=range {
+        if is_empty_or_water(&name_at(world, x, cursor, z)) {
+            cursor += step;
+        } else {
+            return Some(cursor);
+        }
+    }
+    None
+}
+
+/// How much room there is in front of a column, capped at the height it asked for: the game's
+/// `getAvailableSpeleothemHeight`.
+fn available_height<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, max_height: i32) -> i32 {
+    let mut found = 0;
+    let mut cursor = y;
+    while found < max_height && is_empty_or_water(&name_at(world, x, cursor, z)) {
+        found += 1;
+        cursor += step;
+    }
+    found
+}
+
+/// A whole number between two bounds, both included: the game's `Mth.randomBetweenInclusive`.
+fn random_between_inclusive<R: Draw>(random: &mut R, min: i32, max: i32) -> i32 {
+    if max <= min {
+        return min;
+    }
+    min + random.next_int((max - min + 1) as u32) as i32
+}
+
+/// Whether a block is air or water, which is what a speleothem grows through.
+fn is_empty_or_water(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air" | "minecraft:water"
+    )
 }
 
 /// The block name at a position, with air for nothing.
