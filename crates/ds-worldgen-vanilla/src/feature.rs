@@ -430,7 +430,9 @@ impl IntProvider {
     pub fn sample<R: crate::feature_stage::Draw>(&self, random: &mut R) -> i32 {
         match *self {
             IntProvider::Constant(value) => value,
-            IntProvider::Uniform { min, max } => min + random.next_int((max - min + 1) as u32) as i32,
+            IntProvider::Uniform { min, max } => {
+                min + random.next_int((max - min + 1) as u32) as i32
+            }
             IntProvider::ClampedNormal {
                 mean,
                 deviation,

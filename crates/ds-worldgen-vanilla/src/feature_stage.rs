@@ -518,7 +518,9 @@ impl FeatureStage {
                                         self.place_speleothem(speleothem, found, world, random);
                                     }
                                     Feature::SpeleothemCluster(cluster) => {
-                                        self.place_speleothem_cluster(cluster, found, world, random);
+                                        self.place_speleothem_cluster(
+                                            cluster, found, world, random,
+                                        );
                                     }
                                     Feature::Selector(_) => {}
                                 }
@@ -658,7 +660,12 @@ impl FeatureStage {
         if random.next_float() < wetness {
             if let Some(floor_y) = floor {
                 if self.can_place_pool(cluster, world, (x, floor_y, z)) {
-                    world.set(x, floor_y, z, &BlockState::new("minecraft:water".to_owned()));
+                    world.set(
+                        x,
+                        floor_y,
+                        z,
+                        &BlockState::new("minecraft:water".to_owned()),
+                    );
                     floor = Some(floor_y - 1);
                 }
             }
@@ -713,7 +720,14 @@ impl FeatureStage {
                 _ => false,
             };
         if let Some(ceiling_y) = ceiling {
-            self.grow_cluster_column(cluster, (x, ceiling_y - 1, z), -1, stalactite, merged, world);
+            self.grow_cluster_column(
+                cluster,
+                (x, ceiling_y - 1, z),
+                -1,
+                stalactite,
+                merged,
+                world,
+            );
         }
         if let Some(floor_y) = floor {
             self.grow_cluster_column(cluster, (x, floor_y + 1, z), 1, stalagmite, merged, world);
@@ -795,7 +809,8 @@ impl FeatureStage {
     ) -> bool {
         let (x, y, z) = position;
         let here = name_at(world, x, y, z);
-        if here == "minecraft:water" || here == cluster.base_block || here == cluster.pointed_block {
+        if here == "minecraft:water" || here == cluster.base_block || here == cluster.pointed_block
+        {
             return false;
         }
         if name_at(world, x, y + 1, z) == "minecraft:water" {
@@ -1129,7 +1144,8 @@ impl Draw for Xoroshiro {
         Self::next_int(self, bound)
     }
     fn next_boolean(&mut self) -> bool {
-        Self::next_boolean(self)
+        // One whole generator output, keeping its top bit, which is the game's `nextBoolean` on this source.
+        (self.next_long() as u64) >> 63 != 0
     }
     fn next_gaussian(&mut self) -> f64 {
         // The bare source holds no gaussian state, so the draw is built from its own doubles and nothing is
@@ -1464,7 +1480,6 @@ fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
     mean + deviation * magnitude * angle.cos()
 }
 
-
 /// Walk a column from a position while the blocks are air or water and return the first that is neither: the
 /// game's `Column.scan`, once down for a floor and once up for a ceiling.
 fn scan_column<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, range: i32) -> Option<i32> {
@@ -1481,7 +1496,14 @@ fn scan_column<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, range: i3
 
 /// How much room there is in front of a column, capped at the height it asked for: the game's
 /// `getAvailableSpeleothemHeight`.
-fn available_height<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, max_height: i32) -> i32 {
+fn available_height<W: World>(
+    world: &W,
+    x: i32,
+    y: i32,
+    z: i32,
+    step: i32,
+    max_height: i32,
+) -> i32 {
     let mut found = 0;
     let mut cursor = y;
     while found < max_height && is_empty_or_water(&name_at(world, x, cursor, z)) {
