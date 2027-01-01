@@ -526,10 +526,6 @@ impl FeatureStage {
         (block_x * first + block_z * second) ^ self.world_seed
     }
 
-    /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
-    // The body is the game's own `place` and `doPlace` in order, and splitting it would hide which draw is which.
-    // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
-    #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
     /// Write the base block at a position if the block there is one the speleothem may replace.
     fn place_base_block<W: World>(
         &self,
@@ -546,6 +542,7 @@ impl FeatureStage {
         }
     }
 
+    #[allow(clippy::too_many_lines)]
     /// Place one speleothem, the game's own order: pick the tip's direction from the block above or below, write
     /// the patch of base blocks around its root, then grow the column of pointed blocks from the root to the tip.
     ///
@@ -626,6 +623,10 @@ impl FeatureStage {
         }
     }
 
+    /// Place one ore at one position, exactly as `OreFeature.place` and `doPlace` do.
+    // The body is the game's own `place` and `doPlace` in order, and splitting it would hide which draw is which.
+    // The halvings are the game's own arithmetic, kept as written so they can be read against its bytecode.
+    #[allow(clippy::too_many_lines, clippy::manual_midpoint)]
     fn place_ore<R: Draw, W: World>(
         &self,
         ore: &Ore,
@@ -1094,6 +1095,13 @@ pub(crate) fn id_for(root: &Path, path: &Path) -> String {
     )
 }
 
+/// The block name at a position, with air for nothing.
+fn name_at<W: World>(world: &W, x: i32, y: i32, z: i32) -> String {
+    world
+        .state(x, y, z)
+        .map_or_else(|| "minecraft:air".to_owned(), BlockState::into_name)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{AnchorContext, Draw, HeightProvider, LegacyRandom, WorldgenRandom, sample_height};
@@ -1170,9 +1178,3 @@ mod tests {
     }
 }
 
-/// The block name at a position, with air for nothing.
-fn name_at<W: World>(world: &W, x: i32, y: i32, z: i32) -> String {
-    world
-        .state(x, y, z)
-        .map_or_else(|| "minecraft:air".to_owned(), |state| state.into_name())
-}
