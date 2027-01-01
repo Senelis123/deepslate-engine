@@ -1696,19 +1696,19 @@ fn walk<R: Draw>(
         Modifier::SurfaceWaterDepth { max_water_depth } => {
             let floor = sink(position, Step::Height(HeightmapKind::OceanFloor), random);
             let surface = sink(position, Step::Height(HeightmapKind::WorldSurface), random);
-            if let (Some(floor), Some(surface)) = (floor, surface) {
-                if surface - floor <= *max_water_depth {
-                    walk(
-                        modifiers,
-                        at + 1,
-                        position,
-                        random,
-                        anchor,
-                        sink,
-                        allowed,
-                        biome_at,
-                    );
-                }
+            if let (Some(floor), Some(surface)) = (floor, surface)
+                && surface - floor <= *max_water_depth
+            {
+                walk(
+                    modifiers,
+                    at + 1,
+                    position,
+                    random,
+                    anchor,
+                    sink,
+                    allowed,
+                    biome_at,
+                );
             }
         }
         Modifier::Biome => {
