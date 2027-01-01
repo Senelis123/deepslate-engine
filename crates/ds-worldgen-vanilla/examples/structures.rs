@@ -951,22 +951,17 @@ impl ds_worldgen_vanilla::feature_stage::World for FeatureArea {
 
     fn set(&mut self, x: i32, y: i32, z: i32, state: &ds_worldgen_vanilla::block_state::BlockState) {
         self.blocks.insert((x, y, z), Some(state.clone()));
+        let mut tops = self.tops.borrow_mut();
+        let entry = tops.entry((x, z)).or_insert(None);
+        if entry.is_none_or(|top| y > top) {
+            *entry = Some(y);
+        }
     }
 
+    /// The heightmap the ore features read, filled in one pass when the neighbourhood is built: a scan of the whole
+    /// map per call is what made the first run of this mode take an hour.
     fn top(&self, x: i32, z: i32) -> Option<i32> {
-        if let Some(found) = self.tops.borrow().get(&(x, z)) {
-            return *found;
-        }
-        let found = self
-            .blocks
-            .iter()
-            .filter(|((bx, _, bz), state)| {
-                *bx == x && *bz == z && state.is_some()
-            })
-            .map(|((_, by, _), _)| *by)
-            .max();
-        self.tops.borrow_mut().insert((x, z), found);
-        found
+        self.tops.borrow().get(&(x, z)).copied().flatten()
     }
 }
 
@@ -1042,6 +1037,17 @@ fn compare_chunks_with_features(
         .and_then(|value| value.parse().ok())
         .unwrap_or(usize::MAX);
     let mut whole = (0_usize, 0_usize);
+    // The baseline this number is meant to sit beside leaves the chamber out of its comparison, so the same block
+    // set is reported here: the start's box, one block wide of it.
+    let boxed = |x: i32, y: i32, z: i32| {
+        x >= start.bbox.min_x - 1
+            && x <= start.bbox.max_x + 1
+            && y >= start.bbox.min_y - 1
+            && y <= start.bbox.max_y + 1
+            && z >= start.bbox.min_z - 1
+            && z <= start.bbox.max_z + 1
+    };
+    let mut outside = (0_usize, 0_usize);
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
     let mut chunks = 0_usize;
@@ -1102,23 +1108,42 @@ fn compare_chunks_with_features(
                 }
             }
         }
-        // Every biome the centre chunk holds, which is what the game decorates with.
-        let mut biomes: Vec<String> = Vec::new();
-        for z in 0..16_i32 {
-            for x in 0..16_i32 {
-                let name = stages.biome_at(piece_chunk_x * 16 + x, 0, piece_chunk_z * 16 + z);
-                if !biomes.contains(&name) {
-                    biomes.push(name);
+        {
+            let mut tops = area.tops.borrow_mut();
+            for ((x, y, z), state) in &area.blocks {
+                if state.is_none() {
+                    continue;
+                }
+                let entry = tops.entry((*x, *z)).or_insert(None);
+                if entry.is_none_or(|top| *y > top) {
+                    *entry = Some(*y);
                 }
             }
         }
+        // Every biome the centre chunk holds, sampled on the four-by-four-by-four cells the game's biome storage
+        // uses, so the cave biomes that place the dripstone and the glow lichen are in the list too.
+        let mut biomes: Vec<String> = Vec::new();
+        for y in (min_y..max_y).step_by(4) {
+            for z in (0..16_i32).step_by(4) {
+                for x in (0..16_i32).step_by(4) {
+                    let name = stages.biome_at(piece_chunk_x * 16 + x, y, piece_chunk_z * 16 + z);
+                    if !biomes.contains(&name) {
+                        biomes.push(name);
+                    }
+                }
+            }
+        }
+        // The game keeps a feature position only where the biome that holds the feature is the biome actually
+        // there, which is what stops a dripstone cave's copper being written into the plains above it.
+        let biome_at = |x: i32, y: i32, z: i32| Some(stages.biome_at(x, y, z));
         for dz in -1..=1 {
             for dx in -1..=1 {
-                features.apply_world_biomes(
+                features.apply_world_biomes_with(
                     (piece_chunk_x + dx, piece_chunk_z + dz),
                     &biomes,
                     &mut area,
                     None,
+                    &biome_at,
                 );
             }
         }
@@ -1146,6 +1171,14 @@ fn compare_chunks_with_features(
                         chamber_total += 1;
                         if ours == theirs {
                             chamber_same += 1;
+                        }
+                    }
+                    let world_x = piece_chunk_x * 16 + x;
+                    let world_z = piece_chunk_z * 16 + z;
+                    if !boxed(world_x, y, world_z) {
+                        outside.0 += 1;
+                        if same {
+                            outside.1 += 1;
                         }
                     }
                     if same {
@@ -1177,5 +1210,14 @@ fn compare_chunks_with_features(
             100.0 * whole.0 as f64 / (whole.0 + whole.1) as f64
         },
         whole.0 + whole.1
+    );
+    println!(
+        "outside the chamber's box: {:.2}% of {} blocks",
+        if outside.0 == 0 {
+            0.0
+        } else {
+            100.0 * outside.1 as f64 / outside.0 as f64
+        },
+        outside.0
     );
 }
