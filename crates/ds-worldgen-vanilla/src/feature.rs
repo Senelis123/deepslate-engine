@@ -632,10 +632,12 @@ impl Speleothem {
                 .and_then(ds_json::Value::as_f64)
                 .map_or(default, |value| value as f32)
         };
+        // The pack writes a tag as `#minecraft:...` and the tag map is keyed without the hash.
         let replaceable = value
             .get("replaceable_blocks")
             .and_then(ds_json::Value::as_str)
             .ok_or_else(|| "a speleothem has no replaceable_blocks".to_owned())?
+            .trim_start_matches('#')
             .to_owned();
         Ok(Self {
             base_block: name("base_block")?,
