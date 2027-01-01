@@ -1147,10 +1147,12 @@ fn main() {
             refused,
             base_written,
             patches,
+            gate_zero,
+            room_zero,
         ] = ds_worldgen_vanilla::feature_stage::cluster_stats::read();
         println!(
             "cluster work: {clusters} clusters, {columns} columns, {floors} floors, {ceilings} ceilings, \
-             {stalactites} stalactites, {stalagmites} stalagmites, {written} blocks written, {refused} refused at the origin, {base_written} base blocks written in {patches} patches"
+             {stalactites} stalactites, {stalagmites} stalagmites, {written} blocks written, {refused} refused at the origin, {base_written} base blocks written in {patches} patches, {gate_zero} heights gated to zero, {room_zero} clamped to zero"
         );
     }
     println!("counts by name, ours and the game's:");

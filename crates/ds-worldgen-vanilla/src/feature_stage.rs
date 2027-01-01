@@ -692,6 +692,9 @@ impl FeatureStage {
                 max_height = cluster_height.min(ceiling_y - floor_y);
             }
             stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
+            if stalactite == 0 {
+                cluster_stats::bump(&cluster_stats::GATE_ZERO);
+            }
         }
         let want_stalagmite = random.next_double() < chance;
         let mut stalagmite = 0;
@@ -714,7 +717,11 @@ impl FeatureStage {
         }
         // A height is only as tall as the room in front of it.
         if let Some(ceiling_y) = ceiling {
+            let before = stalactite;
             stalactite = available_height(world, x, ceiling_y - 1, z, -1, stalactite);
+            if before > 0 && stalactite == 0 {
+                cluster_stats::bump(&cluster_stats::ROOM_ZERO);
+            }
         }
         if let Some(floor_y) = floor {
             stalagmite = available_height(world, x, floor_y + 1, z, 1, stalagmite);
@@ -1244,6 +1251,10 @@ pub mod cluster_stats {
     pub static BASE_WRITTEN: AtomicUsize = AtomicUsize::new(0);
     /// Patches attempted, which is one per branch that grew far enough to want one.
     pub static PATCHES: AtomicUsize = AtomicUsize::new(0);
+    /// Columns whose stalactite height came out zero, and why: the density gate or the room clamp.
+    pub static GATE_ZERO: AtomicUsize = AtomicUsize::new(0);
+    /// Columns whose stalactite height was cut to zero by the room in front of it.
+    pub static ROOM_ZERO: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1252,7 +1263,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 10] {
+    pub fn read() -> [usize; 12] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1264,6 +1275,8 @@ pub mod cluster_stats {
             REFUSED.load(Ordering::Relaxed),
             BASE_WRITTEN.load(Ordering::Relaxed),
             PATCHES.load(Ordering::Relaxed),
+            GATE_ZERO.load(Ordering::Relaxed),
+            ROOM_ZERO.load(Ordering::Relaxed),
         ]
     }
 }
