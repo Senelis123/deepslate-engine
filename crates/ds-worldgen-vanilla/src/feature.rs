@@ -762,16 +762,16 @@ impl SpeleothemCluster {
             replaceable: field("replaceable_blocks")?
                 .as_str()
                 .map_or_else(String::new, |tag| tag.trim_start_matches('#').to_owned()),
-            replaceable_blocks: field("replaceable_blocks")?
-                .as_array()
-                .map(|blocks| {
+            replaceable_blocks: field("replaceable_blocks")?.as_array().map_or_else(
+                Vec::new,
+                |blocks| {
                     blocks
                         .iter()
                         .filter_map(ds_json::Value::as_str)
                         .map(str::to_owned)
                         .collect()
-                })
-                .unwrap_or_default(),
+                },
+            ),
             radius: IntProvider::parse(field("radius")?)?,
             height: IntProvider::parse(field("height")?)?,
             height_deviation: number("height_deviation")?,
