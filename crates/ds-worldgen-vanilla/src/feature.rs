@@ -7,7 +7,6 @@
 //! The shapes are the game's own, read from `OreFeature`, `FeaturePlacer` and the placement classes; the names here
 //! follow the pack's json so that a file and a value can be held side by side.
 
-use ds_noise::legacy::LegacyRandom;
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -428,11 +427,10 @@ impl IntProvider {
     }
 
     /// Draw a value, which is one draw for a uniform range and none for a constant.
-    #[must_use]
-    pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
+    pub fn sample<R: crate::feature_stage::Draw>(&self, random: &mut R) -> i32 {
         match *self {
             IntProvider::Constant(value) => value,
-            IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
+            IntProvider::Uniform { min, max } => min + random.next_int((max - min + 1) as u32) as i32,
             IntProvider::ClampedNormal {
                 mean,
                 deviation,
@@ -946,6 +944,7 @@ impl BiomeFeatures {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ds_noise::legacy::LegacyRandom;
 
     fn json(text: &str) -> ds_json::Value {
         ds_json::parse(text).expect("valid json")

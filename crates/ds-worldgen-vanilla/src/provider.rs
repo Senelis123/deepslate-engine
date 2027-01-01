@@ -85,7 +85,7 @@ impl FloatProvider {
     }
 
     /// Draw a value.
-    pub fn sample(&self, random: &mut LegacyRandom) -> f32 {
+    pub fn sample<R: crate::feature_stage::Draw>(&self, random: &mut R) -> f32 {
         match *self {
             FloatProvider::Constant(value) => value,
             FloatProvider::Uniform { min, max } => min + random.next_float() * (max - min),
@@ -135,20 +135,20 @@ pub enum IntProvider {
 
 impl IntProvider {
     /// Draw a value.
-    pub fn sample(&self, random: &mut LegacyRandom) -> i32 {
+    pub fn sample<R: crate::feature_stage::Draw>(&self, random: &mut R) -> i32 {
         match *self {
             IntProvider::Constant(value) => value,
-            IntProvider::Uniform { min, max } => min + random.next_int_bounded(max - min + 1),
+            IntProvider::Uniform { min, max } => min + random.next_int((max - min + 1) as u32) as i32,
             IntProvider::VeryBiasedToBottom { min, max } => {
                 let width = max - min + 1;
-                let inner = random.next_int_bounded(width);
-                let middle = random.next_int_bounded(inner + 1);
-                min + random.next_int_bounded(middle + 1)
+                let inner = random.next_int(width as u32) as i32;
+                let middle = random.next_int((inner + 1) as u32) as i32;
+                min + random.next_int((middle + 1) as u32) as i32
             }
             IntProvider::BiasedToBottom { min, max } => {
                 let width = max - min + 1;
-                let inner = random.next_int_bounded(width);
-                min + random.next_int_bounded(inner + 1)
+                let inner = random.next_int(width as u32) as i32;
+                min + random.next_int((inner + 1) as u32) as i32
             }
         }
     }

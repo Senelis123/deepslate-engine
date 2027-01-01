@@ -882,13 +882,15 @@ impl FeatureStage {
 
 /// The draws a feature makes. Both generators the game uses for features answer these, so the stage can be run
 /// over either while it is being brought into line with the game.
-trait Draw {
+pub trait Draw {
     /// A value in `[0, 1)` with a float's precision.
     fn next_float(&mut self) -> f32;
     /// A value in `[0, 1)` with a double's.
     fn next_double(&mut self) -> f64;
     /// A value in `[0, bound)`.
     fn next_int(&mut self, bound: u32) -> u32;
+    /// A value off a normal curve, which is what a clamped normal provider draws.
+    fn next_gaussian(&mut self) -> f64;
 }
 
 impl Draw for Xoroshiro {
@@ -901,11 +903,27 @@ impl Draw for Xoroshiro {
     fn next_int(&mut self, bound: u32) -> u32 {
         Self::next_int(self, bound)
     }
+    fn next_gaussian(&mut self) -> f64 {
+        // The bare source holds no gaussian state, so the draw is built from its own doubles and nothing is
+        // cached; a caller that needs the cache draws through `WorldgenRandom`.
+        let (first, squared) = loop {
+            let first = 2.0 * self.next_double() - 1.0;
+            let second = 2.0 * self.next_double() - 1.0;
+            let squared = first * first + second * second;
+            if squared < 1.0 && squared != 0.0 {
+                break (first, squared);
+            }
+        };
+        first * (-2.0 * squared.ln() / squared).sqrt()
+    }
 }
 
 impl Draw for WorldgenRandom {
     fn next_float(&mut self) -> f32 {
         Self::next_float(self)
+    }
+    fn next_gaussian(&mut self) -> f64 {
+        Self::next_gaussian(self)
     }
     fn next_double(&mut self) -> f64 {
         Self::next_double(self)
@@ -918,6 +936,9 @@ impl Draw for WorldgenRandom {
 impl Draw for LegacyRandom {
     fn next_float(&mut self) -> f32 {
         Self::next_float(self)
+    }
+    fn next_gaussian(&mut self) -> f64 {
+        Self::next_gaussian(self)
     }
     fn next_double(&mut self) -> f64 {
         Self::next_double(self)
