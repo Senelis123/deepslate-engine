@@ -841,3 +841,12 @@ index, the step, the modifiers, the biome at the tree's height, the heightmap an
 is right, and the trees still do not stand where the game's do. That is where this stops for now: the tree is
 complete, tested, gated off at `is_ore()`, and the next attempt should start from a whole-chunk stream comparison
 rather than from another single hypothesis.
+
+**The dripstone excess is in how often the base patch is laid, not in how wide it is.** The cluster's own tally for
+chunk (8,4): 78 clusters, 369 columns, 203 floors, 204 ceilings, 45 speleothems between the stalactites and the
+stalagmites, and **483 base blocks written in 167 patches** - about 2.9 blocks a patch, which is the pack's
+`speleothem_block_layer_thickness` (uniform 2 to 4) and right. The count that is wrong is the 167: the jar calls
+`replaceBlocksWithBaseBlocks` once for each speleothem it places, which is 45 here, so this writes the patch nearly
+four times as often as the game does. The game's own dripstone in the same chunk is 128 base blocks, and 45 patches of
+2.9 is 130. So the fix is to call the patch where the game calls it - per placed speleothem, from the floor's own
+`atY` and the ceiling's, in the direction the jar passes - and the pointed blocks follow from the same place.
