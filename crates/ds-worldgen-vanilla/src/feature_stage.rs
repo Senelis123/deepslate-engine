@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::feature::{
-    BiomeFeatures, Count, Feature, HeightProvider, IntProvider, Modifier, Ore, PlacedFeature, Speleothem,
-    Tags, is_ore, parse_configured,
+    BiomeFeatures, Count, Feature, HeightProvider, IntProvider, Modifier, Ore, PlacedFeature,
+    Speleothem, Tags, is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -1077,7 +1077,11 @@ fn walk<R: Draw>(
         }
         // The game's biome filter: the position survives only where the biome there is one of the biomes that hold
         // this feature. A single-biome run has nothing to filter, and answers without asking.
-        Modifier::Offset { x: dx, y: dy, z: dz } => {
+        Modifier::Offset {
+            x: dx,
+            y: dy,
+            z: dz,
+        } => {
             let offset_x = sample_int(dx, random);
             let offset_y = sample_int(dy, random);
             let offset_z = sample_int(dz, random);
