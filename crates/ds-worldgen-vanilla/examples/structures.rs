@@ -788,6 +788,11 @@ fn compare_chunks(
                 }
             }
         }
+        // `DS_STRUCT_NO_CHAMBER` is the baseline this comparison needs: the same chunks, the same harness, the
+        // same stages, with the structure stage taken out. The difference between the two runs is what the
+        // chamber is worth in a chunk, which is the only honest way to put it beside a baseline that was itself
+        // measured with the chamber skipped.
+        let skip_structure = std::env::var("DS_STRUCT_NO_CHAMBER").is_ok();
         let refs: Vec<&Start> = starts.iter().collect();
         let beard =
             ds_worldgen_vanilla::structure::Beard::for_chunk(&refs, [piece_chunk_x, piece_chunk_z]);
@@ -809,8 +814,10 @@ fn compare_chunks(
                 min_y,
                 height,
             };
-            for found in &starts {
-                structures.place_start(&mut world, found, &chunk_bbox, &mut random);
+            if !skip_structure {
+                for found in &starts {
+                    structures.place_start(&mut world, found, &chunk_bbox, &mut random);
+                }
             }
         }
         let mut chunk_whole = (0_usize, 0_usize);
