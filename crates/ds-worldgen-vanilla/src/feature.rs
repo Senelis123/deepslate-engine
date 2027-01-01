@@ -722,12 +722,12 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector" => true,
-        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. With the
-        // whole chain in, chunk (8,4) reads 98.97% of the whole chunk and 64.21% of the surface band against
-        // 99.01% and 64.26% without any tree. The draw counts are right (a spruce takes six, which is the jar's
-        // six: two for the height, one for the crown's height, one for its radius, one for its offset, and the
-        // coin the crown starts its radius with), so what is left is the values or the seed. Diagnostics:
-        // DS_TREE_POS, DS_TREE_COUNT, DS_TREE_INDEX, DS_FEATURE_SEED with DS_FEATURE_SEED_ID.
+        // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The tree
+        // spends exactly the draws the jar spends and takes the seed the order file gives it (step 9, index 42),
+        // and neither a search over the neighbouring indices nor over the neighbouring steps puts its trunks on
+        // the columns the game has them at, so what is left is unexplained and needs another method rather than
+        // another guess. Diagnostics: DS_TREE_POS, DS_TREE_COUNT, DS_TREE_INDEX, DS_TREE_STEP,
+        // DS_FEATURE_SEED with DS_FEATURE_SEED_ID.
         "minecraft:sequence" => value
             .get("features")
             .and_then(ds_json::Value::as_array)

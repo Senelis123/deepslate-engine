@@ -816,3 +816,12 @@ were tried for `trees_taiga`, whose file index is 42): no index puts the trunks 
 not it either. The water depth filter and the biome filter drop nothing in the chunk, which was the other way a
 position could go missing. What is left is the value of a draw rather than its count - a provider sampled with a
 different distribution - and that is where the next attempt starts.
+
+**The index and the step are ruled out by search, and the tree's divergence is unexplained.** `DS_TREE_INDEX` and
+`DS_TREE_STEP` let the two numbers in a feature's seed be moved without touching anything else. Scored against the six
+columns the game has trunks at in chunk (8,4): indices 0 to 10 and 30 to 60 (even) each put at most one of the six
+where the game has one, and step 9, which is the file's own, is the only step that puts any there at all. So the seed
+is as right as the order file can make it, the draws are right, and the placement modifiers are right, and the trunks
+still are not on the game's columns. Something in this chain is wrong in a way none of those checks can see, and the
+next attempt needs a different method - comparing a whole chunk's feature stream against the game's, not a set of
+columns - rather than another guess. Everything else about the tree is in and gated off at `is_ore()`.
