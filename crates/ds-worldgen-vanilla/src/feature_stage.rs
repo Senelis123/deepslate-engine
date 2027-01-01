@@ -2008,7 +2008,11 @@ fn walk<R: Draw>(
         }
         // The column's top, read from the world the caller holds: the trees are placed on the surface.
         Modifier::Heightmap(kind) => {
-            if let Some(next_y) = sink(position, Step::Height(*kind), random) {
+            let found = sink(position, Step::Height(*kind), random);
+            if found.is_none() && std::env::var("DS_TREE_POS").is_ok() {
+                println!("  heightmap none at {position:?}");
+            }
+            if let Some(next_y) = found {
                 walk(
                     modifiers,
                     at + 1,
