@@ -495,15 +495,6 @@ impl Placer<'_> {
                             dest_projection: target_element.projection,
                         });
                         let new_index = self.pieces.len();
-                        if std::env::var("DS_STRUCT_TRACE").is_ok() {
-                            eprintln!(
-                                "place {new_index} {} parent {source_index} ({}) attach_inside {attach_inside_source} jigsaw {:?} rot {target_rotation:?} depth {depth} bbox {:?}",
-                                target_element.template,
-                                self.pieces[source_index].template,
-                                source_jigsaw_pos,
-                                target_bbox
-                            );
-                        }
                         self.pieces.push(Piece {
                             template: target_element.template.clone(),
                             processors: target_element.processors.clone(),

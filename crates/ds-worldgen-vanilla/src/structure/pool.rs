@@ -249,10 +249,11 @@ pub fn alias_lookup(
     if bindings.is_empty() {
         return out;
     }
-    // `RandomSource.create(seed).forkPositional()` hands the factory the source's *scrambled* state, not the
-    // seed it was built from, and `at(pos)` xors the position's own seed into that.
-    let scrambled = (seed ^ 0x0005_DEEC_E66D) & 0x0000_FFFF_FFFF_FFFF;
-    let mut random = LegacyRandom::new(super::mth_seed(pos) ^ scrambled);
+    // `RandomSource.create(seed).forkPositional()` draws one long from a source built on the seed and hands
+    // *that* to the factory, and `at(pos)` xors the position's own seed into it.
+    let mut base = LegacyRandom::new(seed);
+    let fork_seed = base.next_long();
+    let mut random = LegacyRandom::new(super::mth_seed(pos) ^ fork_seed);
     for binding in bindings {
         // A binding that cannot resolve leaves the alias alone, which is what an empty map means.
         let _ = binding.resolve(&mut random, &mut out);
