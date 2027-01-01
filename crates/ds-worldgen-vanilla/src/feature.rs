@@ -1082,10 +1082,12 @@ mod tests {
         let mut with_constant = LegacyRandom::new(12_345);
         assert_eq!(constant.sample(&mut with_constant), 5);
         let mut fresh = LegacyRandom::new(12_345);
-        assert_eq!(uniform.sample(&mut with_constant), uniform.sample(&mut fresh));
+        assert_eq!(
+            uniform.sample(&mut with_constant),
+            uniform.sample(&mut fresh)
+        );
         for _ in 0..32 {
             assert!((2..=8).contains(&uniform.sample(&mut fresh)));
         }
     }
-
 }
