@@ -83,6 +83,18 @@ struct Area {
     tops: std::cell::RefCell<std::collections::BTreeMap<(i32, i32), Option<i32>>>,
 }
 
+/// A block state written the way the game names it: `name` when it has no properties, `name[k=v]` when it has.
+fn label(name: &str, properties: &std::collections::BTreeMap<String, String>) -> String {
+    if properties.is_empty() {
+        return name.to_owned();
+    }
+    let rendered: Vec<String> = properties
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect();
+    format!("{name}[{}]", rendered.join(","))
+}
+
 impl World for Area {
     fn state(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         self.blocks.get(&(x, y, z)).cloned().flatten()
@@ -750,7 +762,12 @@ fn main() {
                     if dump_chunk.is_some_and(|(x0, z0)| (chunk_x, chunk_z) == (x0, z0)) && !same {
                         let world_x = chunk_x * 16 + x;
                         let world_z = chunk_z * 16 + z;
-                        println!("diff {world_x} {y} {world_z} ours {ours} game {game}");
+                        let our_label = blocks[index].as_ref().map_or_else(
+                            || "minecraft:air".to_owned(),
+                            |state| label(state.name(), state.properties()),
+                        );
+                        let game_label = label(&game_state.name, &game_state.properties);
+                        println!("diff {world_x} {y} {world_z} ours {our_label} game {game_label}");
                     }
                     if y <= top && (top - y) < 12 {
                         game_column.push(game);
