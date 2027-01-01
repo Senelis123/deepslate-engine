@@ -755,12 +755,7 @@ impl FeatureStage {
     /// with the far corners of each square skipped. Two things the game does that this does not: the
     /// `two_layers_feature_size` space check (a tree here grows through anything above it) and the leaf distance
     /// flood fill (the leaves carry the pack's own `distance`, not the distance to the trunk).
-    fn place_tree<R: Draw, W: World>(
-        tree: &Tree,
-        origin: Position,
-        world: &mut W,
-        random: &mut R,
-    ) {
+    fn place_tree<R: Draw, W: World>(tree: &Tree, origin: Position, world: &mut W, random: &mut R) {
         if std::env::var("DS_TREE_DEBUG").is_ok() {
             println!("  tree at {origin:?} {}", tree.trunk_block);
         }
