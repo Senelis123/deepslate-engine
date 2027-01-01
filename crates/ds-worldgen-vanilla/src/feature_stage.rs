@@ -805,6 +805,7 @@ impl FeatureStage {
         thickness: i32,
         step: i32,
     ) {
+        cluster_stats::bump(&cluster_stats::PATCHES);
         let (x, y, z) = from;
         for index in 0..thickness {
             let cursor = y + step * index;
@@ -1241,6 +1242,8 @@ pub mod cluster_stats {
     pub static REFUSED: AtomicUsize = AtomicUsize::new(0);
     /// Base blocks written under and over the columns.
     pub static BASE_WRITTEN: AtomicUsize = AtomicUsize::new(0);
+    /// Patches attempted, which is one per branch that grew far enough to want one.
+    pub static PATCHES: AtomicUsize = AtomicUsize::new(0);
 
     /// Add one to a counter.
     pub fn bump(counter: &AtomicUsize) {
@@ -1249,7 +1252,7 @@ pub mod cluster_stats {
 
     /// The counters, in the order they are named above.
     #[must_use]
-    pub fn read() -> [usize; 9] {
+    pub fn read() -> [usize; 10] {
         [
             CLUSTERS.load(Ordering::Relaxed),
             COLUMNS.load(Ordering::Relaxed),
@@ -1260,6 +1263,7 @@ pub mod cluster_stats {
             WRITTEN.load(Ordering::Relaxed),
             REFUSED.load(Ordering::Relaxed),
             BASE_WRITTEN.load(Ordering::Relaxed),
+            PATCHES.load(Ordering::Relaxed),
         ]
     }
 }
