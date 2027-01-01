@@ -789,3 +789,14 @@ that is the next thing to read from the jar. The gate stays shut.
 suspicion for what the space check was rejecting, and with the rule in the measurement did not move at all - chunk
 (8,4) still 98.97% whole and 64.21% surface - so in this chunk the check is rejecting trees for another reason and
 the log rule is not it. The gate stays shut.
+
+**Where the trees actually diverge: after the first one.** `DS_TREE_POS=1` prints every position a selector
+reaches. In chunk (8,4) ours are (129,76) (133,73) (133,79) (135,74) (136,69) (137,71) (137,71) (137,74) (138,66)
+(140,67) and the game's trunk columns there are (129,76) (132,66) (135,75) (136,71) (139,70) (141,75). The first one
+matches exactly, which rules out the placement modifiers: the count, the square, the water depth filter, the heightmap
+and the biome filter were all read from the jar and all draw what this draws. So the divergence is inside the feature:
+the first tree consumes a different number of values from the game's, and every position after it is off by that much.
+That is the thing to chase next, and the tree's own draws are the only place left: `getTreeHeight` (two), the spruce's
+`foliageHeight` (one), `foliageRadius` (one), the crown's `offset` (one), and nothing in the trunk or the rows. The
+next step is to count the draws the jar makes for one tree against the draws this makes, value by value, rather than
+comparing the blocks a tree leaves behind.

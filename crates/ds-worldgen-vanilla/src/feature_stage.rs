@@ -749,6 +749,9 @@ impl FeatureStage {
                 // The trees are chosen this way: the entries name *placed* features, so each draw runs that
                 // placed feature's own modifiers from the position this one reached.
                 Feature::RandomSelector { entries, default } => {
+                    if std::env::var("DS_TREE_POS").is_ok() {
+                        println!("  selector at {position:?}");
+                    }
                     let mut chosen = None;
                     for entry in entries {
                         if random.next_float() < entry.chance {
