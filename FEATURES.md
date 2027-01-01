@@ -661,7 +661,11 @@ the key's own for every column, which is how the tree was found: 165 of chunk (8
 higher by 2 to 11. `DS_BIOME_DIFF` with `DS_BIOME_ORACLE` says the surface biome matches the key 256 of 256 there, so
 the boundary is not what is wrong.
 
-**The snow pass runs in the wrong stage.** Vanilla leaves a cold column's snow to `minecraft:freeze_top_layer`, the
-last feature in a biome's list; this generator places it in the terrain pass, before any plant exists. A column whose
-plant the game puts under its snow therefore has the two the other way round here. The pass is not implemented as a
-feature at all yet, and moving it there is the next change.
+**The snow pass runs in the wrong stage, and the chunk that shows it is (8,4).** Vanilla leaves a cold column's snow
+to `minecraft:freeze_top_layer`, the last feature in a biome's list, so the layer lands on whatever the column holds
+by then - a spruce canopy as readily as the ground. This generator places its snow in the terrain pass, before any
+feature has run, so it always lands on the ground. Column 132,64 of that chunk reads exactly that way: the game's snow
+is at y=75, on the tree, and ours at y=68, on the grass below it, with the grass's `snowy` flag following each. The
+pass is not a feature here at all yet, and moving it into the feature stage - where the column top is already the
+tree's - is the next change. The one thing that makes it more than a move: the layer needs the column's biome, which
+the feature stage is handed as a closure rather than holding, so that has to be plumbed through.
