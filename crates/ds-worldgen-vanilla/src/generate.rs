@@ -10,6 +10,7 @@
 //! aquifer as zero density, which is what makes a carved cave fill with water or lava under the sea rather than
 //! stay as it was.
 
+use crate::block_state::BlockState;
 use std::path::Path;
 
 use crate::aquifer::{Aquifer, GlobalFluid, Substance, SurfaceLevels, skip_sampling_above_y};
@@ -496,7 +497,7 @@ impl VanillaStages {
     /// The block state of every block of one chunk, after the surface pass, column-major as [`Self::substances`]
     /// returns them. Nothing means air.
     #[must_use]
-    pub fn blocks(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Option<String>> {
+    pub fn blocks(&self, chunk: (i32, i32), mask: Option<&CarvingMask>) -> Vec<Option<BlockState>> {
         let substances = self.substances(chunk, mask);
         let mut blocks = SurfaceInputs {
             noises: &self.noises,
@@ -519,7 +520,7 @@ impl VanillaStages {
     /// `Biome.shouldSnow` asks the precipitation, which is snow wherever the biome's temperature is below 0.15, and
     /// the layer goes at the first free height above the column's motion-blocking top - which is the block above a
     /// plant as readily as the block above the ground, so the height is the column's, not the terrain's.
-    fn snow(&self, chunk: (i32, i32), blocks: &mut [Option<String>]) {
+    fn snow(&self, chunk: (i32, i32), blocks: &mut [Option<BlockState>]) {
         let height = usize::try_from(self.max_y - self.min_y).unwrap_or(0);
         if height == 0 {
             return;
@@ -546,7 +547,7 @@ impl VanillaStages {
                 }
                 let at = column + usize::try_from(y - self.min_y).unwrap_or(0);
                 if blocks[at].is_none() {
-                    blocks[at] = Some("minecraft:snow".to_owned());
+                    blocks[at] = Some(BlockState::new("minecraft:snow"));
                 }
             }
         }

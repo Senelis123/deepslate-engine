@@ -13,6 +13,7 @@
 //! The surface band is the eight blocks under each column's own terrain top, which is the only place a material
 //! rule acts, and it is the number this comparison exists for.
 
+use ds_worldgen_vanilla::block_state::BlockState;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -78,17 +79,17 @@ const MAX_Y: i32 = 320;
 
 /// A neighbourhood of generated chunks, so a feature started in one chunk can write into its neighbours.
 struct Area {
-    blocks: std::collections::BTreeMap<(i32, i32, i32), Option<String>>,
+    blocks: std::collections::BTreeMap<(i32, i32, i32), Option<BlockState>>,
     tops: std::cell::RefCell<std::collections::BTreeMap<(i32, i32), Option<i32>>>,
 }
 
 impl World for Area {
-    fn state(&self, x: i32, y: i32, z: i32) -> Option<String> {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         self.blocks.get(&(x, y, z)).cloned().flatten()
     }
 
-    fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
-        self.blocks.insert((x, y, z), Some(state.to_owned()));
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &BlockState) {
+        self.blocks.insert((x, y, z), Some(state.clone()));
     }
 
     fn top(&self, x: i32, z: i32) -> Option<i32> {
@@ -99,8 +100,10 @@ impl World for Area {
         let found = (MIN_Y..MAX_Y).rev().find(|y| {
             self.blocks
                 .get(&(x, *y, z))
-                .and_then(Option::as_deref)
-                .is_some_and(ds_worldgen_vanilla::feature_stage::stops_motion)
+                .and_then(Option::as_ref)
+                .is_some_and(|state| {
+                    ds_worldgen_vanilla::feature_stage::stops_motion(state.name())
+                })
         });
         self.tops.borrow_mut().insert((x, z), found);
         found
@@ -420,7 +423,7 @@ fn main() {
                                 let column = ((z as usize) * 16 + x as usize) * span;
                                 let at = column
                                     + usize::try_from(y - stages.min_y()).expect("inside the span");
-                                if trial[at].as_deref() == Some(name.as_str())
+                                if trial[at].as_ref().map(BlockState::name) == Some(name.as_str())
                                     && game.contains(&(x, y, z))
                                 {
                                     overlap += 1;
@@ -443,7 +446,7 @@ fn main() {
             let height = usize::try_from(stages.max_y() - stages.min_y()).expect("inside the span");
             // A vein does not stop at a chunk edge, so the stage runs over the three-by-three neighbourhood and the
             // centre chunk keeps what the nine chunks wrote into it.
-            let mut area: std::collections::BTreeMap<(i32, i32, i32), Option<String>> =
+            let mut area: std::collections::BTreeMap<(i32, i32, i32), Option<BlockState>> =
                 std::collections::BTreeMap::new();
             for dz in -1..=1 {
                 for dx in -1..=1 {
@@ -465,15 +468,18 @@ fn main() {
                                         sections
                                             .iter()
                                             .find(|section| i32::from(section.y) == y >> 4)
-                                            .map(|section| section.name_at(x, y & 15, z).to_owned())
-                                            .filter(|name| {
-                                                !(strip_features && is_feature_block(name))
+                                            .map(|section| {
+                                                section.state_at(x, y & 15, z).clone()
+                                            })
+                                            .map(|state| BlockState::new(state.name))
+                                            .filter(|state| {
+                                                !(strip_features && is_feature_block(state.name()))
                                             })
                                             // The engine says air by holding nothing, and the heightmap's own
                                             // test does not name air, so air has to be dropped here.
-                                            .filter(|name| {
+                                            .filter(|state| {
                                                 !matches!(
-                                                    name.as_str(),
+                                                    state.name(),
                                                     "minecraft:air"
                                                         | "minecraft:cave_air"
                                                         | "minecraft:void_air"
@@ -594,7 +600,7 @@ fn main() {
                         let column = ((z as usize) * 16 + x as usize) * height;
                         let at =
                             column + usize::try_from(y - stages.min_y()).expect("inside the span");
-                        if blocks[at].as_deref() != Some(wanted.as_str()) {
+                        if blocks[at].as_ref().map(BlockState::name) != Some(wanted.as_str()) {
                             continue;
                         }
                         let theirs = sections
@@ -706,7 +712,7 @@ fn main() {
                     let column = ((z as usize) * 16 + x as usize) * height;
                     let index =
                         column + usize::try_from(y - stages.min_y()).expect("inside the span");
-                    let ours = blocks[index].as_deref().unwrap_or("minecraft:air");
+                    let ours = blocks[index].as_ref().map_or("minecraft:air", BlockState::name);
                     // A stage this generator does not have cannot be measured against: `DS_SKIP` names the blocks
                     // the game placed that nothing here could place, and the position leaves the comparison.
                     if structure_box.is_some_and(|(low_x, low_y, low_z, high_x, high_y, high_z)| {
@@ -767,7 +773,7 @@ fn main() {
                     if only.is_some() {
                         // Did this feature's writes land where the game's own did? A write on a block the game left
                         // alone is a position error; a write where the game wrote something else is a shape error.
-                        let was = before[index].as_deref().unwrap_or("minecraft:air");
+                        let was = before[index].as_ref().map_or("minecraft:air", BlockState::name);
                         if was != ours {
                             one_ours += 1;
                             if game != was {

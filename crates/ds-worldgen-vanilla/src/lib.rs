@@ -11,6 +11,7 @@
 //! that gets those wrong is wrong before it evaluates a single block.
 
 pub mod aquifer;
+pub mod block_state;
 pub mod carver;
 pub mod carving;
 pub mod cave;

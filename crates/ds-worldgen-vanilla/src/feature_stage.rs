@@ -10,6 +10,7 @@
 //! bounds are read as always true, because the block tags this reads do not use them to narrow which blocks are
 //! replaced.
 
+use crate::block_state::BlockState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -46,9 +47,9 @@ type Position = (i32, i32, i32);
 /// rather than over a single chunk's slice.
 pub trait World {
     /// The state at a position, or nothing when it is air.
-    fn state(&self, x: i32, y: i32, z: i32) -> Option<String>;
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<BlockState>;
     /// Write a state at a position.
-    fn set(&mut self, x: i32, y: i32, z: i32, state: &str);
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &BlockState);
     /// The highest position in a column that holds a block stopping motion: the game's `OCEAN_FLOOR_WG`
     /// heightmap, which decides whether a vein is worth starting at all.
     fn top(&self, x: i32, z: i32) -> Option<i32>;
@@ -87,7 +88,7 @@ pub fn stops_motion(state: &str) -> bool {
 #[derive(Debug)]
 pub struct ChunkWorld<'a> {
     /// The blocks, column-major.
-    pub blocks: &'a mut [Option<String>],
+    pub blocks: &'a mut [Option<BlockState>],
     /// Which chunk they belong to.
     pub chunk: (i32, i32),
     /// The lowest height they cover.
@@ -97,7 +98,7 @@ pub struct ChunkWorld<'a> {
 }
 
 impl World for ChunkWorld<'_> {
-    fn state(&self, x: i32, y: i32, z: i32) -> Option<String> {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         let local_x = x - self.chunk.0 * 16;
         let local_z = z - self.chunk.1 * 16;
         if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
@@ -111,7 +112,7 @@ impl World for ChunkWorld<'_> {
         self.blocks[at].clone()
     }
 
-    fn set(&mut self, x: i32, y: i32, z: i32, state: &str) {
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &BlockState) {
         let local_x = x - self.chunk.0 * 16;
         let local_z = z - self.chunk.1 * 16;
         if !(0..16).contains(&local_x) || !(0..16).contains(&local_z) {
@@ -124,7 +125,7 @@ impl World for ChunkWorld<'_> {
             return;
         }
         let at = ((local_z as usize) * 16 + local_x as usize) * self.height + slot;
-        self.blocks[at] = Some(state.to_owned());
+        self.blocks[at] = Some(state.clone());
     }
 
     fn top(&self, x: i32, z: i32) -> Option<i32> {
@@ -135,8 +136,8 @@ impl World for ChunkWorld<'_> {
         }
         let column = ((local_z as usize) * 16 + local_x as usize) * self.height;
         (0..self.height).rev().find_map(|slot| {
-            let state = self.blocks[column + slot].as_deref()?;
-            stops_motion(state).then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
+            let state = self.blocks[column + slot].as_ref()?;
+            stops_motion(state.name()).then(|| self.min_y + i32::try_from(slot).expect("inside the span"))
         })
     }
 }
@@ -331,7 +332,7 @@ impl FeatureStage {
     ///
     /// The blocks are column-major as the generator returns them - `(z * 16 + x) * height + (y - min_y)` - and
     /// nothing means air.
-    pub fn apply(&self, chunk: (i32, i32), biome: &str, blocks: &mut [Option<String>]) {
+    pub fn apply(&self, chunk: (i32, i32), biome: &str, blocks: &mut [Option<BlockState>]) {
         self.apply_only(chunk, biome, blocks, None);
     }
 
@@ -341,7 +342,7 @@ impl FeatureStage {
         &self,
         chunk: (i32, i32),
         biome: &str,
-        blocks: &mut [Option<String>],
+        blocks: &mut [Option<BlockState>],
         only: Option<&str>,
     ) {
         let Some(steps) = self.biomes.get(biome) else {
@@ -384,7 +385,7 @@ impl FeatureStage {
         &self,
         chunk: (i32, i32),
         biome: &str,
-        blocks: &mut [Option<String>],
+        blocks: &mut [Option<BlockState>],
         only: &str,
         seed: i64,
     ) {
@@ -692,7 +693,7 @@ impl FeatureStage {
                 let z = box_z + offset_z;
                 for y in low..=upper[index] {
                     let current = world.state(x, y, z);
-                    let current = current.as_deref().unwrap_or("minecraft:air");
+                    let current = current.as_ref().map_or("minecraft:air", BlockState::name);
                     for target in &ore.targets {
                         if !target.predicate.test(&self.tags, current, y) {
                             continue;
@@ -700,7 +701,7 @@ impl FeatureStage {
                         if ore.discard_on_air > 0.0 && random.next_float() < ore.discard_on_air {
                             break;
                         }
-                        world.set(x, y, z, &target.state);
+                        world.set(x, y, z, &BlockState::new(target.state.clone()));
                         written += 1;
                         break;
                     }

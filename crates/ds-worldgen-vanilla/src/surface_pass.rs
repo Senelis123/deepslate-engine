@@ -8,6 +8,7 @@
 //! Nothing here decides a block the pass did not touch: a solid block the rules say nothing about stays stone,
 //! which is the state the game's own noise column starts from.
 
+use crate::block_state::BlockState;
 use crate::NoiseSet;
 use crate::aquifer::Substance;
 use crate::carving::CarvingMask;
@@ -72,7 +73,7 @@ impl SurfaceInputs<'_> {
         chunk: (i32, i32),
         substances: &[Substance],
         mask: Option<&CarvingMask>,
-    ) -> Vec<Option<String>> {
+    ) -> Vec<Option<BlockState>> {
         let height = (self.max_y - self.min_y) as usize;
         let mut out = vec![None; 256 * height];
         // The top of the terrain in every column, which the steep condition reads off the neighbours.
@@ -141,9 +142,9 @@ impl SurfaceInputs<'_> {
                         column.placed[index]
                             .clone()
                             .or_else(|| match substances[base + index] {
-                                Substance::Solid => Some(STONE.to_owned()),
-                                Substance::Water => Some("minecraft:water".to_owned()),
-                                Substance::Lava => Some("minecraft:lava".to_owned()),
+                                Substance::Solid => Some(BlockState::new(STONE)),
+                                Substance::Water => Some(BlockState::new("minecraft:water")),
+                                Substance::Lava => Some(BlockState::new("minecraft:lava")),
                                 Substance::Air => None,
                             });
                 }
@@ -247,7 +248,7 @@ struct SurfaceColumn<'a> {
     /// The world seed as a source of named randoms, when the stages were built from one.
     world_noise: Option<&'a WorldNoise>,
     /// What the rule placed, by index.
-    placed: Vec<Option<String>>,
+    placed: Vec<Option<BlockState>>,
 }
 
 impl SurfaceColumn<'_> {
@@ -371,6 +372,6 @@ impl Column for SurfaceColumn<'_> {
         self.water_height = water_height;
     }
     fn place(&mut self, index: i32, state: &str) {
-        self.placed[index as usize] = Some(state.to_owned());
+        self.placed[index as usize] = Some(BlockState::new(state));
     }
 }
