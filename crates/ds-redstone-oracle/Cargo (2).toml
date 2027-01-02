@@ -1,0 +1,15 @@
+[package]
+name = "ds-redstone-oracle"
+description = "Runs redstone scenarios on the official server jar and records what it did"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ds-redstone = { path = "../ds-redstone" }
+ds-json = { path = "../ds-json" }
