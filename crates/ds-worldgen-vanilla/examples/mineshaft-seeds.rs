@@ -398,6 +398,25 @@ fn main() {
                 for (pair, count) in &ours_extra {
                     println!("  ours {pair}: {count}");
                 }
+                let mut extra_positions: Vec<String> = written
+                    .iter()
+                    .filter(|((x, y, z), name)| {
+                        matches!(
+                            name.as_str(),
+                            "minecraft:oak_planks" | "minecraft:oak_fence"
+                        ) && sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                            .map_or(true, |section| {
+                                section.name_at(x & 15, y & 15, z & 15) != name.as_str()
+                            })
+                    })
+                    .map(|((x, y, z), name)| {
+                        format!("({x},{y},{z}) {}", name.trim_start_matches("minecraft:"))
+                    })
+                    .collect();
+                extra_positions.sort();
+                println!("  extra parts: {}", extra_positions.join(" "));
             }
             {
                 let mut counts: std::collections::BTreeMap<String, usize> =
