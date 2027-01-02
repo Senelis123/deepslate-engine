@@ -40,25 +40,28 @@ fn is_mineshaft_material(name: &str) -> bool {
 /// A world backed by the answer key's region, plus the blocks this run writes.
 type Sections = Rc<Vec<ds_chunk::Section>>;
 
-struct RegionWorld<'a> {
-    raw: &'a [ds_trace::RawChunk],
-    at: BTreeMap<(i32, i32), usize>,
+struct RegionWorld {
+    regions: Vec<(i32, i32, Vec<ds_trace::RawChunk>)>,
+    at: BTreeMap<(i32, i32), (usize, usize)>,
     cache: RefCell<BTreeMap<(i32, i32), Sections>>,
     written: BTreeMap<(i32, i32, i32), String>,
 }
 
-impl<'a> RegionWorld<'a> {
-    fn new(raw: &'a [ds_trace::RawChunk]) -> Self {
+impl RegionWorld {
+    /// A world over every region given. A mineshaft's start is recorded in the region that holds its own chunk, and
+    /// its pieces run far enough to cross into the neighbours, so a measurement needs all of them at once.
+    fn new(regions: Vec<(i32, i32, Vec<ds_trace::RawChunk>)>) -> Self {
         let mut at = BTreeMap::new();
-        for (position, chunk) in raw.iter().enumerate() {
-            // The region stores a chunk at `x + z * 32`, and a chunk that will not decode is one the run cannot
-            // read: it is left out rather than guessed at.
-            let x = i32::try_from(chunk.index % 32).expect("a chunk x");
-            let z = i32::try_from(chunk.index / 32).expect("a chunk z");
-            at.insert((x, z), position);
+        for (region, (origin_x, origin_z, chunks)) in regions.iter().enumerate() {
+            for (position, chunk) in chunks.iter().enumerate() {
+                // A region stores its chunks at `x + z * 32`, counted from that region's own corner.
+                let x = origin_x + i32::try_from(chunk.index % 32).expect("a chunk x");
+                let z = origin_z + i32::try_from(chunk.index / 32).expect("a chunk z");
+                at.insert((x, z), (region, position));
+            }
         }
         Self {
-            raw,
+            regions,
             at,
             cache: RefCell::new(BTreeMap::new()),
             written: BTreeMap::new(),
@@ -69,8 +72,8 @@ impl<'a> RegionWorld<'a> {
         if let Some(hit) = self.cache.borrow().get(&chunk) {
             return Some(hit.clone());
         }
-        let position = *self.at.get(&chunk)?;
-        let (_, root) = ds_trace::decode_chunk(&self.raw[position]).ok()?;
+        let (region, position) = *self.at.get(&chunk)?;
+        let (_, root) = ds_trace::decode_chunk(&self.regions[region].2[position]).ok()?;
         let sections = Rc::new(ds_chunk::decode_chunk(&root).ok()?);
         self.cache.borrow_mut().insert(chunk, sections.clone());
         Some(sections)
@@ -85,8 +88,8 @@ impl<'a> RegionWorld<'a> {
                 continue;
             };
             drop(sections);
-            let position = self.at[chunk];
-            let Ok((_, root)) = ds_trace::decode_chunk(&self.raw[position]) else {
+            let (region, position) = self.at[chunk];
+            let Ok((_, root)) = ds_trace::decode_chunk(&self.regions[region].2[position]) else {
                 continue;
             };
             let Some(ds_nbt::Tag::Compound(structures)) = root.get("structures") else {
@@ -112,7 +115,7 @@ impl<'a> RegionWorld<'a> {
     }
 }
 
-impl World for RegionWorld<'_> {
+impl World for RegionWorld {
     fn state(&self, x: i32, y: i32, z: i32) -> Option<BlockState> {
         if let Some(written) = self.written.get(&(x, y, z)) {
             return Some(BlockState::new(written));
@@ -155,17 +158,32 @@ fn main() {
         eprintln!("usage: mineshaft-region <seed> <region.mca> [index]");
         return;
     };
-    let Some(path) = arguments.next() else {
-        eprintln!("usage: mineshaft-region <seed> <region.mca> [index]");
+    let paths: Vec<String> = arguments.collect();
+    if paths.is_empty() {
+        eprintln!("usage: mineshaft-region <seed> <region.mca>...");
         return;
-    };
-    let index: i64 = arguments
-        .next()
+    }
+    let index: i64 = std::env::var("DS_MINESHAFT_INDEX")
+        .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(1);
-    let bytes = std::fs::read(&path).expect("the region file");
-    let raw = ds_trace::read_region(&bytes).expect("a readable region");
-    let mut world = RegionWorld::new(&raw);
+    // Every region's own corner, from its name: `r.<x>.<z>.mca` covers chunks `x * 32` to `x * 32 + 31`.
+    let mut regions = Vec::new();
+    for path in &paths {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let parts: Vec<&str> = name.trim_end_matches(".mca").split('.').collect();
+        let (Some(region_x), Some(region_z)) = (
+            parts.get(1).and_then(|value| value.parse::<i32>().ok()),
+            parts.get(2).and_then(|value| value.parse::<i32>().ok()),
+        ) else {
+            eprintln!("cannot read a region corner from {name}");
+            return;
+        };
+        let bytes = std::fs::read(path).expect("the region file");
+        let chunks = ds_trace::read_region(&bytes).expect("a readable region");
+        regions.push((region_x * 32, region_z * 32, chunks));
+    }
+    let mut world = RegionWorld::new(regions);
     let chunks: Vec<(i32, i32)> = world.at.keys().copied().collect();
 
     // Every start whose pieces could reach the region: a start's pieces run a long way from its own chunk.
@@ -357,6 +375,39 @@ fn main() {
                     }
                 }
                 println!("  chunk {chunk:?}: game {here}, we wrote {ours}, matched {matched}");
+                if let Ok(only) = std::env::var("DS_MINESHAFT_DEBUG_CHUNK")
+                    && only == format!("{},{}", chunk.0, chunk.1)
+                {
+                    let mut missed = Vec::new();
+                    for section in sections.iter() {
+                        for y in 0..16 {
+                            for z in 0..16 {
+                                for x in 0..16 {
+                                    let name = section.name_at(x, y, z);
+                                    if !is_mineshaft_material(name) {
+                                        continue;
+                                    }
+                                    let position = (
+                                        chunk.0 * 16 + x,
+                                        i32::from(section.y) * 16 + y,
+                                        chunk.1 * 16 + z,
+                                    );
+                                    if !world.written.contains_key(&position) {
+                                        missed.push(format!(
+                                            "({},{},{}) {}",
+                                            position.0,
+                                            position.1,
+                                            position.2,
+                                            name.trim_start_matches("minecraft:")
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    missed.sort();
+                    println!("    missed here: {}", missed.join(" "));
+                }
             }
         }
     }
@@ -364,9 +415,16 @@ fn main() {
         "chunks holding mineshaft blocks: {chunks_compared}; wrote {} blocks",
         world.written.len()
     );
+    let mut ours_by_name: BTreeMap<&str, usize> = BTreeMap::new();
+    for name in world.written.values() {
+        if is_mineshaft_material(name) {
+            *ours_by_name.entry(name.as_str()).or_default() += 1;
+        }
+    }
     for (name, total) in &game {
         let got = hit.get(name).copied().unwrap_or(0);
-        println!("  {name}: {got} of {total}");
+        let ours = ours_by_name.get(name.as_str()).copied().unwrap_or(0);
+        println!("  {name}: {got} of {total} (we wrote {ours})");
     }
     println!("  written where the game has none or something else: {spurious}");
 }

@@ -825,6 +825,11 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
     /// `getWorldPos`: the piece's own coordinates to the world's. The two horizontal axes turn with the piece's
     /// orientation, so a corridor's `x` runs along its width and its `z` along its length whichever way it faces.
     fn world_pos(&self, x: i32, y: i32, z: i32) -> [i32; 3] {
+        // Only the corridor and the stairs carry an orientation; the game's room and crossing leave it unset, and a
+        // piece without one takes the coordinates it is handed as world coordinates.
+        if matches!(self.piece.kind, Kind::Room | Kind::Crossing) {
+            return [x, y, z];
+        }
         let bbox = &self.piece.bbox;
         let (world_x, world_z) = match self.piece.orientation {
             Direction::North => (bbox.min_x + x, bbox.max_z - z),
@@ -1035,18 +1040,17 @@ pub fn place_piece<W: crate::feature_stage::World>(
             wood: Wood::Oak,
             random,
         };
-        let span_x = piece.bbox.max_x - piece.bbox.min_x;
         let span_y = piece.bbox.max_y - piece.bbox.min_y;
-        let span_z = piece.bbox.max_z - piece.bbox.min_z;
         match piece.kind {
             Kind::Room => {
+                // The room has no orientation, so it hands its own box coordinates in and they are world ones.
                 placer.generate_box(
-                    0,
-                    1,
-                    0,
-                    span_x,
-                    span_y.min(3),
-                    span_z,
+                    piece.bbox.min_x,
+                    piece.bbox.min_y + 1,
+                    piece.bbox.min_z,
+                    piece.bbox.max_x,
+                    piece.bbox.min_y + 3.min(span_y),
+                    piece.bbox.max_z,
                     "minecraft:cave_air",
                     "minecraft:cave_air",
                 );
@@ -1063,12 +1067,12 @@ pub fn place_piece<W: crate::feature_stage::World>(
                     );
                 }
                 placer.generate_upper_half_sphere(
-                    0,
-                    4,
-                    0,
-                    span_x,
-                    span_y,
-                    span_z,
+                    piece.bbox.min_x,
+                    piece.bbox.min_y + 4,
+                    piece.bbox.min_z,
+                    piece.bbox.max_x,
+                    piece.bbox.max_y,
+                    piece.bbox.max_z,
                     "minecraft:cave_air",
                 );
             }
@@ -1525,6 +1529,9 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
         while check_below || check_above {
             if check_below {
                 let below = self.name_at(x, y - distance, z);
+                if std::env::var("DS_MINESHAFT_TRACE_SUPPORTS").is_ok() {
+                    eprintln!("    below at distance {distance}: {below}");
+                }
                 let empty_below = Self::is_replaceable(&below) && below != "minecraft:lava";
                 if !empty_below && Self::is_sturdy(&below) {
                     self.fill_column_between(
@@ -1562,10 +1569,17 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
 
     /// `placeDoubleLowerOrUpperSupport`.
     fn place_double_lower_or_upper_support(&mut self, x: i32, y: i32, z: i32) {
+        let trace = std::env::var("DS_MINESHAFT_TRACE_SUPPORTS").is_ok();
         if self.name_at(x, y, z) == "minecraft:oak_planks" {
+            if trace {
+                eprintln!("  support at {x},{y},{z} has a plank");
+            }
             self.fill_pillar_down_or_chain_up(x, y, z);
         }
         if self.name_at(x + 2, y, z) == "minecraft:oak_planks" {
+            if trace {
+                eprintln!("  support at {},{} has a plank", x + 2, z);
+            }
             self.fill_pillar_down_or_chain_up(x + 2, y, z);
         }
     }
