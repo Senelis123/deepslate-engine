@@ -807,6 +807,7 @@ impl Builder {
 ///
 /// Every coordinate here is the piece's own: `getWorldPos` adds the piece's box corner, and the chunk's box decides
 /// what may be written at all. The draws are the game's, in the game's order.
+#[allow(missing_debug_implementations)]
 pub struct Placer<'a, W: crate::feature_stage::World> {
     /// Where the blocks go.
     pub world: &'a mut W,
@@ -1047,7 +1048,7 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
                 placer.generate_box(0, 5, 0, 2, 7, 1, "minecraft:cave_air", "minecraft:cave_air");
                 placer.generate_box(0, 0, 7, 2, 2, 8, "minecraft:cave_air", "minecraft:cave_air");
                 for i in 0..5 {
-                    let drop = if i < 4 { 1 } else { 0 };
+                    let drop = i32::from(i < 4);
                     placer.generate_box(
                         0,
                         5 - i - drop,
