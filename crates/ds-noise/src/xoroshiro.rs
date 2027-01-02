@@ -118,6 +118,12 @@ impl WorldgenRandom {
         (low, high, self.next_next_gaussian.is_some())
     }
 
+    /// Force the stream to a state, which is what a side-by-side draw comparison needs.
+    pub fn set_state(&mut self, low: u64, high: u64) {
+        self.source = Xoroshiro::new(low, high);
+        self.next_next_gaussian = None;
+    }
+
     /// Start a stream at a seed.
     #[must_use]
     pub fn new(seed: i64) -> Self {

@@ -1169,7 +1169,11 @@ impl FeatureStage {
             return;
         }
         if std::env::var("DS_CLUSTER_ORIGINS").is_ok() {
-            println!("  cluster origin {origin:?}");
+            println!(
+                "  cluster origin {origin:?} in chunk ({}, {})",
+                origin.0.div_euclid(16),
+                origin.2.div_euclid(16)
+            );
         }
         // The order the game draws them in: height, wetness, density, then a radius for each axis.
         let height = cluster.height.sample(random);
@@ -1840,7 +1844,9 @@ impl FeatureStage {
                     .state(at.0, at.1 - 1, at.2)
                     .is_some_and(|state| stops_motion(state.name()));
             if floor_open {
-                world.set(at.0, at.1, at.2, &BlockState::new("minecraft:air"));
+                // `MonsterRoomFeature.AIR` is `Blocks.CAVE_AIR.defaultBlockState()`, not plain air: every cell the
+                // room clears is cave_air, and the comparison counts a plain air as a different block.
+                world.set(at.0, at.1, at.2, &BlockState::new("minecraft:cave_air"));
             } else if state
                 .as_ref()
                 .is_some_and(|state| stops_motion(state.name()))
@@ -1856,7 +1862,7 @@ impl FeatureStage {
         } else if !is_named(state.as_ref(), "minecraft:chest")
             && !is_named(state.as_ref(), "minecraft:spawner")
         {
-            safe_set(world, at, "minecraft:air");
+            safe_set(world, at, "minecraft:cave_air");
         }
     }
 
