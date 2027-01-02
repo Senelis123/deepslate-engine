@@ -1027,6 +1027,8 @@ fn compare_chunks_with_features(
             }
         });
     let mut whole = (0_usize, 0_usize);
+    let mut band = (0_usize, 0_usize);
+    let mut band_pairs: BTreeMap<(String, String), usize> = BTreeMap::new();
     let mut outside = (0_usize, 0_usize);
     // Where the remaining differences sit relative to the chamber, and what they are made of: a difference the
     // structure's own placement causes shows up next to it, one the terrain or the features cause does not.
@@ -1064,6 +1066,41 @@ fn compare_chunks_with_features(
             continue;
         }
         let ours_blocks = decorator.blocks((piece_chunk_x, piece_chunk_z));
+        if std::env::var("DS_SNOW_COUNT").is_ok() {
+            let snow = ours_blocks
+                .iter()
+                .filter(|block| {
+                    block
+                        .as_ref()
+                        .is_some_and(|state| state.name() == "minecraft:snow")
+                })
+                .count();
+            println!("snow in ours ({piece_chunk_x},{piece_chunk_z}): {snow}");
+        }
+        // The game's own top per column, so the surface band can be compared the way the parity harness does.
+        let mut game_top = [[0_i32; 16]; 16];
+        for z in 0..16_i32 {
+            for x in 0..16_i32 {
+                let mut top = min_y - 1;
+                for y in (min_y..max_y).rev() {
+                    let Some(section) = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                    else {
+                        continue;
+                    };
+                    let name = section.name_at(x, y & 15, z);
+                    if !matches!(
+                        name,
+                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                    ) {
+                        top = y;
+                        break;
+                    }
+                }
+                game_top[z as usize][x as usize] = top;
+            }
+        }
         let mut chunk_whole = (0_usize, 0_usize);
         for z in 0..16_i32 {
             for x in 0..16_i32 {
@@ -1086,6 +1123,17 @@ fn compare_chunks_with_features(
                     let same = ours == theirs
                         || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
                         || (theirs == "minecraft:air" && ours == "minecraft:cave_air");
+                    let top = game_top[z as usize][x as usize];
+                    if y <= top && y > top - 8 {
+                        band.0 += 1;
+                        if same {
+                            band.1 += 1;
+                        } else {
+                            *band_pairs
+                                .entry((ours.clone(), theirs.clone()))
+                                .or_default() += 1;
+                        }
+                    }
                     if let Some((look_x, look_y, look_z, radius)) = look
                         && (piece_chunk_x * 16 + x - look_x).abs() <= radius
                         && (y - look_y).abs() <= radius
@@ -1188,6 +1236,20 @@ fn compare_chunks_with_features(
     for ((ours, theirs), count) in worst.iter().take(8) {
         println!("  near the chamber: {count} ours {ours} game {theirs}");
     }
+    let mut worst_band: Vec<((String, String), usize)> = band_pairs.into_iter().collect();
+    worst_band.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    for ((ours, theirs), count) in worst_band.iter().take(6) {
+        println!("  in the band: {count} ours {ours} game {theirs}");
+    }
+    println!(
+        "surface band: {:.2}% of {} blocks",
+        if band.0 == 0 {
+            0.0
+        } else {
+            100.0 * band.1 as f64 / band.0 as f64
+        },
+        band.0
+    );
     println!(
         "outside the chamber's box: {:.2}% of {} blocks",
         if outside.0 == 0 {
