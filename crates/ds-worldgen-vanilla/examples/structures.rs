@@ -1060,6 +1060,10 @@ fn compare_chunks_with_features(
         )
     };
     let mut dungeon_counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
+    // The fluid the game has and we do not, counted by name: the aquifer and the features that flood a cave are the
+    // only two places water comes from, so the count says which one is missing.
+    let water = std::env::var("DS_STRUCT_WATER").is_ok();
+    let mut water_counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
     let mut chunks = 0_usize;
@@ -1092,6 +1096,7 @@ fn compare_chunks_with_features(
             continue;
         }
         let ours_blocks = decorator.blocks((piece_chunk_x, piece_chunk_z));
+        let mut chunk_water = 0_usize;
         // The terrain on its own, before any feature: if the snow is here and not in the decorated chunk, the
         // feature pass is what removes it, and if it is missing here the snow step never fired for this chunk.
         if std::env::var("DS_SNOW_DEBUG").is_ok() {
@@ -1230,6 +1235,32 @@ fn compare_chunks_with_features(
                             theirs
                         );
                     }
+                    if water
+                        && (ours.starts_with("minecraft:water")
+                            || theirs.starts_with("minecraft:water"))
+                        && ours != theirs
+                    {
+                        chunk_water += 1;
+                    }
+                    if water
+                        && (ours.starts_with("minecraft:water")
+                            || theirs.starts_with("minecraft:water"))
+                    {
+                        for name in [&ours, &theirs] {
+                            if name.starts_with("minecraft:water") {
+                                let entry = water_counts.entry(name.clone()).or_default();
+                                if name == &ours {
+                                    entry.0 += 1;
+                                }
+                                if name == &theirs {
+                                    entry.1 += 1;
+                                }
+                                if ours == theirs {
+                                    entry.2 += 1;
+                                }
+                            }
+                        }
+                    }
                     if dungeon && (is_dungeon_block(&theirs) || is_dungeon_block(&ours)) {
                         for name in [&ours, &theirs] {
                             if is_dungeon_block(name) {
@@ -1305,6 +1336,9 @@ fn compare_chunks_with_features(
             }
         }
         chunks += 1;
+        if water && chunk_water > 0 {
+            println!("water in chunk ({piece_chunk_x},{piece_chunk_z}): {chunk_water} differences");
+        }
         println!(
             "chunk ({piece_chunk_x},{piece_chunk_z}): {:.2}% of {} blocks",
             if chunk_whole.0 + chunk_whole.1 == 0 {
@@ -1337,6 +1371,9 @@ fn compare_chunks_with_features(
     worst_band.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for ((ours, theirs), count) in worst_band.iter().take(6) {
         println!("  in the band: {count} ours {ours} game {theirs}");
+    }
+    for (name, (ours_count, game_count, both)) in &water_counts {
+        println!("water {name}: ours {ours_count}, game {game_count}, in the same place {both}");
     }
     for (name, (ours_count, game_count, both)) in &dungeon_counts {
         println!("dungeon {name}: ours {ours_count}, game {game_count}, in the same place {both}");
