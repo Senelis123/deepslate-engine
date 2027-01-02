@@ -1045,6 +1045,20 @@ fn compare_chunks_with_features(
     // structure's own placement causes shows up next to it, one the terrain or the features cause does not.
     let mut bands = [0_usize; 4];
     let mut near: BTreeMap<(String, String), usize> = BTreeMap::new();
+    // The dungeon's own blocks, counted the way the feature's owner needs them: how many of each the game has, how
+    // many we have, and how many sit in the same place. These chunk sets hold dungeons that overlap the chamber,
+    // which is the only place the two draws can be compared.
+    let dungeon = std::env::var("DS_STRUCT_DUNGEON").is_ok();
+    let is_dungeon_block = |name: &str| {
+        matches!(
+            name,
+            "minecraft:cobblestone"
+                | "minecraft:mossy_cobblestone"
+                | "minecraft:chest"
+                | "minecraft:spawner"
+        )
+    };
+    let mut dungeon_counts: BTreeMap<String, (usize, usize, usize)> = BTreeMap::new();
     let mut chamber_same = 0_usize;
     let mut chamber_total = 0_usize;
     let mut chunks = 0_usize;
@@ -1215,6 +1229,22 @@ fn compare_chunks_with_features(
                             theirs
                         );
                     }
+                    if dungeon && (is_dungeon_block(&theirs) || is_dungeon_block(&ours)) {
+                        for name in [&ours, &theirs] {
+                            if is_dungeon_block(name) {
+                                let entry = dungeon_counts.entry(name.clone()).or_default();
+                                if name == &ours {
+                                    entry.0 += 1;
+                                }
+                                if name == &theirs {
+                                    entry.1 += 1;
+                                }
+                                if ours == theirs {
+                                    entry.2 += 1;
+                                }
+                            }
+                        }
+                    }
                     if is_structure_block(&theirs) || is_structure_block(&ours) {
                         chamber_total += 1;
                         if ours == theirs {
@@ -1306,6 +1336,9 @@ fn compare_chunks_with_features(
     worst_band.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for ((ours, theirs), count) in worst_band.iter().take(6) {
         println!("  in the band: {count} ours {ours} game {theirs}");
+    }
+    for (name, (ours_count, game_count, both)) in &dungeon_counts {
+        println!("dungeon {name}: ours {ours_count}, game {game_count}, in the same place {both}");
     }
     println!(
         "surface band: {:.2}% of {} blocks",
