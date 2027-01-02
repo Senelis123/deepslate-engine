@@ -750,6 +750,9 @@ impl FeatureStage {
                     slot.clear();
                     slot.push_str(id);
                 }
+                if let Ok(mut slot) = cluster_stats::CURRENT_CHUNK.lock() {
+                    *slot = Some(chunk);
+                }
                 let mut random = R::from_seed(feature_seed);
                 if std::env::var("DS_ORE_DEBUG").is_ok() {
                     println!("  {id} modifiers {:?}", placed.modifiers);
@@ -1204,8 +1207,12 @@ impl FeatureStage {
             return;
         }
         if std::env::var("DS_CLUSTER_ORIGINS").is_ok() {
+            let source = cluster_stats::CURRENT_CHUNK
+                .lock()
+                .ok()
+                .and_then(|slot| *slot);
             println!(
-                "  cluster origin {origin:?} in chunk ({}, {})",
+                "  cluster origin {origin:?} in chunk ({}, {}) from source {source:?}",
                 origin.0.div_euclid(16),
                 origin.2.div_euclid(16)
             );
@@ -2175,6 +2182,10 @@ pub mod cluster_stats {
 
     /// The feature being placed right now, for the chain trace: the id is not carried into the walk.
     pub static CURRENT_FEATURE: Mutex<String> = Mutex::new(String::new());
+
+    /// The chunk whose decoration is running, so a placement can be attributed to the chain that produced it.
+    /// A feature started in one chunk can land in another, and only the source chunk names the seed.
+    pub static CURRENT_CHUNK: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 
     /// Clusters the stage was asked to place.
     pub static CLUSTERS: AtomicUsize = AtomicUsize::new(0);
