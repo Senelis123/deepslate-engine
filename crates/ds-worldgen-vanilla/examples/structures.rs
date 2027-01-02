@@ -1261,6 +1261,19 @@ fn compare_chunks_with_features(
                             }
                         }
                     }
+                    if dungeon
+                        && (ours == "minecraft:spawner" || theirs == "minecraft:spawner")
+                        && ours != theirs
+                    {
+                        println!(
+                            "spawner {} {} {} ours {} game {}",
+                            piece_chunk_x * 16 + x,
+                            y,
+                            piece_chunk_z * 16 + z,
+                            ours,
+                            theirs
+                        );
+                    }
                     if dungeon && (is_dungeon_block(&theirs) || is_dungeon_block(&ours)) {
                         for name in [&ours, &theirs] {
                             if is_dungeon_block(name) {
