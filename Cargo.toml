@@ -6,6 +6,7 @@ members = [
     "crates/ds-chunk",
     "crates/ds-command",
     "crates/ds-core",
+    "crates/ds-entity",
     "crates/ds-harness",
     "crates/ds-item",
     "crates/ds-json",
