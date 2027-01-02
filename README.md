@@ -55,6 +55,9 @@ foundation every later phase builds on:
 | `ds-light` | sky and block light with incremental relighting, tested against a full recompute |
 | `ds-vanilla` | the game's own data reports: registries, block states and packet ids, with the counts checked in CI |
 | `ds-bench` | micro benchmarks that write a machine-readable `bench.json` |
+| `ds-tag` | the game's tags: named sets of blocks or items, with tags that name other tags resolved to a closure |
+| `ds-block` | the block state registry - 1311 blocks, 37,840 states, one dense id space - and the block tags |
+| `ds-item` | items, stacks, inventories and the crafting recipes, from the game's own reports and data pack |
 
 ```sh
 cargo test --workspace          # the test suite
