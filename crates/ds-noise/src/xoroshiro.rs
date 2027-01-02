@@ -163,8 +163,8 @@ impl WorldgenRandom {
             return value;
         }
         let (first, second, squared) = loop {
-            let first = 2.0 * self.next_double_for_gaussian() - 1.0;
-            let second = 2.0 * self.next_double_for_gaussian() - 1.0;
+            let first = 2.0 * self.next_double() - 1.0;
+            let second = 2.0 * self.next_double() - 1.0;
             let squared = first * first + second * second;
             if squared < 1.0 && squared != 0.0 {
                 break (first, second, squared);
@@ -173,17 +173,6 @@ impl WorldgenRandom {
         let factor = (-2.0 * squared.ln() / squared).sqrt();
         self.next_next_gaussian = Some(second * factor);
         first * factor
-    }
-
-    /// A double the way the generator itself makes one: one output, its top 53 bits.
-    ///
-    /// The gaussian is the one place the difference shows. `MarsagliaPolarGaussian.nextGaussian` draws with
-    /// `RandomSource.nextDouble()`, which for the xoroshiro source is `nextLong() >>> 11` scaled by 2^-53, and
-    /// not the legacy 26-and-27-bit split this type uses everywhere else. Measured on the 9-chunk set: drawing
-    /// the gaussian this way takes the whole-chunk match from 99.33% to 99.38% and the class match from 99.75%
-    /// to 99.77%, with the surface band unchanged at 99.70%.
-    fn next_double_for_gaussian(&mut self) -> f64 {
-        ((self.source.next_long() >> 11) as f64) * (1.0 / 9_007_199_254_740_992.0)
     }
 
     /// A value in `[0, 1)` with a float's precision.
