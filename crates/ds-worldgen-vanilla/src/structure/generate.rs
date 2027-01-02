@@ -29,6 +29,9 @@
 //!     carvers: &[],
 //!     place_structure: true,
 //!     place_beard: true,
+//!     place_mineshaft: true,
+//!     world_seed: 42,
+//!     mineshaft_biomes: &[],
 //! };
 //! let blocks = decoration.blocks((0, 0));
 //! assert_eq!(blocks.len(), 16 * 16 * 384);
@@ -108,6 +111,12 @@ pub struct Decoration<'a> {
     /// Whether the terrain is shaped by the beard of the starts within reach. Turned off on its own, it measures the
     /// beard's own contribution with the pieces still placed.
     pub place_beard: bool,
+    /// Whether the mineshaft stage runs, and the world seed and biomes its starts need.
+    pub place_mineshaft: bool,
+    /// The seed the mineshaft frequency draw is taken from.
+    pub world_seed: i64,
+    /// The biomes the game lets a mineshaft start in.
+    pub mineshaft_biomes: &'a [String],
 }
 
 impl Decoration<'_> {
@@ -166,6 +175,31 @@ impl Decoration<'_> {
                     if self.place_structure {
                         self.structures
                             .place(&mut world, &starts, &bbox, &mut random);
+                    }
+                    if self.place_mineshaft {
+                        // The game seeds a structure's placement random per chunk: the decoration seed plus the
+                        // structure's index inside its step plus ten thousand times the step.
+                        let centre = (neighbour.0 * 16 + 8, 0, neighbour.1 * 16 + 8);
+                        let biome = stages.biome_at(centre.0, centre.1, centre.2);
+                        let allowed = self.mineshaft_biomes.is_empty()
+                            || self.mineshaft_biomes.iter().any(|name| *name == biome);
+                        if allowed
+                            && let Some(mineshaft) =
+                                crate::structure::mineshaft::start_for(self.world_seed, neighbour)
+                        {
+                            let mut placement = ds_noise::legacy::LegacyRandom::new(0);
+                            placement.set_seed(
+                                self.features.decoration_seed_of(neighbour) + 1 + 10_000 * 3,
+                            );
+                            crate::structure::mineshaft::place_in_chunk(
+                                &mineshaft,
+                                neighbour,
+                                &mut world,
+                                &mut placement,
+                                min_y,
+                                max_y,
+                            );
+                        }
                     }
                 }
                 for z in 0..16_i32 {
@@ -236,6 +270,9 @@ pub struct Decorator {
     carvers: Vec<crate::carving::CarverEntry>,
     place_structure: bool,
     place_beard: bool,
+    place_mineshaft: bool,
+    world_seed: i64,
+    mineshaft_biomes: Vec<String>,
 }
 
 impl Decorator {
@@ -286,6 +323,9 @@ impl Decorator {
             carvers,
             place_structure: true,
             place_beard: true,
+            place_mineshaft: true,
+            world_seed: seed,
+            mineshaft_biomes: Vec::new(),
         })
     }
 
@@ -297,6 +337,16 @@ impl Decorator {
     /// Whether the beard shapes the terrain. Off on its own measures the beard with the pieces still placed.
     pub fn place_beard(&mut self, place: bool) {
         self.place_beard = place;
+    }
+
+    /// Whether the mineshaft stage runs at all, which is what makes a with-and-without pair comparable.
+    pub fn place_mineshaft(&mut self, place: bool) {
+        self.place_mineshaft = place;
+    }
+
+    /// The biomes the game lets a mineshaft start in, from the pack's own `has_structure/mineshaft` tag.
+    pub fn with_mineshaft_biomes(&mut self, biomes: Vec<String>) {
+        self.mineshaft_biomes = biomes;
     }
 
     /// The stages, for a harness that needs the terrain or the biomes on their own.
@@ -318,6 +368,9 @@ impl Decorator {
             carvers: &self.carvers,
             place_structure: self.place_structure,
             place_beard: self.place_beard,
+            place_mineshaft: self.place_mineshaft,
+            world_seed: self.world_seed,
+            mineshaft_biomes: &self.mineshaft_biomes,
         }
     }
 
@@ -333,6 +386,28 @@ impl Decorator {
 }
 
 /// The biomes trial chambers are allowed to sit in, read from the pack's own tag.
+pub fn mineshaft_biomes(pack: &std::path::Path) -> Vec<String> {
+    let path = pack
+        .parent()
+        .map_or_else(|| pack.to_path_buf(), std::path::Path::to_path_buf)
+        .join("tags/worldgen/biome/has_structure/mineshaft.json");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(value) = ds_json::parse(&text) else {
+        return Vec::new();
+    };
+    let Some(ds_json::Value::Array(list)) = value.get("values") else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|entry| match entry {
+            ds_json::Value::String(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 pub fn trial_chamber_biomes(pack: &std::path::Path) -> Vec<String> {
     let path = pack
         .parent()
