@@ -107,6 +107,21 @@ name = "ds-proto"
 version = "0.0.0"
 
 [[package]]
+name = "ds-redstone"
+version = "0.0.0"
+dependencies = [
+ "ds-json",
+]
+
+[[package]]
+name = "ds-redstone-oracle"
+version = "0.0.0"
+dependencies = [
+ "ds-json",
+ "ds-redstone",
+]
+
+[[package]]
 name = "ds-tag"
 version = "0.0.0"
 dependencies = [
