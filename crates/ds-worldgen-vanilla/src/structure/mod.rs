@@ -15,6 +15,7 @@ mod jigsaw;
 pub mod mineshaft;
 mod place;
 mod pool;
+pub mod stronghold;
 mod template;
 
 pub use jigsaw::{Piece, Start};
