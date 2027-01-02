@@ -1064,6 +1064,15 @@ fn compare_chunks_with_features(
                         chamber_total += 1;
                         if ours == theirs {
                             chamber_same += 1;
+                        } else if std::env::var("DS_STRUCT_DUMP").is_ok() {
+                            println!(
+                                "chamber diff {} {} {} ours {} game {}",
+                                piece_chunk_x * 16 + x,
+                                y,
+                                piece_chunk_z * 16 + z,
+                                ours,
+                                theirs
+                            );
                         }
                     }
                     let world_x = piece_chunk_x * 16 + x;
