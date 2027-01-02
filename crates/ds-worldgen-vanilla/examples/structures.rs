@@ -972,6 +972,17 @@ fn compare_chunks_with_features(
     )
     .expect("the decorator");
     decorator.place_structure(std::env::var("DS_STRUCT_NO_CHAMBER").is_err());
+    // The overworld's parameter list is built into the game, not the pack: without it every climate resolves to one
+    // biome, which costs the snow on every cold column and gives every biome the wrong feature list.
+    match std::env::var("DS_PARAMETERS") {
+        Ok(path) => {
+            decorator
+                .with_parameters(std::path::Path::new(&path))
+                .expect("the parameter list");
+            println!("biomes: parameters from {path}");
+        }
+        Err(_) => println!("biomes: no parameter list, every climate resolves to one biome"),
+    }
     let stages = decorator.stages();
     let structures = decorator.structures();
     let min_y = stages.min_y();
