@@ -541,6 +541,14 @@ impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
         } else {
             fluid_level(y, lowest, (self.floodedness)(x, y, z), has_fluid)
         };
+        if std::env::var("DS_AQUIFER_VERBOSE").is_ok() && (-58..=-50).contains(&y) {
+            println!(
+                "CELL {x} {y} {z} lowest {lowest} adjusted {} floodedness {:.4} has_fluid {has_fluid} wet {wet:.4} damp {damp:.4} global {:?}",
+                adjust_surface_level(lowest),
+                (self.floodedness)(x, y, z),
+                global.level
+            );
+        }
         if wet > 0.0 {
             return global.level;
         }
@@ -633,6 +641,22 @@ impl<'a, F: FnMut(i32, i32) -> i32> Aquifer<'a, F> {
         let first = self.cell_of(slots[0]);
         let second = self.cell_of(slots[1]);
         let similarity_first = similarity(nearest[0], nearest[1]);
+        // One position, asked for by name: the whole decision in one line, which is what a side-by-side against
+        // the game's own aquifer needs.
+        if let Ok(text) = std::env::var("DS_AQUIFER_AT") {
+            let mut parts = text.split(',').map(|value| value.trim().parse::<i32>());
+            if matches!((parts.next(), parts.next(), parts.next()), (Some(Ok(a)), Some(Ok(b)), Some(Ok(c))) if (a, b, c) == (x, y, z))
+            {
+                println!(
+                    "AQUIFER {x} {y} {z} density {density:.4} global {:?} first {:?} level {} second {:?} level {} similarity {similarity_first:.4} cells {nearest:?}",
+                    self.global.at(y),
+                    first.fluid,
+                    first.level,
+                    second.fluid,
+                    second.level
+                );
+            }
+        }
         let result = Substance::of(first.at(y));
         if similarity_first <= 0.0 {
             self.schedule_fluid_update =
