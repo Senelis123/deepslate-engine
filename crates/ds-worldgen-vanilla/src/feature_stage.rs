@@ -1880,10 +1880,18 @@ impl FeatureStage {
         let radius_z = i32::try_from(random.next_int(2)).unwrap_or(0) + 2;
         let (x0, x1) = (-radius_x - 1, radius_x + 1);
         let (z0, z1) = (-radius_z - 1, radius_z + 1);
+        // The game asks `BlockState.isSolid()`, which is false for air, fluids and anything without a full
+        // collision shape. `stops_motion` alone answers true for air, so a room could be built in open sky: that
+        // is where a spurious dungeon comes from.
         let solid = |world: &W, x: i32, y: i32, z: i32| {
-            world
-                .state(x, y, z)
-                .is_some_and(|state| stops_motion(state.name()))
+            world.state(x, y, z).is_some_and(|state| {
+                let name = state.name();
+                stops_motion(name)
+                    && !matches!(
+                        name,
+                        "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                    )
+            })
         };
         let empty = |world: &W, x: i32, y: i32, z: i32| {
             world.state(x, y, z).is_none_or(|state| {
