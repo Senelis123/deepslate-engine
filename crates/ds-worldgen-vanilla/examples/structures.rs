@@ -732,16 +732,23 @@ fn compare_chunks(
         valid_biomes,
     )
     .expect("the structure stage");
-    let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
-        .iter()
-        .map(|name| {
-            let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
-                .expect("a carver config");
-            let value = ds_json::parse(&text).expect("valid json");
-            let config = parse_config(&value).expect("a readable carver config");
-            (config.probability, CarverGeometry::from(&config))
-        })
-        .collect();
+    let carvers: Vec<ds_worldgen_vanilla::carving::CarverEntry> =
+        ["cave", "cave_extra_underground"]
+            .iter()
+            .map(|name| {
+                let text =
+                    std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+                        .expect("a carver config");
+                let value = ds_json::parse(&text).expect("valid json");
+                let config = parse_config(&value).expect("a readable carver config");
+                ds_worldgen_vanilla::carving::CarverEntry {
+                    probability: config.probability,
+                    kind: ds_worldgen_vanilla::carving::CarverKind::Cave(CarverGeometry::from(
+                        &config,
+                    )),
+                }
+            })
+            .collect();
     let bytes = std::fs::read(region).expect("the region file");
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
     let mut decoded: BTreeMap<(i32, i32), Vec<ds_chunk::Section>> = BTreeMap::new();
@@ -782,7 +789,7 @@ fn compare_chunks(
         let Some(sections) = decoded.get(&(piece_chunk_x, piece_chunk_z)) else {
             continue;
         };
-        let (mask, _) = stages.mask((piece_chunk_x, piece_chunk_z), &carvers);
+        let (mask, _) = stages.mask_with((piece_chunk_x, piece_chunk_z), &carvers);
         // The stage keeps the assembled starts, so a run over many chunks pays for each structure once.
         let starts: Vec<std::rc::Rc<Start>> = stage
             .starts_near([piece_chunk_x, piece_chunk_z], &|_, _, _| {
@@ -938,16 +945,23 @@ fn compare_chunks_with_features(
     let order_path = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| {
         concat!(env!("CARGO_MANIFEST_DIR"), "/data/feature_order_26.4.1.txt").to_owned()
     });
-    let carvers: Vec<(f32, CarverGeometry)> = ["cave", "cave_extra_underground"]
-        .iter()
-        .map(|name| {
-            let text = std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
-                .expect("a carver config");
-            let value = ds_json::parse(&text).expect("valid json");
-            let config = parse_config(&value).expect("a readable carver config");
-            (config.probability, CarverGeometry::from(&config))
-        })
-        .collect();
+    let carvers: Vec<ds_worldgen_vanilla::carving::CarverEntry> =
+        ["cave", "cave_extra_underground"]
+            .iter()
+            .map(|name| {
+                let text =
+                    std::fs::read_to_string(pack.join("carver").join(format!("{name}.json")))
+                        .expect("a carver config");
+                let value = ds_json::parse(&text).expect("valid json");
+                let config = parse_config(&value).expect("a readable carver config");
+                ds_worldgen_vanilla::carving::CarverEntry {
+                    probability: config.probability,
+                    kind: ds_worldgen_vanilla::carving::CarverKind::Cave(CarverGeometry::from(
+                        &config,
+                    )),
+                }
+            })
+            .collect();
     // The engine's own entry point: every stage the decoration needs, loaded once.
     let mut decorator = Decorator::load(
         pack,

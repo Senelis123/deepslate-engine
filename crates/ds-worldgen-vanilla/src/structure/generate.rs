@@ -39,7 +39,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::block_state::BlockState;
-use crate::carving::CarverGeometry;
 use crate::feature_stage::{ChunkWorld, FeatureStage, World};
 use crate::generate::VanillaStages;
 use crate::structure::{BBox, Start, StructureStage};
@@ -101,8 +100,8 @@ pub struct Decoration<'a> {
     pub features: &'a FeatureStage,
     /// The structures, with their starts assembled once and kept.
     pub structures: &'a StructureStage,
-    /// The two cave carvers the overworld's biomes list, in the order the game draws them.
-    pub carvers: &'a [(f32, CarverGeometry)],
+    /// Every carver the overworld's biomes list, in the order the game draws them.
+    pub carvers: &'a [crate::carving::CarverEntry],
     /// Whether the structure is placed at all, which is what makes a with-and-without pair comparable.
     pub place_structure: bool,
 }
@@ -136,7 +135,7 @@ impl Decoration<'_> {
         for dz in -1..=1 {
             for dx in -1..=1 {
                 let neighbour = (chunk.0 + dx, chunk.1 + dz);
-                let (mask, _) = stages.mask(neighbour, self.carvers);
+                let (mask, _) = stages.mask_with(neighbour, self.carvers);
                 let starts = starts_near(neighbour);
                 let beard = if self.place_structure {
                     self.structures.beard(&starts, [neighbour.0, neighbour.1])
@@ -230,7 +229,7 @@ pub struct Decorator {
     stages: VanillaStages,
     features: FeatureStage,
     structures: StructureStage,
-    carvers: Vec<(f32, CarverGeometry)>,
+    carvers: Vec<crate::carving::CarverEntry>,
     place_structure: bool,
 }
 
@@ -241,7 +240,7 @@ impl Decorator {
     pub fn load(
         pack: &std::path::Path,
         seed: i64,
-        carvers: Vec<(f32, CarverGeometry)>,
+        carvers: Vec<crate::carving::CarverEntry>,
         feature_order: Option<&std::path::Path>,
         valid_biomes: Vec<String>,
     ) -> Result<Self, String> {

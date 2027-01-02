@@ -264,6 +264,21 @@ fn main() {
             })
             .collect();
 
+    // The engine's own decoration path, when asked for: terrain with the structures' beards, the pieces, the
+    // features over the neighbourhood and the carvers, all in the game's order.
+    let decorator = std::env::var("DS_DECORATE").ok().map(|_| {
+        let order = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| order_path.clone());
+        let mut decorator = ds_worldgen_vanilla::structure::generate::Decorator::load(
+            &pack,
+            world_seed,
+            carvers.clone(),
+            Some(std::path::Path::new(&order)),
+            ds_worldgen_vanilla::structure::generate::trial_chamber_biomes(&pack),
+        )
+        .expect("the decorator");
+        decorator.place_structure(std::env::var("DS_NO_STRUCTURE").is_err());
+        decorator
+    });
     let bytes = std::fs::read(&region).expect("the region file");
     let raw = ds_trace::read_region(&bytes).expect("a readable region");
     let mut whole = (0_usize, 0_usize);
@@ -671,6 +686,9 @@ fn main() {
                     }
                 }
             }
+        }
+        if let Some(decorator) = &decorator {
+            decorator.blocks_into((chunk_x, chunk_z), &mut blocks);
         }
         if std::env::var("DS_DRIPSTONE_CHUNK")
             .is_ok_and(|wanted| wanted == format!("{chunk_x},{chunk_z}"))
