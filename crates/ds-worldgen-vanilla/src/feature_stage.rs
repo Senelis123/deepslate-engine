@@ -16,8 +16,8 @@ use std::path::Path;
 
 use crate::feature::{
     BiomeFeatures, BlockPredicate, Count, Feature, Foliage, HeightProvider, HeightmapKind,
-    IntProvider, Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Tags, Tree, is_ore,
-    parse_configured,
+    IntProvider, Modifier, Ore, PlacedFeature, Speleothem, SpeleothemCluster, Spring, Tags, Tree,
+    is_ore, parse_configured,
 };
 use crate::provider::AnchorContext;
 use ds_noise::legacy::LegacyRandom;
@@ -375,9 +375,18 @@ impl FeatureStage {
             }
             // A placed feature whose placement this stage cannot read is skipped, not fatal: the modifier it asks
             // for is work not being done, and failing here would stop a run for a feature that places nothing.
-            let Ok(parsed) = PlacedFeature::parse(value) else {
-                continue;
+            let parsed = match PlacedFeature::parse(value) {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    if std::env::var("DS_SPRING").is_ok() && name.contains("spring") {
+                        println!("SPRING skip {name}: {error}");
+                    }
+                    continue;
+                }
             };
+            if std::env::var("DS_SPRING").is_ok() && name.contains("spring") {
+                println!("SPRING loaded {name} -> {feature}");
+            }
             wanted.insert(feature.to_owned());
             placed.insert(name.clone(), parsed);
         }
@@ -653,6 +662,20 @@ impl FeatureStage {
             min_y: self.min_y,
             max_y: self.max_y,
         };
+        if std::env::var("DS_SPRING").is_ok() {
+            let springs: Vec<(usize, &String)> = steps
+                .steps
+                .iter()
+                .enumerate()
+                .flat_map(|(index, step)| step.iter().map(move |id| (index, id)))
+                .filter(|(_, id)| id.contains("spring"))
+                .collect();
+            println!(
+                "SPRING steps {} chunk {chunk:?} springs {:?}",
+                steps.steps.len(),
+                springs
+            );
+        }
         let decoration_seed = self.decoration_seed(chunk);
         // The position a feature starts from is the chunk's origin, at the bottom of the world.
         let origin = (chunk.0 * 16, self.min_y, chunk.1 * 16);
@@ -820,6 +843,9 @@ impl FeatureStage {
                 Feature::MonsterRoom(_) => {
                     Self::place_monster_room(position, world, random);
                 }
+                Feature::Spring(spring) => {
+                    Self::place_spring(spring, position, world);
+                }
                 Feature::Tree(tree) => {
                     if std::env::var("DS_TREE_COUNT").is_ok() {
                         let mut counted = Counted {
@@ -848,6 +874,9 @@ impl FeatureStage {
                         }
                         Feature::SpeleothemCluster(cluster) => {
                             self.place_speleothem_cluster(cluster, found, world, random);
+                        }
+                        Feature::Spring(spring) => {
+                            Self::place_spring(spring, found, world);
                         }
                         Feature::Selector(_)
                         | Feature::RandomSelector { .. }
@@ -891,7 +920,13 @@ impl FeatureStage {
         depth: usize,
     ) {
         let debug = std::env::var("DS_TREE_DEBUG").is_ok();
+        if std::env::var("DS_SPRING").is_ok() && id.contains("spring") {
+            println!("SPRING apply {id} at {position:?}");
+        }
         let Some(placed) = self.placed.get(id) else {
+            if std::env::var("DS_SPRING").is_ok() && id.contains("spring") {
+                println!("SPRING apply {id}: not in placed map");
+            }
             if debug {
                 println!("  nested {id}: no placed feature");
             }
@@ -1871,6 +1906,69 @@ impl FeatureStage {
     /// The room is the game's own shape - a radius of two or three in x and z, five blocks tall - and it is only
     /// built where the rock above and below is solid and its walls hold between one and five open cells. The
     /// interior is air, which is why a dungeon reads as cave volume in a block comparison.
+    /// A spring: one fluid block, placed only where the rock around the position has the shape the pack asks
+    /// for. The game reads `requires_block_below` as true, `rock_count` as 4 and `hole_count` as 1 when the pack
+    /// leaves them out, which every spring in the 26.4 pack does.
+    fn place_spring<W: World>(spring: &Spring, position: Position, world: &mut W) {
+        let (x, y, z) = position;
+        if std::env::var("DS_SPRING").is_ok() {
+            println!("SPRING attempt at {position:?}");
+        }
+        let rock = |world: &W, x: i32, y: i32, z: i32| {
+            world.state(x, y, z).is_some_and(|state| {
+                spring
+                    .valid_blocks
+                    .iter()
+                    .any(|block| block == state.name())
+            })
+        };
+        let empty = |world: &W, x: i32, y: i32, z: i32| {
+            world.state(x, y, z).is_none_or(|state| {
+                matches!(
+                    state.name(),
+                    "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                )
+            })
+        };
+        if !rock(world, x, y + 1, z) {
+            return;
+        }
+        if spring.requires_block_below && !rock(world, x, y - 1, z) {
+            return;
+        }
+        // The position itself has to be air or rock: the game refuses a spring inside anything else.
+        if world.state(x, y, z).is_some_and(|state| {
+            !matches!(
+                state.name(),
+                "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+            ) && !spring
+                .valid_blocks
+                .iter()
+                .any(|block| block == state.name())
+        }) {
+            return;
+        }
+        let neighbours = [
+            (x - 1, y, z),
+            (x + 1, y, z),
+            (x, y, z - 1),
+            (x, y, z + 1),
+            (x, y - 1, z),
+        ];
+        let rocks = neighbours
+            .iter()
+            .filter(|(nx, ny, nz)| rock(world, *nx, *ny, *nz))
+            .count() as i32;
+        let holes = neighbours
+            .iter()
+            .filter(|(nx, ny, nz)| empty(world, *nx, *ny, *nz))
+            .count() as i32;
+        if rocks != spring.rock_count || holes != spring.hole_count {
+            return;
+        }
+        world.set(x, y, z, &spring.state);
+    }
+
     fn place_monster_room<W: World, R: Draw>(origin: Position, world: &mut W, random: &mut R) {
         if std::env::var("DS_ROOM_COUNT").is_ok() {
             println!("ROOM attempt at {origin:?}");

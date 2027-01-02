@@ -87,6 +87,8 @@ fn main() {
     let mut levels = SurfaceLevels::new(|x: i32, z: i32| {
         eval(&surface, f64::from(x), 0.0, f64::from(z), &noises).floor() as i32
     });
+    let surface_probe =
+        compile(&node(aquifers, "surface_level"), &functions, &noises).expect("surface");
     let mut aquifer = Aquifer::new(
         &mut levels,
         GlobalFluid::overworld(settings.sea_level),
@@ -113,6 +115,13 @@ fn main() {
             Fluid::Water => "water",
             Fluid::Lava => "lava",
         };
-        println!("cell {x} {y} {z} {} {fluid}", status.level);
+        println!(
+            "cell {x} {y} {z} {} {fluid} surface {:.1} flooded {:.6} spread {:.6} barrier {:.6}",
+            status.level,
+            eval(&surface_probe, f64::from(x), 0.0, f64::from(z), &noises),
+            floodedness(x, y, z),
+            spread(x, y, z),
+            barrier(x, y, z)
+        );
     }
 }

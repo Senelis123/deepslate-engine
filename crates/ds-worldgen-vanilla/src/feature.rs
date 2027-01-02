@@ -722,7 +722,8 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
         | "minecraft:simple_random_selector"
-        | "minecraft:monster_room" => true,
+        | "minecraft:monster_room"
+        | "minecraft:spring_feature" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The tree
         // is complete and its position count is exact (ten delivered in chunk (8,4), which is what the count
         // draws), and no index from 30 to 45 puts it above the baseline, so what is wrong is not the count, the
@@ -933,6 +934,8 @@ pub enum Feature {
     Tree(Tree),
     /// A dungeon: a small cobblestone room with air inside and a spawner at its centre, `minecraft:monster_room`.
     MonsterRoom(MonsterRoom),
+    /// A spring: `minecraft:spring_feature`, one fluid block placed where the rock around it fits the shape.
+    Spring(Spring),
     /// A weighted choice among placed features: `minecraft:random_selector`, which is how the trees are chosen.
     /// The entries name *placed* features, so placing one re-enters the placement layer.
     RandomSelector {
@@ -946,6 +949,77 @@ pub enum Feature {
 /// A dungeon's configuration, which the pack writes as nothing at all: `minecraft:monster_room` takes no settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonsterRoom;
+
+/// A spring: `minecraft:spring_feature`. One fluid block, placed only where the rock around the position has the
+/// shape the pack asks for: the block above it is rock, and of the five neighbours (the four sides and below)
+/// exactly `rock_count` are rock and `hole_count` are empty.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Spring {
+    /// The fluid block written, as the pack writes it.
+    pub state: crate::block_state::BlockState,
+    /// Whether the block below also has to be rock. The pack leaves this out and the game reads it as true.
+    pub requires_block_below: bool,
+    /// How many of the five neighbours must be rock.
+    pub rock_count: i32,
+    /// How many of the five neighbours must be empty.
+    pub hole_count: i32,
+    /// The blocks that count as rock.
+    pub valid_blocks: Vec<String>,
+}
+
+impl Spring {
+    /// Read a spring from the pack's json.
+    ///
+    /// # Errors
+    ///
+    /// Returns the field that would not read.
+    pub fn parse(value: &ds_json::Value) -> Result<Self, String> {
+        let state = value
+            .get("state")
+            .ok_or_else(|| "a spring has no state".to_owned())?;
+        let id = state
+            .get("id")
+            .and_then(ds_json::Value::as_str)
+            .ok_or_else(|| "a spring state has no id".to_owned())?;
+        let mut block = crate::block_state::BlockState::new(id);
+        if let Some(properties) = state.get("properties").and_then(ds_json::Value::as_object) {
+            for (key, property) in properties {
+                let text = property
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| property.as_i64().map(|number| number.to_string()))
+                    .or_else(|| property.as_bool().map(|flag| flag.to_string()))
+                    .unwrap_or_default();
+                block = block.with(key.clone(), text);
+            }
+        }
+        // The pack writes `valid_blocks` three ways: one id, a list of ids, or a tag written `#minecraft:...`.
+        let valid_blocks = match value.get("valid_blocks") {
+            Some(ds_json::Value::String(only)) => vec![only.clone()],
+            Some(ds_json::Value::Array(entries)) => entries
+                .iter()
+                .filter_map(|entry| entry.as_str().map(str::to_owned))
+                .collect(),
+            _ => return Err("a spring has no valid_blocks".to_owned()),
+        };
+        Ok(Self {
+            state: block,
+            requires_block_below: value
+                .get("requires_block_below")
+                .and_then(ds_json::Value::as_bool)
+                .unwrap_or(true),
+            rock_count: value
+                .get("rock_count")
+                .and_then(ds_json::Value::as_i64)
+                .unwrap_or(4) as i32,
+            hole_count: value
+                .get("hole_count")
+                .and_then(ds_json::Value::as_i64)
+                .unwrap_or(1) as i32,
+            valid_blocks,
+        })
+    }
+}
 
 /// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
 #[derive(Debug, Clone)]
@@ -1281,6 +1355,7 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
     match kind {
         "minecraft:ore" => Ok(vec![Feature::Ore(Ore::parse(value)?)]),
         "minecraft:monster_room" => Ok(vec![Feature::MonsterRoom(MonsterRoom)]),
+        "minecraft:spring_feature" => Ok(vec![Feature::Spring(Spring::parse(value)?)]),
         "minecraft:speleothem" => Ok(vec![Feature::Speleothem(Speleothem::parse(value)?)]),
         "minecraft:speleothem_cluster" => Ok(vec![Feature::SpeleothemCluster(
             SpeleothemCluster::parse(value)?,
