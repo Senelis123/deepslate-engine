@@ -1299,6 +1299,13 @@ impl FeatureStage {
             );
             floor = Some(floor_y - 1);
         }
+        // The game's `getMaxHeightForThisColumn`, with the default placement mode: the room between the ceiling
+        // and the floor caps the height, so a column in a crack grows short instead of tall. The floor here is
+        // the one the pool may have moved down, which is the one the game reads after its own pool step.
+        let max_height = match (ceiling, floor) {
+            (Some(ceiling_y), Some(floor_y)) => cluster_height.min(ceiling_y - floor_y),
+            _ => cluster_height,
+        };
         // Both coins are drawn whether or not there is anything to grow them from, so the stream stays aligned.
         let want_stalactite = random.next_double() < chance;
         let mut stalactite = 0;
@@ -1308,10 +1315,6 @@ impl FeatureStage {
         {
             let thickness = cluster.speleothem_block_layer_thickness.sample(random);
             self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
-            // The column's own height does not cap the draw: `getMaxHeightForThisColumn` only clamps to the
-            // column when the placement mode is not `floor_and_ceiling`, and the pack's mode is the default one.
-            // The room in front of the column caps it later, in `available_height`.
-            let max_height = cluster_height;
             if max_height <= 1 {
                 cluster_stats::bump(&cluster_stats::TIGHT);
             }
@@ -1336,7 +1339,7 @@ impl FeatureStage {
                 );
                 (stalactite + difference).max(0)
             } else {
-                cluster.height_of_column(random, dx, dz, density, cluster_height)
+                cluster.height_of_column(random, dx, dz, density, max_height)
             };
         }
         // When the two speleothems would meet, the game picks the seam with one int and splits the room between
