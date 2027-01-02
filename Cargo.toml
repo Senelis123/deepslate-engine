@@ -16,6 +16,8 @@ members = [
     "crates/ds-chunk",
     "crates/ds-parity",
     "crates/ds-bench",
+    "crates/ds-redstone",
+    "crates/ds-redstone-oracle",
     "crates/ds-tag",
     "crates/ds-block",
     "crates/ds-item",
