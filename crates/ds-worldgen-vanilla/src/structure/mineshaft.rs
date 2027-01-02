@@ -382,6 +382,7 @@ impl Builder {
     }
 
     /// The piece's own `addChildren`.
+    #[allow(clippy::too_many_lines)]
     fn add_children(&mut self, index: usize, random: &mut LegacyRandom) {
         let piece = self.pieces[index].clone();
         let depth = piece.depth;
