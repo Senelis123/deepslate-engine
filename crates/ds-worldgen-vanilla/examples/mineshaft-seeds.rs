@@ -12,7 +12,10 @@
 use ds_noise::legacy::LegacyRandom;
 
 /// A world the pieces can write into: a map of the blocks written so far.
-struct MapWorld<'a>(&'a mut std::collections::BTreeMap<(i32, i32, i32), String>);
+struct MapWorld<'a> {
+    blocks: &'a mut std::collections::BTreeMap<(i32, i32, i32), String>,
+    written: &'a mut std::collections::BTreeMap<(i32, i32, i32), String>,
+}
 
 impl ds_worldgen_vanilla::feature_stage::World for MapWorld<'_> {
     fn state(
@@ -21,7 +24,7 @@ impl ds_worldgen_vanilla::feature_stage::World for MapWorld<'_> {
         y: i32,
         z: i32,
     ) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
-        self.0
+        self.blocks
             .get(&(x, y, z))
             .map(ds_worldgen_vanilla::block_state::BlockState::new)
     }
@@ -33,11 +36,16 @@ impl ds_worldgen_vanilla::feature_stage::World for MapWorld<'_> {
         z: i32,
         state: &ds_worldgen_vanilla::block_state::BlockState,
     ) {
-        self.0.insert((x, y, z), state.name().to_owned());
+        self.blocks.insert((x, y, z), state.name().to_owned());
+        self.written.insert((x, y, z), state.name().to_owned());
     }
 
-    fn top(&self, _x: i32, _z: i32) -> Option<i32> {
-        None
+    fn top(&self, x: i32, z: i32) -> Option<i32> {
+        self.blocks
+            .keys()
+            .filter(|(bx, _, bz)| *bx == x && *bz == z)
+            .map(|(_, by, _)| *by)
+            .max()
     }
 }
 
@@ -203,16 +211,90 @@ fn main() {
                     bbox.max_z
                 );
             }
+            // The world the pieces are written into starts as the game's own chunk, so the placement reads the
+            // same neighbours and the same heightmap the game's did.
             let mut world: std::collections::BTreeMap<(i32, i32, i32), String> =
                 std::collections::BTreeMap::new();
+            for section in &sections {
+                for y in 0..16 {
+                    for z in 0..16 {
+                        for x in 0..16 {
+                            let name = section.name_at(x, y, z);
+                            // The chunk holds the game's own mineshaft. Reading it back as input would make the
+                            // placement skip what it has already written, so the mineshaft's own materials are
+                            // taken out first: what is left is the ground the pieces were placed into.
+                            let mineshaft_material = matches!(
+                                name,
+                                "minecraft:oak_planks"
+                                    | "minecraft:oak_log"
+                                    | "minecraft:oak_fence"
+                                    | "minecraft:dark_oak_planks"
+                                    | "minecraft:dark_oak_log"
+                                    | "minecraft:dark_oak_fence"
+                                    | "minecraft:rail"
+                                    | "minecraft:cobweb"
+                                    | "minecraft:chest"
+                                    | "minecraft:spawner"
+                                    | "minecraft:iron_chain"
+                            );
+                            if name != "minecraft:air" && !mineshaft_material {
+                                world.insert(
+                                    (
+                                        chunk_x * 16 + x,
+                                        i32::from(section.y) * 16 + y,
+                                        chunk_z * 16 + z,
+                                    ),
+                                    name.to_owned(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
 
+            // The game seeds the placement random per chunk with setFeatureSeed(decorationSeed, index, step):
+            // the decoration seed plus the structure's place in its step plus ten thousand times the step.
+            let mut decoration = ds_noise::xoroshiro::WorldgenRandom::new(seed);
+            let first = decoration.next_long() | 1;
+            let second = decoration.next_long() | 1;
+            let decoration_seed =
+                (i64::from(chunk_x) * 16 * first + i64::from(chunk_z) * 16 * second) ^ seed;
+            let index: i64 = std::env::var("DS_MINESHAFT_INDEX")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+            let step: i64 = std::env::var("DS_MINESHAFT_STEP")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(3);
             let mut random = LegacyRandom::new(0);
-            random.set_large_feature_seed(seed, chunk_x, chunk_z);
+            random.set_seed(decoration_seed + index + 10_000 * step);
+            let chunk_box = ds_worldgen_vanilla::structure::BBox {
+                min_x: chunk_x * 16,
+                min_y: -64,
+                min_z: chunk_z * 16,
+                max_x: chunk_x * 16 + 15,
+                max_y: 319,
+                max_z: chunk_z * 16 + 15,
+            };
+            for mineshaft in &mineshafts {
+                let inside = mineshaft
+                    .pieces
+                    .iter()
+                    .filter(|piece| piece.bbox.intersects(&chunk_box))
+                    .count();
+                println!("  pieces reaching this chunk: {inside}");
+            }
+            let mut written: std::collections::BTreeMap<(i32, i32, i32), String> =
+                std::collections::BTreeMap::new();
             for mineshaft in &mineshafts {
                 ds_worldgen_vanilla::structure::mineshaft::place_in_chunk(
                     mineshaft,
                     (chunk_x, chunk_z),
-                    &mut MapWorld(&mut world),
+                    &mut MapWorld {
+                        blocks: &mut world,
+                        written: &mut written,
+                    },
                     &mut random,
                     -64,
                     320,
@@ -220,7 +302,7 @@ fn main() {
             }
             let mut pairs: std::collections::BTreeMap<(String, String), usize> =
                 std::collections::BTreeMap::new();
-            for ((x, y, z), ours) in &world {
+            for ((x, y, z), ours) in &written {
                 let theirs = sections
                     .iter()
                     .find(|section| i32::from(section.y) == y >> 4)
@@ -232,8 +314,83 @@ fn main() {
             }
             println!(
                 "wrote {} blocks in chunk ({chunk_x},{chunk_z})",
-                world.len()
+                written.len()
             );
+            if std::env::var("DS_MINESHAFT_DEBUG").is_ok() {
+                // Where the game keeps its mineshaft parts in this chunk, and whether we wrote there.
+                let mut theirs: std::collections::BTreeMap<String, Vec<(i32, i32, i32)>> =
+                    std::collections::BTreeMap::new();
+                for section in &sections {
+                    for y in 0..16 {
+                        for z in 0..16 {
+                            for x in 0..16 {
+                                let name = section.name_at(x, y, z);
+                                if matches!(
+                                    name,
+                                    "minecraft:oak_planks"
+                                        | "minecraft:oak_fence"
+                                        | "minecraft:rail"
+                                        | "minecraft:cobweb"
+                                        | "minecraft:chest"
+                                        | "minecraft:spawner"
+                                ) {
+                                    theirs.entry(name.to_owned()).or_default().push((
+                                        chunk_x * 16 + x,
+                                        i32::from(section.y) * 16 + y,
+                                        chunk_z * 16 + z,
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                for (name, positions) in &theirs {
+                    let hit = positions
+                        .iter()
+                        .filter(|position| written.get(*position).is_some_and(|ours| ours == name))
+                        .count();
+                    println!(
+                        "  game {name}: {} blocks, {hit} of them written by us",
+                        positions.len()
+                    );
+                    let sample: Vec<String> = positions
+                        .iter()
+                        .take(6)
+                        .map(|(x, y, z)| format!("({x},{y},{z})"))
+                        .collect();
+                    println!("    first: {}", sample.join(" "));
+                }
+                let mut ours_extra: std::collections::BTreeMap<String, usize> =
+                    std::collections::BTreeMap::new();
+                for ((x, y, z), name) in &written {
+                    let theirs_here = sections
+                        .iter()
+                        .find(|section| i32::from(section.y) == y >> 4)
+                        .map_or("?", |section| section.name_at(x & 15, y & 15, z & 15));
+                    if theirs_here != name {
+                        *ours_extra
+                            .entry(format!("{name} over {theirs_here}"))
+                            .or_default() += 1;
+                    }
+                }
+                let mut our_parts: Vec<String> = written
+                    .iter()
+                    .filter(|(_, name)| {
+                        matches!(
+                            name.as_str(),
+                            "minecraft:oak_planks" | "minecraft:oak_fence" | "minecraft:rail"
+                        )
+                    })
+                    .map(|((x, y, z), name)| {
+                        format!("({x},{y},{z}) {}", name.trim_start_matches("minecraft:"))
+                    })
+                    .collect();
+                our_parts.sort();
+                println!("  ours parts: {}", our_parts.join(" "));
+                for (pair, count) in &ours_extra {
+                    println!("  ours {pair}: {count}");
+                }
+            }
             {
                 let mut counts: std::collections::BTreeMap<String, usize> =
                     std::collections::BTreeMap::new();
@@ -293,8 +450,23 @@ fn main() {
     let mut passing = Vec::new();
     for chunk_x in -radius..=radius {
         for chunk_z in -radius..=radius {
+            // The game seeds the placement random per chunk with setFeatureSeed(decorationSeed, index, step):
+            // the decoration seed plus the structure's place in its step plus ten thousand times the step.
+            let mut decoration = ds_noise::xoroshiro::WorldgenRandom::new(seed);
+            let first = decoration.next_long() | 1;
+            let second = decoration.next_long() | 1;
+            let decoration_seed =
+                (i64::from(chunk_x) * 16 * first + i64::from(chunk_z) * 16 * second) ^ seed;
+            let index: i64 = std::env::var("DS_MINESHAFT_INDEX")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(0);
+            let step: i64 = std::env::var("DS_MINESHAFT_STEP")
+                .ok()
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(3);
             let mut random = LegacyRandom::new(0);
-            random.set_large_feature_seed(seed, chunk_x, chunk_z);
+            random.set_seed(decoration_seed + index + 10_000 * step);
             if random.next_double() < FREQUENCY {
                 passing.push((chunk_x, chunk_z));
             }

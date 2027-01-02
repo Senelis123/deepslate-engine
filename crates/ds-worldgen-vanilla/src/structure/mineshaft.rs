@@ -977,6 +977,7 @@ fn is_in_invalid_location<W: crate::feature_stage::World>(
 }
 
 /// Write every piece that reaches a chunk, the way `StructureStart.placeInChunk` does.
+#[allow(clippy::too_many_lines)]
 pub fn place_in_chunk<W: crate::feature_stage::World>(
     mineshaft: &Mineshaft,
     chunk: (i32, i32),
@@ -997,7 +998,15 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
         if !piece.bbox.intersects(&chunk_bbox) {
             continue;
         }
-        if is_in_invalid_location(world, piece, &chunk_bbox) {
+        if std::env::var("DS_MINESHAFT_NO_INVALID").is_err()
+            && is_in_invalid_location(world, piece, &chunk_bbox)
+        {
+            if std::env::var("DS_MINESHAFT_TRACE").is_ok() {
+                eprintln!(
+                    "  skipped {:?} {:?} invalid location",
+                    piece.kind, piece.bbox
+                );
+            }
             continue;
         }
         let mut placer = Placer {
@@ -1061,7 +1070,516 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
                     );
                 }
             }
-            _ => {}
+            Kind::Corridor => {
+                let length = piece.sections * 5 - 1;
+                placer.generate_box(
+                    0,
+                    0,
+                    0,
+                    2,
+                    1,
+                    length,
+                    "minecraft:cave_air",
+                    "minecraft:cave_air",
+                );
+                placer.generate_maybe_box(
+                    0.8,
+                    0,
+                    2,
+                    0,
+                    2,
+                    2,
+                    length,
+                    "minecraft:cave_air",
+                    "minecraft:cave_air",
+                    false,
+                );
+                if piece.spider_corridor {
+                    placer.generate_maybe_box(
+                        0.6,
+                        0,
+                        0,
+                        0,
+                        2,
+                        1,
+                        length,
+                        "minecraft:cobweb",
+                        "minecraft:cave_air",
+                        true,
+                    );
+                }
+                let mut has_placed_spider = false;
+                for section in 0..piece.sections {
+                    let z = 2 + section * 5;
+                    placer.place_support(0, 0, z, 2, 2);
+                    placer.maybe_place_cobweb(0.1, 0, 2, z - 1);
+                    placer.maybe_place_cobweb(0.1, 2, 2, z - 1);
+                    placer.maybe_place_cobweb(0.1, 0, 2, z + 1);
+                    placer.maybe_place_cobweb(0.1, 2, 2, z + 1);
+                    placer.maybe_place_cobweb(0.05, 0, 2, z - 2);
+                    placer.maybe_place_cobweb(0.05, 2, 2, z - 2);
+                    placer.maybe_place_cobweb(0.05, 0, 2, z + 2);
+                    placer.maybe_place_cobweb(0.05, 2, 2, z + 2);
+                    if placer.random.next_int_bounded(100) == 0 {
+                        placer.create_chest(2, 0, z - 1);
+                    }
+                    if placer.random.next_int_bounded(100) == 0 {
+                        placer.create_chest(0, 0, z + 1);
+                    }
+                    if piece.spider_corridor && !has_placed_spider {
+                        let new_z = z - 1 + placer.random.next_int_bounded(3);
+                        let pos = placer.world_pos(1, 0, new_z);
+                        if placer.chunk_bbox.contains(pos) && placer.is_interior(1, 0, new_z) {
+                            has_placed_spider = true;
+                            placer.place_block("minecraft:spawner", 1, 0, new_z);
+                        }
+                    }
+                }
+                for x in 0..=2 {
+                    for zx in 0..=length {
+                        placer.set_planks_block(x, -1, zx);
+                    }
+                }
+                placer.place_double_lower_or_upper_support(0, -1, 2);
+                if piece.sections > 1 {
+                    placer.place_double_lower_or_upper_support(0, -1, length - 2);
+                }
+                if piece.has_rails {
+                    for zx in 0..=length {
+                        let floor = placer.name_at(1, -1, zx);
+                        let air = matches!(
+                            floor.as_str(),
+                            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                        );
+                        if !air && Placer::<W>::is_sturdy(&floor) {
+                            let probability = if placer.is_interior(1, 0, zx) {
+                                0.7
+                            } else {
+                                0.9
+                            };
+                            placer.maybe_generate_block(probability, 1, 0, zx, "minecraft:rail");
+                        }
+                    }
+                }
+            }
+            Kind::Crossing => {
+                // The game writes these in its box's own coordinates, which its `generateBox` then offsets by the
+                // same corner again. The offsets are kept as they are: matching the game means matching the quirk.
+                let x0 = piece.bbox.min_x;
+                let y0 = piece.bbox.min_y;
+                let z0 = piece.bbox.min_z;
+                let x1 = piece.bbox.max_x;
+                let y1 = piece.bbox.max_y;
+                let z1 = piece.bbox.max_z;
+                let local = |x: i32, y: i32, z: i32| [x - x0, y - y0, z - z0];
+                if piece.two_floored {
+                    let mut a = local(x0 + 1, y0, z0);
+                    let mut b = local(x1 - 1, y0 + 3 - 1, z1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                    a = local(x0, y0, z0 + 1);
+                    b = local(x1, y0 + 3 - 1, z1 - 1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                    a = local(x0 + 1, y1 - 2, z0);
+                    b = local(x1 - 1, y1, z1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                    a = local(x0, y1 - 2, z0 + 1);
+                    b = local(x1, y1, z1 - 1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                    a = local(x0 + 1, y0 + 3, z0 + 1);
+                    b = local(x1 - 1, y0 + 3, z1 - 1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                } else {
+                    let mut a = local(x0 + 1, y0, z0);
+                    let mut b = local(x1 - 1, y1, z1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                    a = local(x0, y0, z0 + 1);
+                    b = local(x1, y1, z1 - 1);
+                    placer.generate_box(
+                        a[0],
+                        a[1],
+                        a[2],
+                        b[0],
+                        b[1],
+                        b[2],
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                }
+                let pillars = [
+                    local(x0 + 1, y0, z0 + 1),
+                    local(x0 + 1, y0, z1 - 1),
+                    local(x1 - 1, y0, z0 + 1),
+                    local(x1 - 1, y0, z1 - 1),
+                ];
+                let top = local(0, y1, 0)[1];
+                for pillar in pillars {
+                    placer.place_support_pillar(pillar[0], pillar[1], pillar[2], top);
+                }
+                let floor_y = -1;
+                for x in 0..=span_x {
+                    for z in 0..=span_z {
+                        placer.set_planks_block(x, floor_y, z);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl<W: crate::feature_stage::World> Placer<'_, W> {
+    /// Whether a block is one the mineshaft may write through: air, a liquid, or a plant.
+    fn is_replaceable(name: &str) -> bool {
+        matches!(
+            name,
+            "minecraft:air"
+                | "minecraft:cave_air"
+                | "minecraft:void_air"
+                | "minecraft:water"
+                | "minecraft:lava"
+                | "minecraft:glow_lichen"
+                | "minecraft:seagrass"
+                | "minecraft:tall_seagrass"
+        )
+    }
+
+    /// Whether a block can carry a column: a stand-in for the game's `isFaceSturdy` upward.
+    fn is_sturdy(name: &str) -> bool {
+        !Self::is_replaceable(name)
+    }
+
+    /// `isInterior`: inside the chunk box and below the world's ocean floor height.
+    fn is_interior(&self, x: i32, y: i32, z: i32) -> bool {
+        let pos = self.world_pos(x, y + 1, z);
+        if !self.chunk_bbox.contains(pos) {
+            return false;
+        }
+        let top = self.world.top(pos[0], pos[2]).unwrap_or(i32::MIN);
+        pos[1] < top + 1
+    }
+
+    /// `generateMaybeBox`.
+    #[allow(clippy::too_many_arguments)]
+    fn generate_maybe_box(
+        &mut self,
+        probability: f32,
+        x0: i32,
+        y0: i32,
+        z0: i32,
+        x1: i32,
+        y1: i32,
+        z1: i32,
+        edge: &str,
+        fill: &str,
+        has_to_be_inside: bool,
+    ) {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    if self.random.next_float() <= probability
+                        && (!has_to_be_inside || self.is_interior(x, y, z))
+                    {
+                        if y != y0 && y != y1 && x != x0 && x != x1 && z != z0 && z != z1 {
+                            self.place_block(fill, x, y, z);
+                        } else {
+                            self.place_block(edge, x, y, z);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// `maybeGenerateBlock`.
+    fn maybe_generate_block(&mut self, probability: f32, x: i32, y: i32, z: i32, name: &str) {
+        if self.random.next_float() < probability {
+            self.place_block(name, x, y, z);
+        }
+    }
+
+    /// `isSupportingBox`.
+    fn is_supporting_box(&self, x0: i32, x1: i32, y1: i32, z0: i32) -> bool {
+        for x in x0..=x1 {
+            if self.name_at(x, y1 + 1, z0) == "minecraft:air" {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// `hasSturdyNeighbours`: two faces that could hold a cobweb.
+    fn has_sturdy_neighbours(&self, x: i32, y: i32, z: i32, count: i32) -> bool {
+        let mut sturdy = 0;
+        for offset in [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ] {
+            let pos = self.world_pos(x + offset[0], y + offset[1], z + offset[2]);
+            if self.chunk_bbox.contains(pos)
+                && Self::is_sturdy(&self.name_at(x + offset[0], y + offset[1], z + offset[2]))
+            {
+                sturdy += 1;
+                if sturdy >= count {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// `maybePlaceCobWeb`.
+    fn maybe_place_cobweb(&mut self, probability: f32, x: i32, y: i32, z: i32) {
+        if self.is_interior(x, y, z)
+            && self.random.next_float() < probability
+            && self.has_sturdy_neighbours(x, y, z, 2)
+        {
+            self.place_block("minecraft:cobweb", x, y, z);
+        }
+    }
+
+    /// `setPlanksBlock`: a floor under a block that cannot hold itself up.
+    fn set_planks_block(&mut self, x: i32, y: i32, z: i32) {
+        if self.is_interior(x, y, z) {
+            let pos = self.world_pos(x, y, z);
+            if !self.chunk_bbox.contains(pos) {
+                return;
+            }
+            let existing = self.name_at(x, y, z);
+            if Self::is_replaceable(&existing) {
+                self.world.set(
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    &crate::block_state::BlockState::new("minecraft:oak_planks"),
+                );
+            }
+        }
+    }
+
+    /// `placeSupport`.
+    #[allow(clippy::too_many_arguments)]
+    fn place_support(&mut self, x0: i32, y0: i32, z: i32, y1: i32, x1: i32) {
+        if !self.is_supporting_box(x0, x1, y1, z) {
+            return;
+        }
+        self.generate_box(
+            x0,
+            y0,
+            z,
+            x0,
+            y1 - 1,
+            z,
+            "minecraft:oak_fence",
+            "minecraft:cave_air",
+        );
+        self.generate_box(
+            x1,
+            y0,
+            z,
+            x1,
+            y1 - 1,
+            z,
+            "minecraft:oak_fence",
+            "minecraft:cave_air",
+        );
+        if self.random.next_int_bounded(4) == 0 {
+            self.generate_box(
+                x0,
+                y1,
+                z,
+                x0,
+                y1,
+                z,
+                "minecraft:oak_planks",
+                "minecraft:cave_air",
+            );
+            self.generate_box(
+                x1,
+                y1,
+                z,
+                x1,
+                y1,
+                z,
+                "minecraft:oak_planks",
+                "minecraft:cave_air",
+            );
+        } else {
+            self.generate_box(
+                x0,
+                y1,
+                z,
+                x1,
+                y1,
+                z,
+                "minecraft:oak_planks",
+                "minecraft:cave_air",
+            );
+            self.maybe_generate_block(0.05, x0 + 1, y1, z - 1, "minecraft:wall_torch");
+            self.maybe_generate_block(0.05, x0 + 1, y1, z + 1, "minecraft:wall_torch");
+        }
+    }
+
+    /// `fillColumnBetween`: a column of one block from bottom up to, not including, top.
+    fn fill_column_between(&mut self, name: &str, x: i32, bottom: i32, top: i32, z: i32) {
+        for y in bottom..top {
+            let pos = self.world_pos(x, y, z);
+            if self.chunk_bbox.contains(pos) {
+                self.world.set(
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    &crate::block_state::BlockState::new(name),
+                );
+            }
+        }
+    }
+
+    /// `fillPillarDownOrChainUp`: a log down to the floor, or a chain up to the roof.
+    fn fill_pillar_down_or_chain_up(&mut self, x: i32, y: i32, z: i32) {
+        let pos = self.world_pos(x, y, z);
+        if !self.chunk_bbox.contains(pos) {
+            return;
+        }
+        let world_y = pos[1];
+        let mut distance = 1;
+        let mut check_below = true;
+        let mut check_above = true;
+        while check_below || check_above {
+            if check_below {
+                let below = self.name_at(x, y - distance, z);
+                let empty_below = Self::is_replaceable(&below) && below != "minecraft:lava";
+                if !empty_below && Self::is_sturdy(&below) {
+                    self.fill_column_between(
+                        "minecraft:oak_log",
+                        x,
+                        world_y - distance + 1,
+                        world_y,
+                        z,
+                    );
+                    return;
+                }
+                check_below =
+                    distance <= 20 && empty_below && world_y - distance > self.chunk_bbox.min_y + 1;
+            }
+            if check_above {
+                let above = self.name_at(x, y + distance, z);
+                let empty_above = Self::is_replaceable(&above);
+                if !empty_above && Self::is_sturdy(&above) {
+                    self.place_block("minecraft:oak_fence", x, y + 1, z);
+                    self.fill_column_between(
+                        "minecraft:iron_chain",
+                        x,
+                        world_y + 2,
+                        world_y + distance,
+                        z,
+                    );
+                    return;
+                }
+                check_above =
+                    distance <= 50 && empty_above && world_y + distance < self.chunk_bbox.max_y;
+            }
+            distance += 1;
+        }
+    }
+
+    /// `placeDoubleLowerOrUpperSupport`.
+    fn place_double_lower_or_upper_support(&mut self, x: i32, y: i32, z: i32) {
+        if self.name_at(x, y, z) == "minecraft:oak_planks" {
+            self.fill_pillar_down_or_chain_up(x, y, z);
+        }
+        if self.name_at(x + 2, y, z) == "minecraft:oak_planks" {
+            self.fill_pillar_down_or_chain_up(x + 2, y, z);
+        }
+    }
+
+    /// `createChest`: the mineshaft's chest is a rail block and a chest minecart, not a chest block.
+    fn create_chest(&mut self, x: i32, y: i32, z: i32) {
+        let pos = self.world_pos(x, y, z);
+        if !self.chunk_bbox.contains(pos) {
+            return;
+        }
+        if self.name_at(x, y, z) != "minecraft:air" {
+            return;
+        }
+        let below = self.world.state(pos[0], pos[1] - 1, pos[2]);
+        if below.is_none() {
+            return;
+        }
+        let _shape = self.random.next_boolean();
+        self.place_block("minecraft:rail", x, y, z);
+        let _loot_seed = self.random.next_long();
+    }
+
+    /// `placeSupportPillar` on a crossing.
+    fn place_support_pillar(&mut self, x: i32, y0: i32, z: i32, y1: i32) {
+        if self.name_at(x, y1 + 1, z) != "minecraft:air" {
+            self.generate_box(
+                x,
+                y0,
+                z,
+                x,
+                y1,
+                z,
+                "minecraft:oak_planks",
+                "minecraft:cave_air",
+            );
         }
     }
 }
