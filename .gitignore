@@ -14,3 +14,5 @@ fixtures/vanilla-26.4.1/density-function-schema.txt
 # redistributed here: the oracle writes them into its scratch directory, and this line is the backstop for a
 # run started from the wrong place.
 logs/
+fixtures/vanilla-26.4.1/commands.json
+fixtures/vanilla-26.4.1/command-oracle.tsv
