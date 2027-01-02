@@ -12,7 +12,9 @@ fixtures/vanilla-26.4.1/density-function-schema.txt
 fixtures/vanilla-26.4.1/entity-types.txt
 fixtures/vanilla-26.4.1/item-components/
 fixtures/vanilla-26.4.1/tags/
-fixtures/vanilla-26.4.1/recipes/
+fixtures/vanilla-26.4.1/recipe/
+fixtures/vanilla-26.4.1/commands.json
+fixtures/vanilla-26.4.1/command-oracle.tsv
 
 # Logs from running the game's own classes as an oracle. They are the game's computed output, so they are not
 # redistributed here: the oracle writes them into its scratch directory, and this line is the backstop for a
