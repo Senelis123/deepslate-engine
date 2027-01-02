@@ -541,6 +541,9 @@ impl VanillaStages {
         if height == 0 {
             return;
         }
+        let debug = std::env::var("DS_SNOW_DEBUG").is_ok();
+        let mut cold_columns = 0_usize;
+        let mut placed = 0_usize;
         for z in 0..16_i32 {
             for x in 0..16_i32 {
                 let column = ((z as usize) * 16 + x as usize) * height;
@@ -558,14 +561,25 @@ impl VanillaStages {
                     .biome_temperature
                     .get(&biome)
                     .is_some_and(|temperature| *temperature < 0.15);
+                if debug && x < 4 && z < 4 {
+                    println!(
+                        "SNOW column ({x}, {z}) top {top} biome {biome} temperature {:?} cold {cold}",
+                        self.biome_temperature.get(&biome)
+                    );
+                }
                 if !cold {
                     continue;
                 }
+                cold_columns += 1;
                 let at = column + usize::try_from(y - self.min_y).unwrap_or(0);
                 if blocks[at].is_none() {
                     blocks[at] = Some(BlockState::new("minecraft:snow"));
+                    placed += 1;
                 }
             }
+        }
+        if debug {
+            println!("SNOW chunk {chunk:?}: {cold_columns} cold columns, {placed} snow placed");
         }
     }
 
