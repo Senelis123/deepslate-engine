@@ -70,20 +70,6 @@ impl Rings {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Rings;
-
-    /// The answer key at `/workspace/key3/stronghold` (seed 14) records its stronghold in chunk (109, 46), and the
-    /// biome search found a preferred biome without moving: the walk's second position is that chunk.
-    #[test]
-    fn the_walk_lands_on_the_keys_stronghold() {
-        let positions = Rings::default().positions(14);
-        assert_eq!(positions.len(), 128);
-        assert_eq!(positions[1], (109, 46));
-    }
-}
-
 /// Where the game puts a stronghold's start room: `StrongholdPieces.MAGIC_START_Y`.
 pub const MAGIC_START_Y: i32 = 64;
 
@@ -139,6 +125,7 @@ pub enum Kind {
 
 /// One piece of a stronghold.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Piece {
     /// Which piece this is.
     pub kind: Kind,
@@ -291,14 +278,11 @@ impl Builder {
         {
             return None;
         }
-        let piece = match self.from_small_door(foot, direction, depth + 1, random) {
-            Some(piece) => piece,
-            None => {
-                if std::env::var("DS_SH_TRACE").is_ok() {
-                    eprintln!("  no piece at {foot:?} {direction:?} depth {depth}");
-                }
-                return None;
+        let Some(piece) = self.pick_piece(foot, direction, depth + 1, random) else {
+            if std::env::var("DS_SH_TRACE").is_ok() {
+                eprintln!("  no piece at {foot:?} {direction:?} depth {depth}");
             }
+            return None;
         };
         self.pieces.push(piece);
         let index = self.pieces.len() - 1;
@@ -307,7 +291,7 @@ impl Builder {
     }
 
     /// `generatePieceFromSmallDoor`: the weighted pick, then the filler that fills a gap when nothing fits.
-    fn from_small_door(
+    fn pick_piece(
         &mut self,
         foot: [i32; 3],
         direction: Direction,
@@ -399,7 +383,7 @@ impl Builder {
         depth: i32,
         random: &mut LegacyRandom,
     ) -> Option<Piece> {
-        let mut piece = |bbox: BBox| Piece {
+        let piece = |bbox: BBox| Piece {
             kind,
             bbox,
             depth,
@@ -483,7 +467,6 @@ impl Builder {
 
     /// The foot position of a door on the piece, in the piece's own frame.
     fn door_foot(
-        &self,
         bbox: &BBox,
         orientation: Direction,
         x_off: i32,
@@ -512,7 +495,6 @@ impl Builder {
 
     /// A door on the piece's left side.
     fn left_foot(
-        &self,
         bbox: &BBox,
         orientation: Direction,
         y_off: i32,
@@ -537,7 +519,6 @@ impl Builder {
 
     /// A door on the piece's right side.
     fn right_foot(
-        &self,
         bbox: &BBox,
         orientation: Direction,
         y_off: i32,
@@ -560,9 +541,9 @@ impl Builder {
 /// A stand-in foot for a piece with no horizontal orientation, which the game never builds.
 fn bbox_center_floor(bbox: &BBox) -> [i32; 3] {
     [
-        (bbox.min_x + bbox.max_x) / 2,
+        bbox.min_x.midpoint(bbox.max_x),
         bbox.min_y,
-        (bbox.min_z + bbox.max_z) / 2,
+        bbox.min_z.midpoint(bbox.max_z),
     ]
 }
 
@@ -577,45 +558,45 @@ impl Builder {
             Kind::Start => {
                 // The start room always grows into a five-way crossing first.
                 self.imposed = Some(Kind::FiveCrossing);
-                let (foot, direction) = self.door_foot(&bbox, orientation, 1, 1);
+                let (foot, direction) = Self::door_foot(&bbox, orientation, 1, 1);
                 self.generate_and_add(foot, direction, depth, random);
             }
             Kind::Straight => {
-                let (foot, direction) = self.door_foot(&bbox, orientation, 1, 1);
+                let (foot, direction) = Self::door_foot(&bbox, orientation, 1, 1);
                 self.generate_and_add(foot, direction, depth, random);
                 if piece.left_child {
-                    let (foot, direction) = self.left_foot(&bbox, orientation, 1, 2);
+                    let (foot, direction) = Self::left_foot(&bbox, orientation, 1, 2);
                     self.generate_and_add(foot, direction, depth, random);
                 }
                 if piece.right_child {
-                    let (foot, direction) = self.right_foot(&bbox, orientation, 1, 2);
+                    let (foot, direction) = Self::right_foot(&bbox, orientation, 1, 2);
                     self.generate_and_add(foot, direction, depth, random);
                 }
             }
             Kind::LeftTurn => {
                 let turning_left = !matches!(orientation, Direction::North | Direction::East);
                 let (foot, direction) = if turning_left {
-                    self.left_foot(&bbox, orientation, 1, 1)
+                    Self::left_foot(&bbox, orientation, 1, 1)
                 } else {
-                    self.right_foot(&bbox, orientation, 1, 1)
+                    Self::right_foot(&bbox, orientation, 1, 1)
                 };
                 self.generate_and_add(foot, direction, depth, random);
             }
             Kind::RightTurn => {
                 let turning_left = !matches!(orientation, Direction::North | Direction::East);
                 let (foot, direction) = if turning_left {
-                    self.left_foot(&bbox, orientation, 1, 1)
+                    Self::left_foot(&bbox, orientation, 1, 1)
                 } else {
-                    self.right_foot(&bbox, orientation, 1, 1)
+                    Self::right_foot(&bbox, orientation, 1, 1)
                 };
                 self.generate_and_add(foot, direction, depth, random);
             }
             Kind::RoomCrossing => {
-                let (foot, direction) = self.door_foot(&bbox, orientation, 4, 1);
+                let (foot, direction) = Self::door_foot(&bbox, orientation, 4, 1);
                 self.generate_and_add(foot, direction, depth, random);
-                let (foot, direction) = self.left_foot(&bbox, orientation, 1, 4);
+                let (foot, direction) = Self::left_foot(&bbox, orientation, 1, 4);
                 self.generate_and_add(foot, direction, depth, random);
-                let (foot, direction) = self.right_foot(&bbox, orientation, 1, 4);
+                let (foot, direction) = Self::right_foot(&bbox, orientation, 1, 4);
                 self.generate_and_add(foot, direction, depth, random);
             }
             Kind::FiveCrossing => {
@@ -624,22 +605,22 @@ impl Builder {
                     z_low = 8 - z_low;
                     z_high = 8 - z_high;
                 }
-                let (foot, direction) = self.door_foot(&bbox, orientation, 5, 1);
+                let (foot, direction) = Self::door_foot(&bbox, orientation, 5, 1);
                 self.generate_and_add(foot, direction, depth, random);
                 if piece.left_low {
-                    let (foot, direction) = self.left_foot(&bbox, orientation, z_low, 1);
+                    let (foot, direction) = Self::left_foot(&bbox, orientation, z_low, 1);
                     self.generate_and_add(foot, direction, depth, random);
                 }
                 if piece.left_high {
-                    let (foot, direction) = self.left_foot(&bbox, orientation, z_high, 7);
+                    let (foot, direction) = Self::left_foot(&bbox, orientation, z_high, 7);
                     self.generate_and_add(foot, direction, depth, random);
                 }
                 if piece.right_low {
-                    let (foot, direction) = self.right_foot(&bbox, orientation, z_low, 1);
+                    let (foot, direction) = Self::right_foot(&bbox, orientation, z_low, 1);
                     self.generate_and_add(foot, direction, depth, random);
                 }
                 if piece.right_high {
-                    let (foot, direction) = self.right_foot(&bbox, orientation, z_high, 7);
+                    let (foot, direction) = Self::right_foot(&bbox, orientation, z_high, 7);
                     self.generate_and_add(foot, direction, depth, random);
                 }
             }
@@ -648,7 +629,7 @@ impl Builder {
             | Kind::StraightStairsDown
             | Kind::ChestCorridor
             | Kind::FillerCorridor => {
-                let (foot, direction) = self.door_foot(&bbox, orientation, 1, 1);
+                let (foot, direction) = Self::door_foot(&bbox, orientation, 1, 1);
                 self.generate_and_add(foot, direction, depth, random);
             }
             // The library and the portal room end the walk: neither grows a child.
@@ -753,4 +734,18 @@ pub fn start_for(seed: i64, chunk: (i32, i32), sea_level: i32, min_y: i32) -> Op
         let _ = builder.portal;
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Rings;
+
+    /// The answer key at `/workspace/key3/stronghold` (seed 14) records its stronghold in chunk (109, 46), and the
+    /// biome search found a preferred biome without moving: the walk's second position is that chunk.
+    #[test]
+    fn the_walk_lands_on_the_keys_stronghold() {
+        let positions = Rings::default().positions(14);
+        assert_eq!(positions.len(), 128);
+        assert_eq!(positions[1], (109, 46));
+    }
 }

@@ -1,6 +1,6 @@
 //! A stronghold's piece list, to compare against the answer key's own.
 //!
-//! Usage: stronghold-seeds <seed> <chunkX> <chunkZ> [sea_level]
+//! Usage: stronghold-seeds `<seed>` `<chunkX>` `<chunkZ>` `[sea_level]`
 
 fn main() {
     let mut arguments = std::env::args().skip(1);
