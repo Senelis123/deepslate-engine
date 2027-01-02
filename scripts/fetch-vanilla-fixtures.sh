@@ -69,7 +69,16 @@ if [ "$want_reports" -eq 1 ]; then
     done
     cargo run -q -p ds-trace --example build-blocks-index -- \
         "$fixtures/blocks.json" "$fixtures/blocks-index.json"
-    echo "wrote registries.json, packets.json, blocks.json and blocks-index.json"
+
+    # The items' components are a report per item, which is what decides a stack's size and damage.
+    components=$(find "$work" -type d -path '*reports/minecraft/components/item' | head -1)
+    if [ -z "$components" ]; then
+        echo "the data generator did not write the item components; see $work/reports.log" >&2
+        exit 1
+    fi
+    rm -rf "$fixtures/item-components"
+    cp -r "$components" "$fixtures/item-components"
+    echo "wrote registries.json, packets.json, blocks.json, blocks-index.json and the item components"
 
     # The data pack's own files come out of the same jar: the schema the density test checks against is
     # nothing but the set of node types those files use, so it is built from them rather than kept.
@@ -78,12 +87,27 @@ if [ "$want_reports" -eq 1 ]; then
     inner=$(unzip -Z1 "$jar" 'META-INF/versions/*/server-*.jar' 2>/dev/null | head -1 || true)
     if [ -n "$inner" ]; then
         unzip -o -q "$jar" "$inner" -d "$work/bundler"
-        unzip -o -q "$work/bundler/$inner" 'data/minecraft/worldgen/*' -d "$work/pack"
+        unzip -o -q "$work/bundler/$inner" 'data/minecraft/worldgen/*' 'data/minecraft/tags/*' \
+            'data/minecraft/recipe/*' -d "$work/pack"
     else
-        unzip -o -q "$jar" 'data/minecraft/worldgen/*' -d "$work/pack"
+        unzip -o -q "$jar" 'data/minecraft/worldgen/*' 'data/minecraft/tags/*' \
+            'data/minecraft/recipe/*' -d "$work/pack"
     fi
     cargo run -q -p ds-worldgen-vanilla --example build-density-schema -- \
         "$work/pack/data/minecraft/worldgen" "$fixtures/density-function-schema.txt"
+
+    # The tags and the recipes are the pack's own files, copied as they are: the block and item tags are
+    # what a behaviour asks about, and the recipes are what a crafting grid is matched against.
+    for kind in tags/block tags/item recipe; do
+        if [ ! -d "$work/pack/data/minecraft/$kind" ]; then
+            echo "the jar holds no data/minecraft/$kind; the pack extraction failed" >&2
+            exit 1
+        fi
+        rm -rf "$fixtures/$kind"
+        mkdir -p "$fixtures/$(dirname "$kind")"
+        cp -r "$work/pack/data/minecraft/$kind" "$fixtures/$kind"
+    done
+    echo "wrote the block and item tags and the recipes"
 fi
 
 if [ "$want_world" -eq 1 ]; then
