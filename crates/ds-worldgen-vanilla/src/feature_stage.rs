@@ -1310,11 +1310,13 @@ impl FeatureStage {
         // Both coins are drawn whether or not there is anything to grow them from, so the stream stays aligned.
         let want_stalactite = random.next_double() < chance;
         let mut stalactite = 0;
+        let mut thickness_seen = 0;
         if let Some(ceiling_y) = ceiling
             && want_stalactite
             && name_at(world, x, ceiling_y, z) != "minecraft:lava"
         {
             let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+            thickness_seen = thickness;
             self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
             if stalactite_max_height <= 1 {
                 cluster_stats::bump(&cluster_stats::TIGHT);
@@ -1331,6 +1333,7 @@ impl FeatureStage {
             && name_at(world, x, floor_y, z) != "minecraft:lava"
         {
             let thickness = cluster.speleothem_block_layer_thickness.sample(random);
+            thickness_seen = thickness;
             self.replace_with_base(cluster, world, (x, floor_y, z), thickness, -1);
             stalagmite = if ceiling.is_some() {
                 let difference = random_between_inclusive(
@@ -1371,6 +1374,13 @@ impl FeatureStage {
         // One column's whole decision, for the runs that ask: `DS_CLUSTER_COLUMN=x,z` prints every column at
         // that world column, which is how a block written where the game has none can be traced to the scan, a
         // coin or a thickness rather than guessed at.
+        if std::env::var("DS_CLUSTER_ALL").is_ok() {
+            println!(
+                "  allcolumn dx {dx} dz {dz} at {x} {y} {z}: ceiling {ceiling:?} floor {floor:?} \
+                 chance {chance:.3} thickness {thickness_seen} stalactite {stalactite} \
+                 stalagmite {stalagmite}"
+            );
+        }
         if let Ok(wanted) = std::env::var("DS_CLUSTER_COLUMN") {
             let mut parts = wanted.split(',').map(|part| part.trim().parse::<i32>());
             if let (Some(Ok(want_x)), Some(Ok(want_z))) = (parts.next(), parts.next())
