@@ -1,0 +1,14 @@
+[package]
+name = "ds-redstone"
+description = "Redstone: the game's update model, components, and the scenarios that check them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ds-json = { path = "../ds-json" }
