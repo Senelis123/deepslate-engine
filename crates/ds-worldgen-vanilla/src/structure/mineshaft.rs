@@ -61,6 +61,8 @@ pub struct Piece {
     pub sections: i32,
     /// Crossing: whether it has two floors.
     pub two_floored: bool,
+    /// Room: the boxes its children open into, kept in the game's own coordinates.
+    pub entrances: Vec<BBox>,
 }
 
 /// One mineshaft, as the game would build it.
@@ -122,6 +124,7 @@ pub fn start_for(seed: i64, chunk: (i32, i32)) -> Option<Mineshaft> {
         spider_corridor: false,
         sections: 0,
         two_floored: false,
+        entrances: Vec::new(),
     };
     let mut builder = Builder {
         pieces: vec![room],
@@ -157,22 +160,22 @@ impl Builder {
         foot: [i32; 3],
         direction: Direction,
         depth: i32,
-    ) {
+    ) -> Option<BBox> {
         if depth > MAX_DEPTH {
-            return;
+            return None;
         }
         let room = &self.pieces[self.room].bbox;
         if (foot[0] - room.min_x).abs() > MAX_DISTANCE
             || (foot[2] - room.min_z).abs() > MAX_DISTANCE
         {
-            return;
+            return None;
         }
-        let Some(piece) = self.create_random_piece(random, foot, direction, depth + 1) else {
-            return;
-        };
+        let piece = self.create_random_piece(random, foot, direction, depth + 1)?;
+        let bbox = piece.bbox;
         self.pieces.push(piece);
         let index = self.pieces.len() - 1;
         self.add_children(index, random);
+        Some(bbox)
     }
 
     /// `MineshaftPieces.createRandomShaftPiece`: one draw of a hundred picks the kind.
@@ -195,6 +198,7 @@ impl Builder {
                 has_rails: false,
                 spider_corridor: false,
                 sections: 0,
+                entrances: Vec::new(),
             })
         } else if selection >= 70 {
             let bbox = self.find_stairs(foot, direction)?;
@@ -207,6 +211,7 @@ impl Builder {
                 spider_corridor: false,
                 sections: 0,
                 two_floored: false,
+                entrances: Vec::new(),
             })
         } else {
             let bbox = self.find_corridor(random, foot, direction)?;
@@ -226,6 +231,7 @@ impl Builder {
                 spider_corridor,
                 sections,
                 two_floored: false,
+                entrances: Vec::new(),
             })
         }
     }
@@ -419,7 +425,44 @@ impl Builder {
                             Direction::West => [bbox.min_x - 1, y, bbox.min_z + pos],
                             _ => [bbox.max_x + 1, y, bbox.min_z + pos],
                         };
-                        self.generate_and_add(random, foot, direction, depth);
+                        let child = self.generate_and_add(random, foot, direction, depth);
+                        if let Some(child_box) = child {
+                            let entrance = match direction {
+                                Direction::North => BBox {
+                                    min_x: child_box.min_x,
+                                    min_y: child_box.min_y,
+                                    min_z: bbox.min_z,
+                                    max_x: child_box.max_x,
+                                    max_y: child_box.max_y,
+                                    max_z: bbox.min_z + 1,
+                                },
+                                Direction::South => BBox {
+                                    min_x: child_box.min_x,
+                                    min_y: child_box.min_y,
+                                    min_z: bbox.max_z - 1,
+                                    max_x: child_box.max_x,
+                                    max_y: child_box.max_y,
+                                    max_z: bbox.max_z,
+                                },
+                                Direction::West => BBox {
+                                    min_x: bbox.min_x,
+                                    min_y: child_box.min_y,
+                                    min_z: child_box.min_z,
+                                    max_x: bbox.min_x + 1,
+                                    max_y: child_box.max_y,
+                                    max_z: child_box.max_z,
+                                },
+                                _ => BBox {
+                                    min_x: bbox.max_x - 1,
+                                    min_y: child_box.min_y,
+                                    min_z: child_box.min_z,
+                                    max_x: bbox.max_x,
+                                    max_y: child_box.max_y,
+                                    max_z: child_box.max_z,
+                                },
+                            };
+                            self.pieces[index].entrances.push(entrance);
+                        }
                         pos += 4;
                     }
                 }
@@ -697,7 +740,7 @@ impl Builder {
             }
             Kind::Stairs => {
                 let y = bbox.min_y;
-                match piece.orientation {
+                let _ = match piece.orientation {
                     Direction::South => self.generate_and_add(
                         random,
                         [bbox.min_x, y, bbox.max_z + 1],
@@ -722,7 +765,7 @@ impl Builder {
                         Direction::North,
                         depth,
                     ),
-                }
+                };
             }
         }
     }
@@ -757,5 +800,267 @@ impl Builder {
             out.encapsulate(&piece.bbox);
         }
         out
+    }
+}
+
+/// The blocks a piece writes, with the helpers the game's `StructurePiece` gives it.
+///
+/// Every coordinate here is the piece's own: `getWorldPos` adds the piece's box corner, and the chunk's box decides
+/// what may be written at all. The draws are the game's, in the game's order.
+pub struct Placer<'a, W: crate::feature_stage::World> {
+    /// Where the blocks go.
+    pub world: &'a mut W,
+    /// The piece being written.
+    pub piece: &'a Piece,
+    /// The chunk being written, which is what the game clips every placement to.
+    pub chunk_bbox: BBox,
+    /// The wood this mineshaft is built from.
+    pub wood: Wood,
+    /// The random the piece draws from, seeded per chunk.
+    pub random: &'a mut LegacyRandom,
+}
+
+impl<W: crate::feature_stage::World> Placer<'_, W> {
+    /// `getWorldPos`: the piece's own coordinates to the world's.
+    fn world_pos(&self, x: i32, y: i32, z: i32) -> [i32; 3] {
+        [
+            self.piece.bbox.min_x + x,
+            self.piece.bbox.min_y + y,
+            self.piece.bbox.min_z + z,
+        ]
+    }
+
+    /// The block already there, inside the chunk box; air outside it.
+    fn get_block(&self, x: i32, y: i32, z: i32) -> Option<crate::block_state::BlockState> {
+        let pos = self.world_pos(x, y, z);
+        if !self.chunk_bbox.contains(pos) {
+            return None;
+        }
+        self.world.state(pos[0], pos[1], pos[2])
+    }
+
+    fn name_at(&self, x: i32, y: i32, z: i32) -> String {
+        self.get_block(x, y, z).map_or_else(
+            || "minecraft:air".to_owned(),
+            |state| state.name().to_owned(),
+        )
+    }
+
+    /// `canBeReplaced`: a piece may not write over the mineshaft's own wood.
+    fn can_be_replaced(&self, x: i32, y: i32, z: i32) -> bool {
+        let name = self.name_at(x, y, z);
+        !matches!(
+            name.as_str(),
+            "minecraft:oak_planks"
+                | "minecraft:oak_log"
+                | "minecraft:oak_fence"
+                | "minecraft:dark_oak_planks"
+                | "minecraft:dark_oak_log"
+                | "minecraft:dark_oak_fence"
+                | "minecraft:iron_chain"
+        )
+    }
+
+    /// `placeBlock`.
+    fn place_block(&mut self, name: &str, x: i32, y: i32, z: i32) {
+        let pos = self.world_pos(x, y, z);
+        if !self.chunk_bbox.contains(pos) || !self.can_be_replaced(x, y, z) {
+            return;
+        }
+        self.world.set(
+            pos[0],
+            pos[1],
+            pos[2],
+            &crate::block_state::BlockState::new(name),
+        );
+    }
+
+    /// `generateBox`: the shell in `edge`, the inside in `fill`.
+    #[allow(clippy::too_many_arguments)]
+    fn generate_box(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        z0: i32,
+        x1: i32,
+        y1: i32,
+        z1: i32,
+        edge: &str,
+        fill: &str,
+    ) {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                for z in z0..=z1 {
+                    if y != y0 && y != y1 && x != x0 && x != x1 && z != z0 && z != z1 {
+                        self.place_block(fill, x, y, z);
+                    } else {
+                        self.place_block(edge, x, y, z);
+                    }
+                }
+            }
+        }
+    }
+
+    /// `generateUpperHalfSphere`: the room's dome, one draw-free pass over the box.
+    #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
+    fn generate_upper_half_sphere(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        z0: i32,
+        x1: i32,
+        y1: i32,
+        z1: i32,
+        fill: &str,
+    ) {
+        let diag_x = (x1 - x0 + 1) as f32;
+        let diag_y = (y1 - y0 + 1) as f32;
+        let diag_z = (z1 - z0 + 1) as f32;
+        let cx = x0 as f32 + diag_x / 2.0;
+        let cz = z0 as f32 + diag_z / 2.0;
+        for y in y0..=y1 {
+            let ny = (y - y0) as f32 / diag_y;
+            for x in x0..=x1 {
+                let nx = (x as f32 - cx) / (diag_x * 0.5);
+                for z in z0..=z1 {
+                    let nz = (z as f32 - cz) / (diag_z * 0.5);
+                    let dist = nx * nx + ny * ny + nz * nz;
+                    if dist <= 1.05 {
+                        self.place_block(fill, x, y, z);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Whether the piece is in a spot the game refuses to build in: liquid anywhere on its box's skin.
+fn is_in_invalid_location<W: crate::feature_stage::World>(
+    world: &W,
+    piece: &Piece,
+    chunk_bbox: &BBox,
+) -> bool {
+    let x0 = (piece.bbox.min_x - 1).max(chunk_bbox.min_x);
+    let y0 = (piece.bbox.min_y - 1).max(chunk_bbox.min_y);
+    let z0 = (piece.bbox.min_z - 1).max(chunk_bbox.min_z);
+    let x1 = (piece.bbox.max_x + 1).min(chunk_bbox.max_x);
+    let y1 = (piece.bbox.max_y + 1).min(chunk_bbox.max_y);
+    let z1 = (piece.bbox.max_z + 1).min(chunk_bbox.max_z);
+    let liquid = |x: i32, y: i32, z: i32| {
+        world
+            .state(x, y, z)
+            .is_some_and(|state| matches!(state.name(), "minecraft:water" | "minecraft:lava"))
+    };
+    for x in x0..=x1 {
+        for z in z0..=z1 {
+            if liquid(x, y0, z) || liquid(x, y1, z) {
+                return true;
+            }
+        }
+    }
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            if liquid(x, y, z0) || liquid(x, y, z1) {
+                return true;
+            }
+        }
+    }
+    for z in z0..=z1 {
+        for y in y0..=y1 {
+            if liquid(x0, y, z) || liquid(x1, y, z) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Write every piece that reaches a chunk, the way `StructureStart.placeInChunk` does.
+pub fn place_in_chunk<W: crate::feature_stage::World>(
+    mineshaft: &Mineshaft,
+    chunk: (i32, i32),
+    world: &mut W,
+    random: &mut LegacyRandom,
+    min_y: i32,
+    max_y: i32,
+) {
+    let chunk_bbox = BBox {
+        min_x: chunk.0 * 16,
+        min_y,
+        min_z: chunk.1 * 16,
+        max_x: chunk.0 * 16 + 15,
+        max_y: max_y - 1,
+        max_z: chunk.1 * 16 + 15,
+    };
+    for piece in &mineshaft.pieces {
+        if !piece.bbox.intersects(&chunk_bbox) {
+            continue;
+        }
+        if is_in_invalid_location(world, piece, &chunk_bbox) {
+            continue;
+        }
+        let mut placer = Placer {
+            world,
+            piece,
+            chunk_bbox,
+            wood: Wood::Oak,
+            random,
+        };
+        let span_x = piece.bbox.max_x - piece.bbox.min_x;
+        let span_y = piece.bbox.max_y - piece.bbox.min_y;
+        let span_z = piece.bbox.max_z - piece.bbox.min_z;
+        match piece.kind {
+            Kind::Room => {
+                placer.generate_box(
+                    0,
+                    1,
+                    0,
+                    span_x,
+                    span_y.min(3),
+                    span_z,
+                    "minecraft:cave_air",
+                    "minecraft:cave_air",
+                );
+                for entrance in &piece.entrances {
+                    placer.generate_box(
+                        entrance.min_x,
+                        entrance.max_y - 2,
+                        entrance.min_z,
+                        entrance.max_x,
+                        entrance.max_y,
+                        entrance.max_z,
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                }
+                placer.generate_upper_half_sphere(
+                    0,
+                    4,
+                    0,
+                    span_x,
+                    span_y,
+                    span_z,
+                    "minecraft:cave_air",
+                );
+            }
+            Kind::Stairs => {
+                placer.generate_box(0, 5, 0, 2, 7, 1, "minecraft:cave_air", "minecraft:cave_air");
+                placer.generate_box(0, 0, 7, 2, 2, 8, "minecraft:cave_air", "minecraft:cave_air");
+                for i in 0..5 {
+                    let drop = if i < 4 { 1 } else { 0 };
+                    placer.generate_box(
+                        0,
+                        5 - i - drop,
+                        2 + i,
+                        2,
+                        7 - i,
+                        2 + i,
+                        "minecraft:cave_air",
+                        "minecraft:cave_air",
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 }
