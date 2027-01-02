@@ -117,6 +117,11 @@ pub struct Decoration<'a> {
     pub world_seed: i64,
     /// The biomes the game lets a mineshaft start in.
     pub mineshaft_biomes: &'a [String],
+    /// Every mineshaft start assembled so far, by its chunk: a start's pieces reach far enough that a chunk needs
+    /// the starts of its neighbours, and rebuilding them per chunk would cost more than the placement itself.
+    pub mineshaft_starts: &'a std::cell::RefCell<
+        BTreeMap<(i32, i32), Option<Rc<crate::structure::mineshaft::Mineshaft>>>,
+    >,
 }
 
 impl Decoration<'_> {
@@ -178,28 +183,51 @@ impl Decoration<'_> {
                             .place(&mut world, &starts, &bbox, &mut random);
                     }
                     if self.place_mineshaft {
-                        // The game seeds a structure's placement random per chunk: the decoration seed plus the
-                        // structure's index inside its step plus ten thousand times the step.
-                        let centre = (neighbour.0 * 16 + 8, 0, neighbour.1 * 16 + 8);
-                        let biome = stages.biome_at(centre.0, centre.1, centre.2);
-                        let allowed = self.mineshaft_biomes.is_empty()
-                            || self.mineshaft_biomes.contains(&biome);
-                        if allowed
-                            && let Some(mineshaft) =
-                                crate::structure::mineshaft::start_for(self.world_seed, neighbour)
-                        {
-                            let mut placement = ds_noise::legacy::LegacyRandom::new(0);
-                            placement.set_seed(
-                                self.features.decoration_seed_of(neighbour) + 1 + 10_000 * 3,
-                            );
-                            crate::structure::mineshaft::place_in_chunk(
-                                &mineshaft,
-                                neighbour,
-                                &mut world,
-                                &mut placement,
-                                min_y,
-                                max_y,
-                            );
+                        // A start's pieces reach far past its own chunk, and the game places them into whichever
+                        // chunk is being generated, so the chunk needs the starts of its neighbours. Each one is
+                        // placed with the random the game seeds for this chunk and this structure.
+                        for dz in -6..=6 {
+                            for dx in -6..=6 {
+                                let origin = (neighbour.0 + dx, neighbour.1 + dz);
+                                let cached = self.mineshaft_starts.borrow().get(&origin).cloned();
+                                let start = match cached {
+                                    Some(known) => known,
+                                    None => {
+                                        let centre = (origin.0 * 16 + 8, 0, origin.1 * 16 + 8);
+                                        let biome = stages.biome_at(centre.0, centre.1, centre.2);
+                                        let allowed = self.mineshaft_biomes.is_empty()
+                                            || self.mineshaft_biomes.contains(&biome);
+                                        let found = allowed
+                                            .then(|| {
+                                                crate::structure::mineshaft::start_for(
+                                                    self.world_seed,
+                                                    origin,
+                                                )
+                                            })
+                                            .flatten()
+                                            .map(Rc::new);
+                                        self.mineshaft_starts
+                                            .borrow_mut()
+                                            .insert(origin, found.clone());
+                                        found
+                                    }
+                                };
+                                let Some(start) = start else {
+                                    continue;
+                                };
+                                let mut placement = ds_noise::legacy::LegacyRandom::new(0);
+                                placement.set_seed(
+                                    self.features.decoration_seed_of(neighbour) + 1 + 10_000 * 3,
+                                );
+                                crate::structure::mineshaft::place_in_chunk(
+                                    &start,
+                                    neighbour,
+                                    &mut world,
+                                    &mut placement,
+                                    min_y,
+                                    max_y,
+                                );
+                            }
                         }
                     }
                 }
@@ -274,6 +302,9 @@ pub struct Decorator {
     place_mineshaft: bool,
     world_seed: i64,
     mineshaft_biomes: Vec<String>,
+    mineshaft_starts: std::cell::RefCell<
+        BTreeMap<(i32, i32), Option<Rc<crate::structure::mineshaft::Mineshaft>>>,
+    >,
 }
 
 impl Decorator {
@@ -327,6 +358,7 @@ impl Decorator {
             place_mineshaft: true,
             world_seed: seed,
             mineshaft_biomes: Vec::new(),
+            mineshaft_starts: std::cell::RefCell::new(BTreeMap::new()),
         })
     }
 
@@ -372,6 +404,7 @@ impl Decorator {
             place_mineshaft: self.place_mineshaft,
             world_seed: self.world_seed,
             mineshaft_biomes: &self.mineshaft_biomes,
+            mineshaft_starts: &self.mineshaft_starts,
         }
     }
 
