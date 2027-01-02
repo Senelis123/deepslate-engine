@@ -2437,11 +2437,9 @@ fn sample_int<R: Draw>(provider: &IntProvider, random: &mut R) -> i32 {
 
 /// A normal draw from the two uniforms the game's own `nextGaussian` uses.
 fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
-    let first = random.next_float();
-    let second = random.next_float();
-    let magnitude = (-2.0 * first.max(f32::MIN_POSITIVE).ln()).sqrt();
-    let angle = std::f32::consts::TAU * second;
-    mean + deviation * magnitude * angle.cos()
+    // The game's `nextGaussian` is the polar method with a cached second value, not Box-Muller over two floats:
+    // the two consume different draws, and every position after a clamped normal lands elsewhere if it is wrong.
+    mean + deviation * random.next_gaussian() as f32
 }
 
 /// Walk a column from a position while the blocks are air or water and return the first that is neither: the
