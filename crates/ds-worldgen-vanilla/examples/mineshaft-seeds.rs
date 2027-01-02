@@ -353,6 +353,14 @@ fn main() {
                         "  game {name}: {} blocks, {hit} of them written by us",
                         positions.len()
                     );
+                    let missed: Vec<String> = positions
+                        .iter()
+                        .filter(|position| !written.contains_key(*position))
+                        .map(|(x, y, z)| format!("({x},{y},{z})"))
+                        .collect();
+                    if !missed.is_empty() {
+                        println!("    missed: {}", missed.join(" "));
+                    }
                     let sample: Vec<String> = positions
                         .iter()
                         .take(6)

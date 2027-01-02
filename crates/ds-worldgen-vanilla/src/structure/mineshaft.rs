@@ -822,13 +822,17 @@ pub struct Placer<'a, W: crate::feature_stage::World> {
 }
 
 impl<W: crate::feature_stage::World> Placer<'_, W> {
-    /// `getWorldPos`: the piece's own coordinates to the world's.
+    /// `getWorldPos`: the piece's own coordinates to the world's. The two horizontal axes turn with the piece's
+    /// orientation, so a corridor's `x` runs along its width and its `z` along its length whichever way it faces.
     fn world_pos(&self, x: i32, y: i32, z: i32) -> [i32; 3] {
-        [
-            self.piece.bbox.min_x + x,
-            self.piece.bbox.min_y + y,
-            self.piece.bbox.min_z + z,
-        ]
+        let bbox = &self.piece.bbox;
+        let (world_x, world_z) = match self.piece.orientation {
+            Direction::North => (bbox.min_x + x, bbox.max_z - z),
+            Direction::West => (bbox.max_x - z, bbox.min_z + x),
+            Direction::East => (bbox.min_x + z, bbox.min_z + x),
+            Direction::South | Direction::Up | Direction::Down => (bbox.min_x + x, bbox.min_z + z),
+        };
+        [world_x, bbox.min_y + y, world_z]
     }
 
     /// The block already there, inside the chunk box; air outside it.
@@ -1171,7 +1175,9 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
                 let x1 = piece.bbox.max_x;
                 let y1 = piece.bbox.max_y;
                 let z1 = piece.bbox.max_z;
-                let local = |x: i32, y: i32, z: i32| [x - x0, y - y0, z - z0];
+                // The crossing hands the box's own corner coordinates to `generateBox`, which offsets them by the
+                // corner a second time. That is the game's behaviour and it is kept: these are not local offsets.
+                let local = |x: i32, y: i32, z: i32| [x, y, z];
                 if piece.two_floored {
                     let mut a = local(x0 + 1, y0, z0);
                     let mut b = local(x1 - 1, y0 + 3 - 1, z1);
@@ -1265,13 +1271,13 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
                     local(x1 - 1, y0, z0 + 1),
                     local(x1 - 1, y0, z1 - 1),
                 ];
-                let top = local(0, y1, 0)[1];
+                let top = y1;
                 for pillar in pillars {
                     placer.place_support_pillar(pillar[0], pillar[1], pillar[2], top);
                 }
-                let floor_y = -1;
-                for x in 0..=span_x {
-                    for z in 0..=span_z {
+                let floor_y = y0 - 1;
+                for x in x0..=x1 {
+                    for z in z0..=z1 {
                         placer.set_planks_block(x, floor_y, z);
                     }
                 }

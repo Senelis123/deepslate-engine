@@ -69,6 +69,13 @@ name = "ds-core"
 version = "0.0.0"
 
 [[package]]
+name = "ds-entity"
+version = "0.0.0"
+dependencies = [
+ "ds-nbt",
+]
+
+[[package]]
 name = "ds-harness"
 version = "0.0.0"
 dependencies = [
