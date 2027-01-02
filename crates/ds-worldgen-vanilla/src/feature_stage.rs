@@ -813,6 +813,9 @@ impl FeatureStage {
                 Feature::SpeleothemCluster(cluster) => {
                     self.place_speleothem_cluster(cluster, position, world, random);
                 }
+                Feature::MonsterRoom(_) => {
+                    Self::place_monster_room(position, world, random);
+                }
                 Feature::Tree(tree) => {
                     if std::env::var("DS_TREE_COUNT").is_ok() {
                         let mut counted = Counted {
@@ -844,7 +847,8 @@ impl FeatureStage {
                         }
                         Feature::Selector(_)
                         | Feature::RandomSelector { .. }
-                        | Feature::Tree(_) => {}
+                        | Feature::Tree(_)
+                        | Feature::MonsterRoom(_) => {}
                     }
                 }
                 // The trees are chosen this way: the entries name *placed* features, so each draw runs that
@@ -1788,6 +1792,165 @@ fn is_adjacent_to_air<W: World>(world: &W, x: i32, y: i32, z: i32) -> bool {
 
 /// The draws a feature makes. Both generators the game uses for features answer these, so the stage can be run
 /// over either while it is being brought into line with the game.
+/// The blocks a dungeon will not write over: the game's `FEATURES_CANNOT_REPLACE` tag, read from the pack.
+const CANNOT_REPLACE: [&str; 7] = [
+    "minecraft:bedrock",
+    "minecraft:spawner",
+    "minecraft:chest",
+    "minecraft:end_portal_frame",
+    "minecraft:reinforced_deepslate",
+    "minecraft:trial_spawner",
+    "minecraft:vault",
+];
+
+/// The lowest block of the overworld, which is what the game compares against before it opens a hole in a floor.
+const WORLD_MIN_Y: i32 = -64;
+
+impl FeatureStage {
+    /// One cell of a dungeon's shell or interior, written the way the game writes it.
+    fn write_room_cell<W: World, R: Draw>(
+        world: &mut W,
+        random: &mut R,
+        at: Position,
+        y: i32,
+        shell: bool,
+    ) {
+        let state = world.state(at.0, at.1, at.2);
+        if shell {
+            let floor_open = at.1 >= WORLD_MIN_Y
+                && !world
+                    .state(at.0, at.1 - 1, at.2)
+                    .is_some_and(|state| stops_motion(state.name()));
+            if floor_open {
+                world.set(at.0, at.1, at.2, &BlockState::new("minecraft:air"));
+            } else if state
+                .as_ref()
+                .is_some_and(|state| stops_motion(state.name()))
+                && !is_named(state.as_ref(), "minecraft:chest")
+            {
+                let block = if y == -1 && random.next_int(4) != 0 {
+                    "minecraft:mossy_cobblestone"
+                } else {
+                    "minecraft:cobblestone"
+                };
+                safe_set(world, at, block);
+            }
+        } else if !is_named(state.as_ref(), "minecraft:chest")
+            && !is_named(state.as_ref(), "minecraft:spawner")
+        {
+            safe_set(world, at, "minecraft:air");
+        }
+    }
+
+    /// A dungeon: a cobblestone room with air inside, chests in the walls and a spawner at its centre.
+    ///
+    /// The room is the game's own shape - a radius of two or three in x and z, five blocks tall - and it is only
+    /// built where the rock above and below is solid and its walls hold between one and five open cells. The
+    /// interior is air, which is why a dungeon reads as cave volume in a block comparison.
+    fn place_monster_room<W: World, R: Draw>(origin: Position, world: &mut W, random: &mut R) {
+        if std::env::var("DS_ROOM_COUNT").is_ok() {
+            println!("ROOM attempt at {origin:?}");
+        }
+        let (ox, oy, oz) = origin;
+        let radius_x = i32::try_from(random.next_int(2)).unwrap_or(0) + 2;
+        let radius_z = i32::try_from(random.next_int(2)).unwrap_or(0) + 2;
+        let (x0, x1) = (-radius_x - 1, radius_x + 1);
+        let (z0, z1) = (-radius_z - 1, radius_z + 1);
+        let solid = |world: &W, x: i32, y: i32, z: i32| {
+            world
+                .state(x, y, z)
+                .is_some_and(|state| stops_motion(state.name()))
+        };
+        let empty = |world: &W, x: i32, y: i32, z: i32| {
+            world.state(x, y, z).is_none_or(|state| {
+                matches!(
+                    state.name(),
+                    "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                )
+            })
+        };
+        // The room needs rock above and below, and one to five open cells in its walls, which is what keeps a
+        // dungeon out of open air.
+        let mut open = 0;
+        for x in x0..=x1 {
+            for y in -1..=4 {
+                for z in z0..=z1 {
+                    let here = solid(world, ox + x, oy + y, oz + z);
+                    if y == -1 && !here {
+                        return;
+                    }
+                    if y == 4 && !here {
+                        return;
+                    }
+                    if (x == x0 || x == x1 || z == z0 || z == z1)
+                        && y == 0
+                        && empty(world, ox + x, oy, oz + z)
+                        && empty(world, ox + x, oy + 1, oz + z)
+                    {
+                        open += 1;
+                    }
+                }
+            }
+        }
+        if !(1..=5).contains(&open) {
+            if std::env::var("DS_ROOM_COUNT").is_ok() {
+                println!("ROOM rejected: {open} open cells");
+            }
+            return;
+        }
+        for x in x0..=x1 {
+            for y in (-1..=3).rev() {
+                for z in z0..=z1 {
+                    let shell = x == x0 || y == -1 || z == z0 || x == x1 || y == 4 || z == z1;
+                    Self::write_room_cell(world, random, (ox + x, oy + y, oz + z), y, shell);
+                }
+            }
+        }
+        for _ in 0..2 {
+            for _ in 0..3 {
+                let cx = ox
+                    + i32::try_from(random.next_int(radius_x.unsigned_abs() * 2 + 1)).unwrap_or(0)
+                    - radius_x;
+                let cz = oz
+                    + i32::try_from(random.next_int(radius_z.unsigned_abs() * 2 + 1)).unwrap_or(0)
+                    - radius_z;
+                let at = (cx, oy, cz);
+                if !empty(world, cx, oy, cz) {
+                    continue;
+                }
+                let mut walls = 0;
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    if solid(world, cx + dx, oy, cz + dz) {
+                        walls += 1;
+                    }
+                }
+                if walls != 1 {
+                    continue;
+                }
+                safe_set(world, at, "minecraft:chest");
+                break;
+            }
+        }
+        safe_set(world, origin, "minecraft:spawner");
+    }
+}
+
+/// Whether a state is the named block.
+fn is_named(state: Option<&BlockState>, name: &str) -> bool {
+    state.is_some_and(|state| state.name() == name)
+}
+
+/// Write a block, unless it is one the game's features are not allowed to replace.
+fn safe_set<W: World>(world: &mut W, at: Position, block: &str) {
+    if world
+        .state(at.0, at.1, at.2)
+        .is_some_and(|state| CANNOT_REPLACE.contains(&state.name()))
+    {
+        return;
+    }
+    world.set(at.0, at.1, at.2, &BlockState::new(block));
+}
+
 pub trait Draw {
     /// A value in `[0, 1)` with a float's precision.
     fn next_float(&mut self) -> f32;

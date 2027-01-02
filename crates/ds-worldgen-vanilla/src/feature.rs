@@ -721,7 +721,8 @@ pub fn is_ore(value: &ds_json::Value) -> bool {
         "minecraft:ore"
         | "minecraft:speleothem"
         | "minecraft:speleothem_cluster"
-        | "minecraft:simple_random_selector" => true,
+        | "minecraft:simple_random_selector"
+        | "minecraft:monster_room" => true,
         // `minecraft:tree` and `minecraft:random_selector` are read, tested and measured but not loaded. The tree
         // is complete and its position count is exact (ten delivered in chunk (8,4), which is what the count
         // draws), and no index from 30 to 45 puts it above the baseline, so what is wrong is not the count, the
@@ -930,6 +931,8 @@ pub enum Feature {
     SpeleothemCluster(SpeleothemCluster),
     /// A tree: `minecraft:tree` with a straight trunk and a spruce crown.
     Tree(Tree),
+    /// A dungeon: a small cobblestone room with air inside and a spawner at its centre, `minecraft:monster_room`.
+    MonsterRoom(MonsterRoom),
     /// A weighted choice among placed features: `minecraft:random_selector`, which is how the trees are chosen.
     /// The entries name *placed* features, so placing one re-enters the placement layer.
     RandomSelector {
@@ -939,6 +942,10 @@ pub enum Feature {
         default: Option<String>,
     },
 }
+
+/// A dungeon's configuration, which the pack writes as nothing at all: `minecraft:monster_room` takes no settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonsterRoom;
 
 /// A speleothem's configured shape, which the pack writes for `minecraft:speleothem`.
 #[derive(Debug, Clone)]
@@ -1273,6 +1280,7 @@ pub fn parse_configured(value: &ds_json::Value) -> Result<Vec<Feature>, String> 
         .unwrap_or_default();
     match kind {
         "minecraft:ore" => Ok(vec![Feature::Ore(Ore::parse(value)?)]),
+        "minecraft:monster_room" => Ok(vec![Feature::MonsterRoom(MonsterRoom)]),
         "minecraft:speleothem" => Ok(vec![Feature::Speleothem(Speleothem::parse(value)?)]),
         "minecraft:speleothem_cluster" => Ok(vec![Feature::SpeleothemCluster(
             SpeleothemCluster::parse(value)?,
