@@ -723,6 +723,10 @@ impl FeatureStage {
                         "  {id} step {step_index} index {index} seed {feature_seed} for chunk {chunk:?}"
                     );
                 }
+                if let Ok(mut slot) = cluster_stats::CURRENT_FEATURE.lock() {
+                    slot.clear();
+                    slot.push_str(id);
+                }
                 let mut random = R::from_seed(feature_seed);
                 if std::env::var("DS_ORE_DEBUG").is_ok() {
                     println!("  {id} modifiers {:?}", placed.modifiers);
@@ -1281,6 +1285,20 @@ impl FeatureStage {
             } else {
                 cluster.height_of_column(random, dx, dz, density, cluster_height)
             };
+        }
+        // When the two speleothems would meet, the game picks the seam with one int and splits the room between
+        // them: `SpeleothemClusterFeature.placeColumn` offsets 482-602, `Mth.randomBetweenInclusive(random,
+        // max(ceiling - stalactite, floor + 1), min(floor + stalagmite, ceiling - 1) + 1)`, then
+        // `stalactite = ceiling - pick` and `stalagmite = pick - 1 - floor`. The draw only happens in the
+        // overlapping case, so skipping it shifts every later draw in the stream.
+        if let (Some(ceiling_y), Some(floor_y)) = (ceiling, floor)
+            && ceiling_y - stalactite <= floor_y + stalagmite
+        {
+            let low = (ceiling_y - stalactite).max(floor_y + 1);
+            let high = (floor_y + stalagmite).min(ceiling_y - 1);
+            let pick = low + random.next_int((high + 2 - low) as u32) as i32;
+            stalactite = ceiling_y - pick;
+            stalagmite = pick - 1 - floor_y;
         }
         // A height is only as tall as the room in front of it.
         if let Some(ceiling_y) = ceiling {
@@ -1962,6 +1980,10 @@ pub trait Draw {
     fn next_gaussian(&mut self) -> f64;
     /// A coin, which costs one bit rather than a bounded draw.
     fn next_boolean(&mut self) -> bool;
+    /// The stream's state, for a trace that has to line up with the game's own stream.
+    fn state(&self) -> String {
+        "?".to_owned()
+    }
 }
 
 impl Draw for Xoroshiro {
@@ -1994,6 +2016,10 @@ impl Draw for Xoroshiro {
 }
 
 impl Draw for WorldgenRandom {
+    fn state(&self) -> String {
+        let (low, high, cached) = WorldgenRandom::state(self);
+        format!("{low}:{high}:g{}", u8::from(cached))
+    }
     fn next_float(&mut self) -> f32 {
         Self::next_float(self)
     }
@@ -2032,7 +2058,11 @@ impl Draw for LegacyRandom {
 /// How much work the cluster did, for the runs that ask: a feature that places nothing and a feature that was
 /// never called look the same in a block count, and telling them apart is what this is for.
 pub mod cluster_stats {
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The feature being placed right now, for the chain trace: the id is not carried into the walk.
+    pub static CURRENT_FEATURE: Mutex<String> = Mutex::new(String::new());
 
     /// Clusters the stage was asked to place.
     pub static CLUSTERS: AtomicUsize = AtomicUsize::new(0);
@@ -2213,6 +2243,14 @@ fn walk<R: Draw>(
                     }
                 }
             };
+            if let Ok(wanted) = std::env::var("DS_CHAIN_TRACE") {
+                let id = cluster_stats::CURRENT_FEATURE
+                    .lock()
+                    .map_or_else(|_| String::new(), |slot| slot.clone());
+                if id.contains(&wanted) {
+                    println!("  inner {times} at {position:?} state {}", random.state());
+                }
+            }
             for _ in 0..times {
                 walk(
                     modifiers,
@@ -2243,6 +2281,14 @@ fn walk<R: Draw>(
         Modifier::InSquare => {
             let next_x = x + random.next_int(16) as i32;
             let next_z = z + random.next_int(16) as i32;
+            if let Ok(wanted) = std::env::var("DS_CHAIN_TRACE") {
+                let id = cluster_stats::CURRENT_FEATURE
+                    .lock()
+                    .map_or_else(|_| String::new(), |slot| slot.clone());
+                if id.contains(&wanted) {
+                    println!("  square {next_x} {y} {next_z} state {}", random.state());
+                }
+            }
             walk(
                 modifiers,
                 at + 1,
@@ -2256,6 +2302,14 @@ fn walk<R: Draw>(
         }
         Modifier::HeightRange(provider) => {
             let next_y = sample_height(provider, random, anchor);
+            if let Ok(wanted) = std::env::var("DS_CHAIN_TRACE") {
+                let id = cluster_stats::CURRENT_FEATURE
+                    .lock()
+                    .map_or_else(|_| String::new(), |slot| slot.clone());
+                if id.contains(&wanted) {
+                    println!("  height {x} {next_y} {z} state {}", random.state());
+                }
+            }
             walk(
                 modifiers,
                 at + 1,
@@ -2445,17 +2499,26 @@ fn normal<R: Draw>(random: &mut R, mean: f32, deviation: f32) -> f32 {
 /// Walk a column from a position while the blocks are air or water and return the first that is neither: the
 /// game's `Column.scan`, once down for a floor and once up for a ceiling.
 fn scan_column<W: World>(world: &W, x: i32, y: i32, z: i32, step: i32, range: i32) -> Option<i32> {
+    // The game's `Column.scanDirection`: walk while the block is empty or water (the default placement options
+    // set `allow_water_placement`, so `canPlaceAt` accepts water as the search medium), at most `range - 1`
+    // moves, then require the block it stopped on to be neither empty nor water. Reading `PlacementOptions.DEFAULT`
+    // off the jar is what settles the water question: the third constructor argument is `iconst_1`.
     let mut cursor = y;
-    // The game moves at most `range - 1` steps from the origin before it tests the target, so the furthest
-    // position it can call a floor or a ceiling is `origin + range - 1`.
-    for _ in 0..range {
-        if is_empty_or_water(&name_at(world, x, cursor, z)) {
-            cursor += step;
-        } else {
-            return Some(cursor);
-        }
+    let mut steps = 1;
+    while steps < range && is_empty_or_water(&name_at(world, x, cursor, z)) {
+        cursor += step;
+        steps += 1;
     }
-    None
+    if is_neither_empty_nor_water(&name_at(world, x, cursor, z)) {
+        Some(cursor)
+    } else {
+        None
+    }
+}
+
+/// The game's `SpeleothemUtils.isNeitherEmptyNorWater`, the target a column's scan has to land on.
+fn is_neither_empty_nor_water(name: &str) -> bool {
+    !is_empty_or_water(name)
 }
 
 /// How much room there is in front of a column, capped at the height it asked for: the game's
