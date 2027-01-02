@@ -913,6 +913,22 @@ fn main() {
                     );
                 }
                 let _ = &game_column;
+                if std::env::var("DS_OURS_DUMP").is_ok() {
+                    for y in stages.min_y()..stages.max_y() {
+                        let column = ((z as usize) * 16 + x as usize) * height;
+                        let index =
+                            column + usize::try_from(y - stages.min_y()).expect("inside the span");
+                        if let Some(state) = blocks[index].as_ref() {
+                            println!(
+                                "OURS {} {} {} {}",
+                                chunk_x * 16 + x,
+                                y,
+                                chunk_z * 16 + z,
+                                state.name()
+                            );
+                        }
+                    }
+                }
                 for y in stages.min_y()..stages.max_y() {
                     let Some(section) = sections
                         .iter()
