@@ -1066,6 +1066,61 @@ fn compare_chunks_with_features(
             continue;
         }
         let ours_blocks = decorator.blocks((piece_chunk_x, piece_chunk_z));
+        // The terrain on its own, before any feature: if the snow is here and not in the decorated chunk, the
+        // feature pass is what removes it, and if it is missing here the snow step never fired for this chunk.
+        if std::env::var("DS_SNOW_DEBUG").is_ok() {
+            let held = decorator.decoration();
+            let (mask, _) = decorator
+                .stages()
+                .mask_with((piece_chunk_x, piece_chunk_z), held.carvers);
+            let terrain = decorator.stages().blocks_with_beard(
+                (piece_chunk_x, piece_chunk_z),
+                Some(&mask),
+                None,
+            );
+            let snow = terrain
+                .iter()
+                .filter(|block| {
+                    block
+                        .as_ref()
+                        .is_some_and(|state| state.name() == "minecraft:snow")
+                })
+                .count();
+            let mut game_snow = 0;
+            for z in 0..16_i32 {
+                for x in 0..16_i32 {
+                    for y in min_y..max_y {
+                        if sections
+                            .iter()
+                            .find(|section| i32::from(section.y) == y >> 4)
+                            .is_some_and(|section| {
+                                section.name_at(x, y & 15, z) == "minecraft:snow"
+                            })
+                        {
+                            game_snow += 1;
+                        }
+                    }
+                }
+            }
+            println!(
+                "snow in terrain ({piece_chunk_x},{piece_chunk_z}): {snow}, the game's: {game_snow}, \
+                 biomes at the top: {:?}",
+                {
+                    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+                    for z in 0..16_i32 {
+                        for x in 0..16_i32 {
+                            let name = decorator.stages().biome_at(
+                                piece_chunk_x * 16 + x,
+                                72,
+                                piece_chunk_z * 16 + z,
+                            );
+                            *found.entry(name).or_default() += 1;
+                        }
+                    }
+                    found
+                }
+            );
+        }
         if std::env::var("DS_SNOW_COUNT").is_ok() {
             let snow = ours_blocks
                 .iter()
