@@ -135,6 +135,7 @@ impl Decoration<'_> {
 
     /// The same blocks written into a buffer the caller already holds, column-major and `16 * 16 * height` long,
     /// which is the shape a comparison harness keeps its own chunk in.
+    #[allow(clippy::too_many_lines)]
     pub fn blocks_into(&self, chunk: (i32, i32), out: &mut [Option<BlockState>]) {
         let stages = self.stages;
         let min_y = stages.min_y();
@@ -182,7 +183,7 @@ impl Decoration<'_> {
                         let centre = (neighbour.0 * 16 + 8, 0, neighbour.1 * 16 + 8);
                         let biome = stages.biome_at(centre.0, centre.1, centre.2);
                         let allowed = self.mineshaft_biomes.is_empty()
-                            || self.mineshaft_biomes.iter().any(|name| *name == biome);
+                            || self.mineshaft_biomes.contains(&biome);
                         if allowed
                             && let Some(mineshaft) =
                                 crate::structure::mineshaft::start_for(self.world_seed, neighbour)
@@ -380,6 +381,7 @@ impl Decorator {
     }
 
     /// The same blocks written into a buffer the caller already holds.
+    #[allow(clippy::too_many_lines)]
     pub fn blocks_into(&self, chunk: (i32, i32), out: &mut [Option<BlockState>]) {
         self.decoration().blocks_into(chunk, out);
     }
