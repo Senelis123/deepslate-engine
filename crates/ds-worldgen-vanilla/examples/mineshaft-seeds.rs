@@ -49,6 +49,42 @@ fn main() {
             );
         }
     }
+    // One mineshaft, piece by piece, in the order the game adds them.
+    if let Ok(chunk) = std::env::var("DS_MINESHAFT_START") {
+        let parts: Vec<i32> = chunk
+            .split(',')
+            .filter_map(|part| part.trim().parse().ok())
+            .collect();
+        if let [chunk_x, chunk_z] = parts.as_slice() {
+            match ds_worldgen_vanilla::structure::mineshaft::start_for(seed, (*chunk_x, *chunk_z)) {
+                Some(mineshaft) => {
+                    println!(
+                        "start ({chunk_x},{chunk_z}): {} pieces",
+                        mineshaft.pieces.len()
+                    );
+                    for piece in &mineshaft.pieces {
+                        println!(
+                            "  {:?} {} {} {} {} {} {} depth {} rails {} spider {} sections {} two {} {}",
+                            piece.kind,
+                            piece.bbox.min_x,
+                            piece.bbox.min_y,
+                            piece.bbox.min_z,
+                            piece.bbox.max_x,
+                            piece.bbox.max_y,
+                            piece.bbox.max_z,
+                            piece.depth,
+                            piece.has_rails,
+                            piece.spider_corridor,
+                            piece.sections,
+                            piece.two_floored,
+                            piece.orientation.name()
+                        );
+                    }
+                }
+                None => println!("start ({chunk_x},{chunk_z}): none"),
+            }
+        }
+    }
     let mut passing = Vec::new();
     for chunk_x in -radius..=radius {
         for chunk_z in -radius..=radius {

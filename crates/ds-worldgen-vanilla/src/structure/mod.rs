@@ -12,6 +12,7 @@
 
 pub mod generate;
 mod jigsaw;
+pub mod mineshaft;
 mod place;
 mod pool;
 mod template;
