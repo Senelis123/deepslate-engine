@@ -1,0 +1,152 @@
+# A corpus of command lines whose parse result the vanilla server is asked for.
+#
+# The point of the corpus is the error side: a valid command tells us little that the tree's own report did
+# not already tell us, while a wrong one tells us the exact message and the exact cursor position the player
+# sees. Every line here is fed to the server by scripts/command-oracle.sh, and the answers are compared with
+# this crate's parser by crates/ds-command/tests/oracle.rs.
+#
+# Nothing here is destructive: the lines that do execute are harmless (they touch a time, a weather, a score),
+# because the server is a real one and the corpus runs against it.
+
+# --- commands that should parse
+time set 1000
+time set day
+time add 20
+time query daytime
+weather clear
+weather rain 100
+gamemode creative
+gamemode survival @a
+difficulty peaceful
+seed
+list
+say hello world
+me waves
+tp @p 1 2 3
+tp @s ~ ~1 ~
+tp @e[type=minecraft:zombie,limit=1] 0 64 0
+teleport @p 0 0 0 90 0
+setblock 0 64 0 minecraft:stone
+fill 0 64 0 2 64 2 minecraft:stone
+clone 0 64 0 2 64 2 5 64 0
+summon minecraft:zombie 0 64 0
+summon minecraft:pig 0 64 0 {NoAI:1b}
+kill @e[type=minecraft:zombie]
+effect give @p minecraft:speed 10 1
+enchant @p minecraft:sharpness 1
+xp add @p 10
+scoreboard objectives add test dummy
+scoreboard objectives list
+scoreboard players set @p test 1
+scoreboard players get @p test
+tag @p add foo
+team add red
+team modify red color red
+title @p title {"text":"hi"}
+tellraw @p {"text":"hi"}
+particle minecraft:flame 0 64 0 0 0 0 1 1
+playsound minecraft:block.note_block.bell master @p
+stopsound @p
+worldborder set 100
+worldborder center 0 0
+spawnpoint @p 0 64 0
+setworldspawn 0 64 0
+gamerule doDaylightCycle false
+gamerule keepInventory true
+help
+help give
+execute as @p run say hi
+execute at @p run setblock ~ ~ ~ minecraft:stone
+execute if entity @p run say yes
+advancement grant @p everything
+bossbar add test "Test"
+bossbar set test max 100
+data get entity @p Health
+locate structure minecraft:village
+forceload add 0 0
+schedule function minecraft:foo 1t
+random value 1..10
+
+# --- unknown command and incomplete command
+gvie @p
+tim
+time
+time set
+give
+tp
+scoreboard
+execute
+execute as
+advancement grant
+
+# --- wrong token for the argument
+time set abc
+time add abc
+gamemode creativex
+difficulty peacful
+tp @p 1 2 abc
+tp @p 1 2
+setblock 0 64 minecraft:stone
+weather rain abc
+xp add @p abc
+worldborder set abc
+effect give @p minecraft:speed abc
+scoreboard players set @p test abc
+
+# --- out of range
+xp add @p -2147483649
+time set 2147483648
+worldborder set -1
+effect give @p minecraft:speed 1000001
+weather rain -1
+
+# --- booleans
+gamerule doDaylightCycle yes
+gamerule doDaylightCycle true
+
+# --- selectors
+tp @q 0 0 0
+tp @e[nonsense=1] 0 0 0
+tp @e[type=] 0 0 0
+tp @e[limit=] 0 0 0
+tp @e[type=minecraft:zombie 0 0 0
+tp @a[limit=x] 0 0 0
+kill @s[type=minecraft:zombie]
+kill Notch
+
+# --- resource locations, ids and colours
+setblock 0 64 0 minecraft:
+setblock 0 64 0 NotAThing
+scoreboard objectives add "test" dummy
+team modify red color notacolour
+bossbar add test 12345
+
+# --- strings and quotes
+say "unclosed
+say "a\qb"
+say "a\"b"
+title @p title "quoted title"
+
+# --- numbers, ranges and time units
+random value 1..
+random value ..x
+random value 1..10..20
+time set 1m
+time set -1
+scoreboard players set @p test 1.5
+tp @p 1.0.0 0 0
+tp @p ~ ~ ~
+tp @p ^ ^ ^
+
+# --- coordinates
+setblock 0 64 0.5 minecraft:stone
+setblock ^ ^ ^ minecraft:stone
+tp @p 1 2 3 4
+tp @p 1 2 3 4 5 6
+rotate @s 1 2
+
+# --- trailing data and separators
+time set 1000x
+say hi
+gamerule doDaylightCycle true false
+gamemode creative extra
