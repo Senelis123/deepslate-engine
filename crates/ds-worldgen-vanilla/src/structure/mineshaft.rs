@@ -1322,6 +1322,14 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
     }
 
     /// Whether a block can carry a column: a stand-in for the game's `isFaceSturdy` upward.
+    /// The game's `isAir`: air, cave air and void air are all air to it.
+    fn is_air(name: &str) -> bool {
+        matches!(
+            name,
+            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+        )
+    }
+
     fn is_sturdy(name: &str) -> bool {
         !Self::is_replaceable(name)
     }
@@ -1378,7 +1386,7 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
     /// `isSupportingBox`.
     fn is_supporting_box(&self, x0: i32, x1: i32, y1: i32, z0: i32) -> bool {
         for x in x0..=x1 {
-            if self.name_at(x, y1 + 1, z0) == "minecraft:air" {
+            if Self::is_air(&self.name_at(x, y1 + 1, z0)) {
                 return false;
             }
         }
@@ -1590,7 +1598,7 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
         if !self.chunk_bbox.contains(pos) {
             return;
         }
-        if self.name_at(x, y, z) != "minecraft:air" {
+        if !Self::is_air(&self.name_at(x, y, z)) {
             return;
         }
         let below = self.world.state(pos[0], pos[1] - 1, pos[2]);
@@ -1604,7 +1612,7 @@ impl<W: crate::feature_stage::World> Placer<'_, W> {
 
     /// `placeSupportPillar` on a crossing.
     fn place_support_pillar(&mut self, x: i32, y0: i32, z: i32, y1: i32) {
-        if self.name_at(x, y1 + 1, z) != "minecraft:air" {
+        if !Self::is_air(&self.name_at(x, y1 + 1, z)) {
             self.generate_box(
                 x,
                 y0,
