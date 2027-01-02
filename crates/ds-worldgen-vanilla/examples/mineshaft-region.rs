@@ -37,6 +37,25 @@ fn is_mineshaft_material(name: &str) -> bool {
     )
 }
 
+/// The piece boxes of the given starts that reach a chunk.
+fn piece_boxes(
+    starts: &[Mineshaft],
+    chunk: (i32, i32),
+) -> Vec<ds_worldgen_vanilla::structure::BBox> {
+    let mut boxes = Vec::new();
+    for start in starts {
+        for piece in &start.pieces {
+            let bbox = piece.bbox;
+            if (bbox.min_x >> 4..=bbox.max_x >> 4).contains(&chunk.0)
+                && (bbox.min_z >> 4..=bbox.max_z >> 4).contains(&chunk.1)
+            {
+                boxes.push(bbox);
+            }
+        }
+    }
+    boxes
+}
+
 /// A world backed by the answer key's region, plus the blocks this run writes.
 type Sections = Rc<Vec<ds_chunk::Section>>;
 
@@ -216,19 +235,34 @@ fn main() {
             }
         }
     }
-    // The chunks the key really holds mineshaft blocks in. A start the key recorded but never decorated has none,
-    // and comparing against it would count its absence as our mistake.
+    // A chunk counts as built only where the key holds a mineshaft block inside one of our pieces' boxes: planks,
+    // chains and rails belong to other structures too, and a trial chamber's chains are not a mineshaft.
     let mut built: BTreeMap<(i32, i32), usize> = BTreeMap::new();
     for chunk in &chunks {
         let Some(sections) = world.sections(*chunk) else {
             continue;
         };
+        let boxes = piece_boxes(&starts, *chunk);
+        if boxes.is_empty() {
+            continue;
+        }
         let mut here = 0;
         for section in sections.iter() {
             for y in 0..16 {
                 for z in 0..16 {
                     for x in 0..16 {
-                        if is_mineshaft_material(section.name_at(x, y, z)) {
+                        if !is_mineshaft_material(section.name_at(x, y, z)) {
+                            continue;
+                        }
+                        let position = (
+                            chunk.0 * 16 + x,
+                            i32::from(section.y) * 16 + y,
+                            chunk.1 * 16 + z,
+                        );
+                        if boxes
+                            .iter()
+                            .any(|bbox| bbox.contains([position.0, position.1, position.2]))
+                        {
                             here += 1;
                         }
                     }
@@ -307,6 +341,7 @@ fn main() {
         let Some(sections) = world.sections(*chunk) else {
             continue;
         };
+        let boxes = piece_boxes(&starts, *chunk);
         let mut here = 0;
         for section in sections.iter() {
             for y in 0..16 {
@@ -316,12 +351,18 @@ fn main() {
                         if !is_mineshaft_material(name) {
                             continue;
                         }
-                        here += 1;
                         let position = (
                             chunk.0 * 16 + x,
                             i32::from(section.y) * 16 + y,
                             chunk.1 * 16 + z,
                         );
+                        if !boxes
+                            .iter()
+                            .any(|bbox| bbox.contains([position.0, position.1, position.2]))
+                        {
+                            continue;
+                        }
+                        here += 1;
                         *game.entry(name.to_owned()).or_default() += 1;
                         if world
                             .written
