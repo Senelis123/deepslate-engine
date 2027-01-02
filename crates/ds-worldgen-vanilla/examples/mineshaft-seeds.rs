@@ -11,9 +11,30 @@
 
 use ds_noise::legacy::LegacyRandom;
 
+/// A world the pieces can write into: a map of the blocks written so far.
+struct MapWorld<'a>(&'a mut std::collections::BTreeMap<(i32, i32, i32), String>);
+
+impl ds_worldgen_vanilla::feature_stage::World for MapWorld<'_> {
+    fn state(&self, x: i32, y: i32, z: i32) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
+        self.0
+            .get(&(x, y, z))
+            .map(ds_worldgen_vanilla::block_state::BlockState::new)
+    }
+
+    fn set(&mut self, x: i32, y: i32, z: i32, state: &ds_worldgen_vanilla::block_state::BlockState) {
+        self.0.insert((x, y, z), state.name().to_owned());
+    }
+
+    fn top(&self, _x: i32, _z: i32) -> Option<i32> {
+        None
+    }
+}
+
+
 /// The frequency the mineshaft structure set carries.
 const FREQUENCY: f64 = 0.004;
 
+#[allow(clippy::too_many_lines)]
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let Some(seed) = arguments.next().and_then(|value| value.parse::<i64>().ok()) else {
@@ -174,8 +195,8 @@ fn main() {
             }
             let mut world: std::collections::BTreeMap<(i32, i32, i32), String> =
                 std::collections::BTreeMap::new();
-            struct MapWorld<'a>(&'a mut std::collections::BTreeMap<(i32, i32, i32), String>);
-            impl ds_worldgen_vanilla::feature_stage::World for MapWorld<'_> {
+
+
                 fn state(
                     &self,
                     x: i32,
@@ -184,7 +205,7 @@ fn main() {
                 ) -> Option<ds_worldgen_vanilla::block_state::BlockState> {
                     self.0
                         .get(&(x, y, z))
-                        .map(|name| ds_worldgen_vanilla::block_state::BlockState::new(name))
+                        .map(ds_worldgen_vanilla::block_state::BlockState::new)
                 }
                 fn set(
                     &mut self,
