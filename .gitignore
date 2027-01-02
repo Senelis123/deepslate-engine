@@ -9,6 +9,7 @@ fixtures/vanilla-26.4.1/blocks.json
 fixtures/vanilla-26.4.1/blocks-index.json
 fixtures/vanilla-26.4.1/chunk_*.nbt.gz
 fixtures/vanilla-26.4.1/density-function-schema.txt
+fixtures/vanilla-26.4.1/entity-types.txt
 fixtures/vanilla-26.4.1/item-components/
 fixtures/vanilla-26.4.1/tags/
 fixtures/vanilla-26.4.1/recipes/
