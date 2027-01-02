@@ -234,6 +234,21 @@ pub struct Decorator {
 }
 
 impl Decorator {
+    /// Apply the game's own biome parameter list to the stages this decorator owns.
+    ///
+    /// The list is not in the data pack - the overworld's 7595 points are built into the game - so a caller that
+    /// does not hand one over gets whatever the pack's own files say, which resolves the climate to a single biome
+    /// and costs every cold column its snow and every biome its own features. One call fixes both.
+    ///
+    /// # Errors
+    ///
+    /// Returns what the parameter list could not be read as.
+    pub fn with_parameters(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let parameters = crate::climate::load_parameter_list(path)?;
+        self.stages.with_parameters(parameters);
+        Ok(())
+    }
+
     /// Load every stage once. `feature_order` is the game's `feature_order.json` flattened to the text
     /// `parse_feature_order` reads; without it the features run in the order the pack lists them, which is not the
     /// game's.

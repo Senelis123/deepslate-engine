@@ -277,6 +277,11 @@ fn main() {
         )
         .expect("the decorator");
         decorator.place_structure(std::env::var("DS_NO_STRUCTURE").is_err());
+        // The parameter list is the game's own and is not in the pack: without it every climate resolves to one
+        // biome, which costs the snow on every cold column and every biome its own features.
+        if let Some(path) = &parameters {
+            decorator.with_parameters(path).expect("the parameter list");
+        }
         decorator
     });
     let bytes = std::fs::read(&region).expect("the region file");
