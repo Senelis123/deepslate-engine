@@ -1213,8 +1213,7 @@ impl FeatureStage {
                 .and_then(|slot| *slot);
             let id = cluster_stats::CURRENT_FEATURE
                 .lock()
-                .map(|slot| slot.clone())
-                .unwrap_or_default();
+                .map_or_else(|_| String::new(), |slot| slot.clone());
             println!(
                 "  cluster origin {origin:?} in chunk ({}, {}) from source {source:?} feature {id}",
                 origin.0.div_euclid(16),
