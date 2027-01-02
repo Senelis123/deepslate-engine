@@ -16,6 +16,9 @@ members = [
     "crates/ds-chunk",
     "crates/ds-parity",
     "crates/ds-bench",
+    "crates/ds-tag",
+    "crates/ds-block",
+    "crates/ds-item",
 ]
 
 [workspace.package]
