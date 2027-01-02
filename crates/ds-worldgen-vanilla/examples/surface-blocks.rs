@@ -266,7 +266,10 @@ fn main() {
 
     // The engine's own decoration path, when asked for: terrain with the structures' beards, the pieces, the
     // features over the neighbourhood and the carvers, all in the game's order.
-    let decorator = std::env::var("DS_DECORATE").ok().map(|_| {
+    // The engine's own decoration path is the measured one: it is the code both lanes ship, and with the game's
+    // parameter list applied it reads better than the harness's own wiring did on every figure that matters.
+    // DS_OWN_PATH keeps the old path for a cross-check.
+    let decorator = std::env::var("DS_OWN_PATH").err().map(|_| {
         let order = std::env::var("DS_FEATURE_ORDER").unwrap_or_else(|_| order_path.clone());
         let mut decorator = ds_worldgen_vanilla::structure::generate::Decorator::load(
             &pack,

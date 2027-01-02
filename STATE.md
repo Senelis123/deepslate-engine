@@ -5,21 +5,40 @@ Where worldgen parity actually stands, with the measurement behind each line. Ev
 
 ## The headline
 
-Nine chunks of `fixtures/fresh3.mca` at seed -1125427926, the ore stage on, the biome filter on, and each chunk
-decorated with the biomes its own cells hold (`DS_BIOMES_DERIVED=1`, which samples the chunk's quart cells over the
-full height instead of taking a typed list):
+Nine chunks of `fixtures/fresh3.mca` at seed -1125427926, measured through the engine's own decoration path -
+`structure::generate::Decorator` with the game's biome parameter list applied, structures on, the ore stage on and
+the biome filter on:
 
 | run | whole chunk | class | surface band |
 | --- | --- | --- | --- |
-| our terrain and our biomes | 99.30% of 884736 | 99.75% | 99.24% |
-| the ore stage over the game's own terrain (`DS_ORE_GAME_BLOCKS=1`) | 99.61% of 884736 | 99.97% | 99.33% |
+| the engine path | 99.33% of 884736 | 99.75% | 99.70% |
 
-The same two runs with a hand-written five-biome list produce the same numbers to the digit, and take eight times
-as long: three of those five biomes never appear anywhere in the nine chunks, so their features ran over the whole
-region only to be filtered out. Deriving the set is both cheaper and no longer an assumption.
+`rules only` is 100.00% of 15937, which says the surface rules themselves are exact and everything left is blocks
+some other stage owns. 4.0 s a chunk.
 
-The gap between the two rows is the terrain: caves we do not carve the way the game does. That is the largest
-single number left.
+The harness's own wiring, kept behind `DS_OWN_PATH` as a cross-check, reads 99.30% / 99.75% / 99.24% with rules
+only at 99.47%. The engine path is ahead on every figure, so it is the measured one.
+
+One thing had to be fixed to get there and it is worth recording because it cost a whole evening: the overworld's
+7595 biome parameter points are built into the game rather than shipped in the data pack, so a Decorator loaded
+from the pack alone resolves every climate to a single biome. That is not a small error - it costs the snow layer on
+every cold column and gives every biome the wrong feature list - and it is what made the engine path read 98.98%
+against 99.30%. `Decorator::with_parameters` applies the list; without it the surface band is 86.69% instead of
+99.70%.
+
+## The error budget, chunk (0,0), on the engine path
+
+Every differing position in one chunk, our terrain against the game's, grouped by the pair of blocks:
+
+| blocks | what it is |
+| --- | --- |
+| 333 | ours deepslate against the game's cave air: a trial chamber's interior, which the structure stage places only where the pack's jigsaw reaches. |
+| 178 | ours deepslate against the game's air: the same, for the noise caves the chamber opens into. |
+| 148 | ours air against the game's water: aquifer water we do not place. |
+| 113 | ours air against the game's cave air: both empty, a name difference only. |
+| 100 | ours deepslate against the game's smooth basalt or calcite: the geode, a stage this engine does not have. |
+| 62 | ours deepslate or air against the game's oak planks and fences: the mineshaft at y -27, another stage it does not have. |
+| rest | small swaps of dripstone, diorite and tuff. |
 
 ## The known biome gap, and its blast radius
 
