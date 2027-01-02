@@ -119,9 +119,7 @@ pub struct Decoration<'a> {
     pub mineshaft_biomes: &'a [String],
     /// Every mineshaft start assembled so far, by its chunk: a start's pieces reach far enough that a chunk needs
     /// the starts of its neighbours, and rebuilding them per chunk would cost more than the placement itself.
-    pub mineshaft_starts: &'a std::cell::RefCell<
-        BTreeMap<(i32, i32), Option<Rc<crate::structure::mineshaft::Mineshaft>>>,
-    >,
+    pub mineshaft_starts: &'a StartCache,
 }
 
 impl Decoration<'_> {
@@ -190,27 +188,26 @@ impl Decoration<'_> {
                             for dx in -6..=6 {
                                 let origin = (neighbour.0 + dx, neighbour.1 + dz);
                                 let cached = self.mineshaft_starts.borrow().get(&origin).cloned();
-                                let start = match cached {
-                                    Some(known) => known,
-                                    None => {
-                                        let centre = (origin.0 * 16 + 8, 0, origin.1 * 16 + 8);
-                                        let biome = stages.biome_at(centre.0, centre.1, centre.2);
-                                        let allowed = self.mineshaft_biomes.is_empty()
-                                            || self.mineshaft_biomes.contains(&biome);
-                                        let found = allowed
-                                            .then(|| {
-                                                crate::structure::mineshaft::start_for(
-                                                    self.world_seed,
-                                                    origin,
-                                                )
-                                            })
-                                            .flatten()
-                                            .map(Rc::new);
-                                        self.mineshaft_starts
-                                            .borrow_mut()
-                                            .insert(origin, found.clone());
-                                        found
-                                    }
+                                let start = if let Some(known) = cached {
+                                    known
+                                } else {
+                                    let centre = (origin.0 * 16 + 8, 0, origin.1 * 16 + 8);
+                                    let biome = stages.biome_at(centre.0, centre.1, centre.2);
+                                    let allowed = self.mineshaft_biomes.is_empty()
+                                        || self.mineshaft_biomes.contains(&biome);
+                                    let found = allowed
+                                        .then(|| {
+                                            crate::structure::mineshaft::start_for(
+                                                self.world_seed,
+                                                origin,
+                                            )
+                                        })
+                                        .flatten()
+                                        .map(Rc::new);
+                                    self.mineshaft_starts
+                                        .borrow_mut()
+                                        .insert(origin, found.clone());
+                                    found
                                 };
                                 let Some(start) = start else {
                                     continue;
@@ -290,6 +287,10 @@ impl Decoration<'_> {
     }
 }
 
+/// A mineshaft start by the chunk that owns it, or nothing when that chunk has none.
+type StartCache =
+    std::cell::RefCell<BTreeMap<(i32, i32), Option<Rc<crate::structure::mineshaft::Mineshaft>>>>;
+
 /// The same decoration with everything it needs owned, so a harness can build it once and call it per chunk.
 #[allow(missing_debug_implementations)]
 pub struct Decorator {
@@ -302,9 +303,7 @@ pub struct Decorator {
     place_mineshaft: bool,
     world_seed: i64,
     mineshaft_biomes: Vec<String>,
-    mineshaft_starts: std::cell::RefCell<
-        BTreeMap<(i32, i32), Option<Rc<crate::structure::mineshaft::Mineshaft>>>,
-    >,
+    mineshaft_starts: StartCache,
 }
 
 impl Decorator {
