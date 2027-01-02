@@ -28,6 +28,7 @@
 //!     structures: &structures,
 //!     carvers: &[],
 //!     place_structure: true,
+//!     place_beard: true,
 //! };
 //! let blocks = decoration.blocks((0, 0));
 //! assert_eq!(blocks.len(), 16 * 16 * 384);
@@ -104,6 +105,9 @@ pub struct Decoration<'a> {
     pub carvers: &'a [crate::carving::CarverEntry],
     /// Whether the structure is placed at all, which is what makes a with-and-without pair comparable.
     pub place_structure: bool,
+    /// Whether the terrain is shaped by the beard of the starts within reach. Turned off on its own, it measures the
+    /// beard's own contribution with the pieces still placed.
+    pub place_beard: bool,
 }
 
 impl Decoration<'_> {
@@ -137,7 +141,7 @@ impl Decoration<'_> {
                 let neighbour = (chunk.0 + dx, chunk.1 + dz);
                 let (mask, _) = stages.mask_with(neighbour, self.carvers);
                 let starts = starts_near(neighbour);
-                let beard = if self.place_structure {
+                let beard = if self.place_structure && self.place_beard {
                     self.structures.beard(&starts, [neighbour.0, neighbour.1])
                 } else {
                     None
@@ -231,6 +235,7 @@ pub struct Decorator {
     structures: StructureStage,
     carvers: Vec<crate::carving::CarverEntry>,
     place_structure: bool,
+    place_beard: bool,
 }
 
 impl Decorator {
@@ -280,12 +285,18 @@ impl Decorator {
             structures,
             carvers,
             place_structure: true,
+            place_beard: true,
         })
     }
 
     /// Whether the structure is placed at all. Turning it off is what makes a with-and-without pair comparable.
     pub fn place_structure(&mut self, place: bool) {
         self.place_structure = place;
+    }
+
+    /// Whether the beard shapes the terrain. Off on its own measures the beard with the pieces still placed.
+    pub fn place_beard(&mut self, place: bool) {
+        self.place_beard = place;
     }
 
     /// The stages, for a harness that needs the terrain or the biomes on their own.
@@ -306,6 +317,7 @@ impl Decorator {
             structures: &self.structures,
             carvers: &self.carvers,
             place_structure: self.place_structure,
+            place_beard: self.place_beard,
         }
     }
 

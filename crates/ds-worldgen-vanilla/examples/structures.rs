@@ -972,6 +972,7 @@ fn compare_chunks_with_features(
     )
     .expect("the decorator");
     decorator.place_structure(std::env::var("DS_STRUCT_NO_CHAMBER").is_err());
+    decorator.place_beard(std::env::var("DS_STRUCT_NO_BEARD").is_err());
     // The overworld's parameter list is built into the game, not the pack: without it every climate resolves to one
     // biome, which costs the snow on every cold column and gives every biome the wrong feature list.
     match std::env::var("DS_PARAMETERS") {
