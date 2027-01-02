@@ -844,7 +844,11 @@ impl FeatureStage {
                     self.place_speleothem_cluster(cluster, position, world, random);
                 }
                 Feature::MonsterRoom(_) => {
-                    Self::place_monster_room(position, world, random);
+                    // The dungeon is a stage of its own for measurement: turning it off is what makes a
+                    // with-and-without pair comparable.
+                    if std::env::var("DS_NO_DUNGEON").is_err() {
+                        Self::place_monster_room(position, world, random);
+                    }
                 }
                 Feature::Spring(spring) => {
                     Self::place_spring(spring, position, world);
