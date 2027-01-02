@@ -407,7 +407,7 @@ fn main() {
                         ) && sections
                             .iter()
                             .find(|section| i32::from(section.y) == y >> 4)
-                            .map_or(true, |section| {
+                            .is_none_or(|section| {
                                 section.name_at(x & 15, y & 15, z & 15) != name.as_str()
                             })
                     })
