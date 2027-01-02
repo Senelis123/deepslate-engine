@@ -1299,10 +1299,11 @@ impl FeatureStage {
             );
             floor = Some(floor_y - 1);
         }
-        // The game's `getMaxHeightForThisColumn`, with the default placement mode: the room between the ceiling
-        // and the floor caps the height, so a column in a crack grows short instead of tall. The floor here is
-        // the one the pool may have moved down, which is the one the game reads after its own pool step.
-        let max_height = match (ceiling, floor) {
+        // A stalactite is capped by the room it hangs in: in the default `floor_and_ceiling` mode the game takes
+        // `min(cluster height, ceiling - floor)` with the floor the pool may have moved down. The stalagmite is
+        // not: the game's `getMaxHeightForThisColumn` returns the height unchanged in that same mode, so a
+        // stalagmite with no ceiling above it grows to the cluster's full height.
+        let stalactite_max_height = match (ceiling, floor) {
             (Some(ceiling_y), Some(floor_y)) => cluster_height.min(ceiling_y - floor_y),
             _ => cluster_height,
         };
@@ -1315,10 +1316,10 @@ impl FeatureStage {
         {
             let thickness = cluster.speleothem_block_layer_thickness.sample(random);
             self.replace_with_base(cluster, world, (x, ceiling_y, z), thickness, 1);
-            if max_height <= 1 {
+            if stalactite_max_height <= 1 {
                 cluster_stats::bump(&cluster_stats::TIGHT);
             }
-            stalactite = cluster.height_of_column(random, dx, dz, density, max_height);
+            stalactite = cluster.height_of_column(random, dx, dz, density, stalactite_max_height);
             if stalactite == 0 {
                 cluster_stats::bump(&cluster_stats::GATE_ZERO);
             }
@@ -1339,7 +1340,7 @@ impl FeatureStage {
                 );
                 (stalactite + difference).max(0)
             } else {
-                cluster.height_of_column(random, dx, dz, density, max_height)
+                cluster.height_of_column(random, dx, dz, density, cluster_height)
             };
         }
         // When the two speleothems would meet, the game picks the seam with one int and splits the room between
