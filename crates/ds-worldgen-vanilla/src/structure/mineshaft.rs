@@ -981,9 +981,24 @@ fn is_in_invalid_location<W: crate::feature_stage::World>(
 }
 
 /// Write every piece that reaches a chunk, the way `StructureStart.placeInChunk` does.
-#[allow(clippy::too_many_lines)]
 pub fn place_in_chunk<W: crate::feature_stage::World>(
     mineshaft: &Mineshaft,
+    chunk: (i32, i32),
+    world: &mut W,
+    random: &mut LegacyRandom,
+    min_y: i32,
+    max_y: i32,
+) {
+    for piece in &mineshaft.pieces {
+        place_piece(piece, chunk, world, random, min_y, max_y);
+    }
+}
+
+/// Write one piece into a chunk: `StructurePiece.postProcess`, with the piece's own random drawn in the order the
+/// game draws it.
+#[allow(clippy::too_many_lines)]
+pub fn place_piece<W: crate::feature_stage::World>(
+    piece: &Piece,
     chunk: (i32, i32),
     world: &mut W,
     random: &mut LegacyRandom,
@@ -998,21 +1013,21 @@ pub fn place_in_chunk<W: crate::feature_stage::World>(
         max_y: max_y - 1,
         max_z: chunk.1 * 16 + 15,
     };
-    for piece in &mineshaft.pieces {
-        if !piece.bbox.intersects(&chunk_bbox) {
-            continue;
+    if !piece.bbox.intersects(&chunk_bbox) {
+        return;
+    }
+    if std::env::var("DS_MINESHAFT_NO_INVALID").is_err()
+        && is_in_invalid_location(world, piece, &chunk_bbox)
+    {
+        if std::env::var("DS_MINESHAFT_TRACE").is_ok() {
+            eprintln!(
+                "  skipped {:?} {:?} invalid location",
+                piece.kind, piece.bbox
+            );
         }
-        if std::env::var("DS_MINESHAFT_NO_INVALID").is_err()
-            && is_in_invalid_location(world, piece, &chunk_bbox)
-        {
-            if std::env::var("DS_MINESHAFT_TRACE").is_ok() {
-                eprintln!(
-                    "  skipped {:?} {:?} invalid location",
-                    piece.kind, piece.bbox
-                );
-            }
-            continue;
-        }
+        return;
+    }
+    {
         let mut placer = Placer {
             world,
             piece,
