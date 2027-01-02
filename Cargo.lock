@@ -42,6 +42,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ds-block"
+version = "0.0.0"
+dependencies = [
+ "ds-tag",
+ "serde_json",
+]
+
+[[package]]
 name = "ds-chunk"
 version = "0.0.0"
 dependencies = [
@@ -57,6 +65,14 @@ version = "0.0.0"
 name = "ds-harness"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
+]
+
+[[package]]
+name = "ds-item"
+version = "0.0.0"
+dependencies = [
+ "ds-tag",
  "serde_json",
 ]
 
@@ -89,6 +105,13 @@ dependencies = [
 [[package]]
 name = "ds-proto"
 version = "0.0.0"
+
+[[package]]
+name = "ds-tag"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "ds-trace"
