@@ -1000,6 +1000,18 @@ fn compare_chunks_with_features(
             && z >= start.bbox.min_z - 1
             && z <= start.bbox.max_z + 1
     };
+    // A box to print block by block, for settling what a handful of differences actually is.
+    let look: Option<(i32, i32, i32, i32)> =
+        std::env::var("DS_STRUCT_LOOK").ok().and_then(|text| {
+            let parts: Vec<i32> = text
+                .split(',')
+                .filter_map(|part| part.trim().parse().ok())
+                .collect();
+            match parts.as_slice() {
+                [x, y, z, radius] => Some((*x, *y, *z, *radius)),
+                _ => None,
+            }
+        });
     let mut whole = (0_usize, 0_usize);
     let mut outside = (0_usize, 0_usize);
     // Where the remaining differences sit relative to the chamber, and what they are made of: a difference the
@@ -1060,6 +1072,21 @@ fn compare_chunks_with_features(
                     let same = ours == theirs
                         || (ours == "minecraft:air" && theirs == "minecraft:cave_air")
                         || (theirs == "minecraft:air" && ours == "minecraft:cave_air");
+                    if let Some((look_x, look_y, look_z, radius)) = look
+                        && (piece_chunk_x * 16 + x - look_x).abs() <= radius
+                        && (y - look_y).abs() <= radius
+                        && (piece_chunk_z * 16 + z - look_z).abs() <= radius
+                        && (ours != "minecraft:air" || theirs != "minecraft:air")
+                    {
+                        println!(
+                            "look {} {} {} ours {} game {}",
+                            piece_chunk_x * 16 + x,
+                            y,
+                            piece_chunk_z * 16 + z,
+                            ours,
+                            theirs
+                        );
+                    }
                     if is_structure_block(&theirs) || is_structure_block(&ours) {
                         chamber_total += 1;
                         if ours == theirs {
