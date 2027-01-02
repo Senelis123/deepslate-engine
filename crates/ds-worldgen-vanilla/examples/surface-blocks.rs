@@ -492,6 +492,18 @@ fn main() {
         }
         let started = Instant::now();
         let (mask, _) = stages.mask_with((chunk_x, chunk_z), &carvers);
+        // Every block our carvers remove in this chunk, so the game's own carve can be compared block for block.
+        if std::env::var("DS_MASK_DUMP").is_ok() {
+            for x in 0..16_i32 {
+                for z in 0..16_i32 {
+                    for y in stages.min_y()..stages.max_y() {
+                        if mask.contains(x, y, z) {
+                            println!("MASK {} {} {}", chunk_x * 16 + x, y, chunk_z * 16 + z);
+                        }
+                    }
+                }
+            }
+        }
         let mut blocks = stages.blocks((chunk_x, chunk_z), Some(&mask));
         // The ore stage is off unless asked for: it is not matching the game yet, and a comparison that quietly
         // includes it would report a worse number than the stages under test deserve.

@@ -95,33 +95,17 @@ Every differing position in one chunk, our terrain against the game's, grouped b
 
 The 511 missing cave blocks are not spread evenly: by height they pile up at y -25 to -20 (49, 84, 69, 64 and 53 blocks at those five levels, 319 of the 511), with a tail down to y -15 and a handful at y 24 and 25. A band at that height is where the large noise caves sit, so the cave work starts there.
 
-They are tunnels we never walk. The 520 split by what the game wrote there: 342 `cave_air`, which only a carver
-writes, and 178 `air`, which is the density function's own cave volume. For the 342, no ellipsoid our carving writes
-into chunk (0,0) - 3000 of them, dumped with `DS_CARVE_DUMP` - comes within 8.9 blocks of the nearest one and the
-median distance is 26.5. That is not a radius that is slightly too small or a shape that is slightly misplaced: those
-tunnels are absent from our carving altogether, and the question is why we do not start or do not walk them.
+Our carvers are exact, and the missing volume is not a carver's at all.
 
-The density side-by-side says the same thing from the other end. `DensityDump` in the jar harness prints the game's
-own `final_density` at any list of positions, and at those 520 the game's field is positive and within a hair of
-ours. The game does not carve them because its field says open; its field says rock, exactly as ours does, and the
-carver is what removes the block afterwards.
+`CarverDump` in the jar harness drives the game's own `CaveWorldCarver`, `CaveExtraUndergroundCarver` and
+`CanyonWorldCarver` over the same seventeen by seventeen sources with a recording `CarverOutput`, and the set of
+blocks it removes from chunk (0,0) is **identical** to ours: 493 blocks, the same 493 positions, from 60 starts. Not
+one of the 520 missing positions is among them.
 
-What the field says at those positions: with `DS_DENSITY_FILE` the density is printed at a list of positions, and
-every one of the 520 has ours positive but tiny - 0.0004 to 0.134, median 0.118 - while positions both sides agree
-are open sit at or below -0.0017. So the field is right about which side of zero the world is on except in a narrow
-band above zero, and a whole cavern's worth of blocks sits in that band because the field is flat there: a small
-spatial difference in the noise is a large difference in density. A uniform threshold shift is ruled out: of the
-3201 positions in the same box with density between 0 and 0.2, only 511 are blocks we get wrong, so the game is not
-simply carving at 0.13 instead of 0. The next question is where a difference of about a tenth in density comes from.
-
-What 26.4.1 does, read from the jar rather than assumed: the whole density graph is evaluated in **f32**. A noise
-leaf's sampler is `NoiseFunction$Sampler.sampleValue(context, x, y, z)` returning a float, computed as
-`noise.get(x * xzScale, y * yScale, z * xzScale)` on integer block coordinates with no offset, and every operator's
-sampler returns a float into a `DensityBuffer` holding a `float[]`. The grid is a `DensityVolume` built per chunk as
-size 16 x height x 16 from the chunk's minimum block coordinates and the settings' minimum y, which is the same
-corner alignment ours uses. Ours evaluates in f64, so the arithmetic is not the game's even where the shape is; that
-alone cannot explain a tenth of a density, but it is a real difference and worth closing for speed as much as for
-parity.
+What writes `cave_air` in the game's chunk besides a carver is a structure: the trial chamber and the mineshaft
+place their own air. This harness does not place structures yet - it decorates features but leaves the structure
+stage to lane 2 - so their interior is missing from our chunk and reads as a cave we failed to carve. The block
+counts said `cave_air` and I read that as "a carver wrote it", which is true of a carver and of a structure alike.
 
 The carver side is still worth having ruled out, because it was the standing suspect. `create_tunnel` was read
 against the jar instruction by instruction and matches on every line - the size `1.5 + sin(step*PI/maxSteps) *
