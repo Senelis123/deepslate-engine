@@ -14,7 +14,10 @@ crates=(ds-block ds-chunk ds-command ds-core ds-entity ds-harness ds-item ds-jso
 total_listed=0
 
 for crate in "${crates[@]}"; do
-    listed=$(cargo test -p "$crate" -- --list 2>/dev/null | grep -c ': test$' || true)
+    # --all-targets, because that is what the run below uses: without it the listing also counts the
+    # crate's doctests, which `--all-targets` never runs, and the totals disagree by however many
+    # examples a doc comment happens to carry.
+    listed=$(cargo test -p "$crate" --all-targets -- --list 2>/dev/null | grep -c ': test$' || true)
     if [ "$listed" -eq 0 ]; then
         echo "::error::crate $crate lists no tests; a suite that runs nothing is not a pass"
         exit 1
