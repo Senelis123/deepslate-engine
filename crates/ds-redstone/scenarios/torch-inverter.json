@@ -1,0 +1,19 @@
+{
+  "name": "torch-inverter",
+  "platform": {"from": [-2, 100, 18], "to": [10, 100, 22], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 20], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "false"}}}},
+    {"set": {"pos": [1, 101, 20], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 20], "state": {"block": "minecraft:redstone_torch", "properties": {"lit": "true"}}}},
+    {"set": {"pos": [3, 101, 20], "state": {"block": "minecraft:redstone_lamp"}}},
+    {"step": 2},
+    {"probe": [[1,101,20],[2,101,20],[3,101,20]]},
+    {"set": {"pos": [0, 101, 20], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "true"}}}},
+    {"step": 1},
+    {"probe": [[1,101,20],[2,101,20],[3,101,20]]},
+    {"step": 1},
+    {"probe": [[1,101,20],[2,101,20],[3,101,20]]},
+    {"step": 2},
+    {"probe": [[1,101,20],[2,101,20],[3,101,20]]}
+  ]
+}

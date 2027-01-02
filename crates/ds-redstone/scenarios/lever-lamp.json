@@ -1,0 +1,13 @@
+{
+  "name": "lever-lamp",
+  "platform": {"from": [-2, 100, 68], "to": [6, 100, 72], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 70], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "false"}}}},
+    {"set": {"pos": [1, 101, 70], "state": {"block": "minecraft:redstone_lamp"}}},
+    {"step": 1},
+    {"probe": [[0,101,70],[1,101,70]]},
+    {"set": {"pos": [0, 101, 70], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "true"}}}},
+    {"step": 1},
+    {"probe": [[0,101,70],[1,101,70]]}
+  ]
+}

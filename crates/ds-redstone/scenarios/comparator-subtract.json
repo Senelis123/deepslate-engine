@@ -1,0 +1,20 @@
+{
+  "name": "comparator-subtract",
+  "platform": {"from": [-2, 100, 48], "to": [14, 100, 52], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 50], "state": {"block": "minecraft:redstone_block"}}},
+    {"set": {"pos": [1, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [3, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [4, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [5, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [6, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [7, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [8, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [9, 101, 50], "state": {"block": "minecraft:comparator", "properties": {"facing": "east", "mode": "subtract", "powered": "false"}}}},
+    {"set": {"pos": [9, 101, 51], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "true"}}}},
+    {"set": {"pos": [10, 101, 50], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 4},
+    {"probe": [[8,101,50],[9,101,50],[10,101,50]]}
+  ]
+}

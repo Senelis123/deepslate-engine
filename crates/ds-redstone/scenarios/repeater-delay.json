@@ -1,0 +1,21 @@
+{
+  "name": "repeater-delay",
+  "platform": {"from": [-2, 100, 28], "to": [10, 100, 32], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 30], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "true"}}}},
+    {"set": {"pos": [1, 101, 30], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 30], "state": {"block": "minecraft:repeater", "properties": {"delay": "1", "facing": "east", "locked": "false", "powered": "false"}}}},
+    {"set": {"pos": [3, 101, 30], "state": {"block": "minecraft:redstone_lamp"}}},
+    {"step": 1},
+    {"probe": [[1,101,30],[2,101,30],[3,101,30]]},
+    {"step": 1},
+    {"probe": [[2,101,30],[3,101,30]]},
+    {"step": 2},
+    {"probe": [[2,101,30],[3,101,30]]},
+    {"set": {"pos": [0, 101, 30], "state": {"block": "minecraft:lever", "properties": {"face": "floor", "facing": "north", "powered": "false"}}}},
+    {"step": 1},
+    {"probe": [[2,101,30],[3,101,30]]},
+    {"step": 2},
+    {"probe": [[2,101,30],[3,101,30]]}
+  ]
+}

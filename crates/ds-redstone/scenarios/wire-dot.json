@@ -1,0 +1,9 @@
+{
+  "name": "wire-dot",
+  "platform": {"from": [-2, 100, 78], "to": [6, 100, 82], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [2, 101, 80], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 1},
+    {"probe": [[2,101,80]]}
+  ]
+}

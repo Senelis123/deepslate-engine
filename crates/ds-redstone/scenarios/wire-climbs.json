@@ -1,0 +1,15 @@
+{
+  "name": "wire-climbs",
+  "platform": {"from": [-2, 100, 8], "to": [10, 100, 12], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [3, 101, 10], "state": {"block": "minecraft:stone"}}},
+    {"set": {"pos": [4, 101, 10], "state": {"block": "minecraft:stone"}}},
+    {"set": {"pos": [0, 101, 10], "state": {"block": "minecraft:redstone_block"}}},
+    {"set": {"pos": [1, 101, 10], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 10], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [3, 102, 10], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [4, 102, 10], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 2},
+    {"probe": [[1,101,10],[2,101,10],[3,102,10],[4,102,10]]}
+  ]
+}

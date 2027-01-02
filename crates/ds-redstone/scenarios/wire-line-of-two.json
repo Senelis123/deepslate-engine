@@ -1,0 +1,10 @@
+{
+  "name": "wire-line-of-two",
+  "platform": {"from": [-2, 100, 88], "to": [6, 100, 92], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [2, 101, 90], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [3, 101, 90], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 1},
+    {"probe": [[2,101,90],[3,101,90]]}
+  ]
+}

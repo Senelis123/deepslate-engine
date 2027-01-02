@@ -1,0 +1,19 @@
+{
+  "name": "wire-from-block",
+  "platform": {"from": [-2, 100, -2], "to": [12, 100, 2], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 0], "state": {"block": "minecraft:redstone_block"}}},
+    {"set": {"pos": [1, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [3, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [4, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [5, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [6, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [7, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [8, 101, 0], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 1},
+    {"probe": [[0,101,0],[1,101,0],[2,101,0],[3,101,0],[4,101,0],[5,101,0],[6,101,0],[7,101,0],[8,101,0]]},
+    {"step": 3},
+    {"probe": [[1,101,0],[2,101,0],[3,101,0],[4,101,0],[5,101,0],[6,101,0],[7,101,0],[8,101,0]]}
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "comparator-compare",
+  "platform": {"from": [-2, 100, 38], "to": [14, 100, 42], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [0, 101, 40], "state": {"block": "minecraft:redstone_block"}}},
+    {"set": {"pos": [1, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [2, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [3, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [4, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [5, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [6, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [7, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [8, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"set": {"pos": [9, 101, 40], "state": {"block": "minecraft:comparator", "properties": {"facing": "east", "mode": "compare", "powered": "false"}}}},
+    {"set": {"pos": [10, 101, 40], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 4},
+    {"probe": [[8,101,40],[9,101,40],[10,101,40]]}
+  ]
+}

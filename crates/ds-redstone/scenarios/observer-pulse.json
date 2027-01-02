@@ -1,0 +1,19 @@
+{
+  "name": "observer-pulse",
+  "platform": {"from": [-2, 100, 58], "to": [12, 100, 62], "block": "minecraft:stone"},
+  "ops": [
+    {"set": {"pos": [2, 101, 60], "state": {"block": "minecraft:observer", "properties": {"facing": "east", "powered": "false"}}}},
+    {"set": {"pos": [3, 101, 60], "state": {"block": "minecraft:redstone_wire"}}},
+    {"step": 2},
+    {"probe": [[2,101,60],[3,101,60]]},
+    {"set": {"pos": [1, 101, 60], "state": {"block": "minecraft:stone"}}},
+    {"step": 1},
+    {"probe": [[2,101,60],[3,101,60]]},
+    {"step": 1},
+    {"probe": [[2,101,60],[3,101,60]]},
+    {"step": 1},
+    {"probe": [[2,101,60],[3,101,60]]},
+    {"step": 2},
+    {"probe": [[2,101,60],[3,101,60]]}
+  ]
+}
