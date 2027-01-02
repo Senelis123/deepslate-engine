@@ -2481,10 +2481,12 @@ fn sample_int<R: Draw>(provider: &IntProvider, random: &mut R) -> i32 {
             min,
             max,
         } => {
-            // The game draws a normal from two uniforms and clamps it; the clamp is what keeps an offset inside
-            // the range the config names, so it is the part that matters here.
+            // `ClampedNormalInt.sample` is `(int) Mth.clamp(Mth.normal(random, mean, deviation), min, max)`: the
+            // clamp happens in float and the cast TRUNCATES toward zero, so a mean of 0 with a deviation of 3
+            // gives 2 for a draw of 2.9, not 3. Rounding here puts every offset up to one block out and lands a
+            // different column.
             let draw = normal(random, *mean, *deviation);
-            (draw.round() as i32).clamp(*min, *max)
+            draw.clamp(*min as f32, *max as f32) as i32
         }
     }
 }
