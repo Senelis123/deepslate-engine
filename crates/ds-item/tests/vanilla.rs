@@ -23,7 +23,7 @@ fn tags() -> TagSet {
 }
 
 fn book() -> RecipeBook {
-    RecipeBook::load(&fixtures().join("recipes")).expect("the recipes load")
+    RecipeBook::load(&fixtures().join("recipe")).expect("the recipes load")
 }
 
 #[test]
