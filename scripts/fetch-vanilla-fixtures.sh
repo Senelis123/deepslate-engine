@@ -59,7 +59,7 @@ if [ "$want_reports" -eq 1 ]; then
     echo "--- the data generator's reports (no server run, no EULA)"
     ( cd "$work" && "$java" -Xmx1G -DbundlerMainClass=net.minecraft.data.Main -jar "$jar" --reports ) \
         > "$work/reports.log" 2>&1 || { tail -20 "$work/reports.log"; exit 1; }
-    for report in registries packets blocks; do
+    for report in registries packets blocks commands; do
         found=$(find "$work" -name "$report.json" | head -1)
         if [ -z "$found" ]; then
             echo "the data generator did not write $report.json; see $work/reports.log" >&2
@@ -78,7 +78,7 @@ if [ "$want_reports" -eq 1 ]; then
     fi
     rm -rf "$fixtures/item-components"
     cp -r "$components" "$fixtures/item-components"
-    echo "wrote registries.json, packets.json, blocks.json, blocks-index.json and the item components"
+    echo "wrote registries.json, packets.json, blocks.json, blocks-index.json, commands.json and the item components"
 
     # The data pack's own files come out of the same jar: the schema the density test checks against is
     # nothing but the set of node types those files use, so it is built from them rather than kept.
@@ -130,4 +130,13 @@ if [ "$want_world" -eq 1 ]; then
     fi
     cargo run -q -p ds-trace --example extract-fixtures -- "$region" "$fixtures"
     echo "wrote the chunk fixtures from $region"
+
+    # Two more fixtures come from the game's own classes rather than from a data dump, and each has its own
+    # script: the entity types the game registers, and what its command parser answers. They run here so
+    # that one command produces every fixture the gated tests need - a gated test whose fixture nobody
+    # generates fails the moment CI runs it with --include-ignored, which is how this job went red.
+    script_dir="$(cd "$(dirname "$0")" && pwd)"
+    echo "--- the entity types and the command oracle, from the game's own classes"
+    MC_SERVER_JAR="$jar" bash "$script_dir/fetch-entity-data.sh"
+    MC_SERVER_JAR="$jar" bash "$script_dir/command-oracle.sh" --accept-eula
 fi
